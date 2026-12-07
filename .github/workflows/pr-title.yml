@@ -1,0 +1,35 @@
+# PR 제목 검사. 스쿼시 커밋의 제목이 PR 제목이 되니까 커밋 훅과 같은 규칙을 본다.
+# 규칙은 AGENTS.md의 "Git 규칙"에 있다. 바꾸면 .githooks/commit-msg도 같은 변경에서 고친다.
+name: PR 제목 검사
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  pull-requests: read
+
+jobs:
+  pr-title:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: amannn/action-semantic-pull-request@v5
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          types: |
+            feat
+            fix
+            docs
+            refactor
+            test
+            chore
+            ci
+            perf
+          requireScope: false
+          headerPattern: '^(\w*)(?:\(([a-z0-9-]+)\))?!?: (.*)$'
+          headerPatternCorrespondence: type, scope, subject
+          subjectPattern: '^.{0,49}[^.]$'
+          subjectPatternError: |
+            요약 "{subject}"이 규칙에 맞지 않아요. 50자 안쪽으로, 끝에 마침표 없이 써 주세요.
+            형식: 접두사(범위): 요약. 예: feat(highlight): 문단마다 하이라이트 후보 찾기
