@@ -4,6 +4,8 @@
 
 konuri는 편집자를 위한 AX 툴이다. 원고에서 편집자에게 필요한 하이라이트를 찾아 준다.
 
+무엇을 만드는지는 `docs/prd/`에, 말은 `GLOSSARY.md`에, 결정의 이유는 `docs/adr/`에 있다.
+
 ## 기획과 찾기
 
 그릴링, 찾기, 명세는 깔린 스킬(grill-with-docs, grill-me, to-spec, to-tickets)의 방식을 따른다.
@@ -61,7 +63,7 @@ konuri는 편집자를 위한 AX 툴이다. 원고에서 편집자에게 필요�
 |---|---|
 | 접두사 | Conventional Commits: feat, fix, docs, refactor, test, chore, ci, perf |
 | 커밋 제목 | `접두사(범위): 요약`. 범위는 선택(소문자, 숫자, 하이픈). 요약은 한국어, 50자 안쪽(글자 수로 셈), 끝 마침표 없음 |
-| 범위 이름 | 구성 요소 이름. to-spec 뒤에 여기에 적는다: (아직 없음) |
+| 범위 이름 | 구성 요소 이름(PRD의 "구성 요소"): `contract`, `platforms`, `runtime`, `materials`, `mcp`, `bench` |
 | 커밋 본문 | 왜 바꿨는지. 마지막 줄에 `Refs #이슈` |
 | 깨지는 변경 | 제목에 `!`, 본문에 `BREAKING CHANGE:` |
 | 브랜치 이름 | `접두사/이슈번호-짧은-영문-설명` |
@@ -79,11 +81,11 @@ konuri는 편집자를 위한 AX 툴이다. 원고에서 편집자에게 필요�
 | 머지 방식 | 스쿼시 머지만. 머지하면 브랜치 삭제. 스쿼시 커밋의 제목은 PR 제목, 본문은 PR 본문 |
 | 비밀 값 검사 | secret scanning과 push 보호를 켠다 |
 | PR | 제목은 커밋 제목 형식. 본문은 템플릿(무엇을 바꿨나 / 왜(`Closes #`) / 확인한 방법 / 남긴 결정). 작업 중이면 초안 PR. 제목 접두사에 맞는 `type:*` 라벨을 붙인다(릴리즈 노트가 이 라벨로 묶인다) |
-| 라벨 | `type:*`(접두사마다), `size:s`·`size:m`·`size:l`·`size:x`(이슈마다), `ready-for-agent`(사람 없이 에이전트가 바로 할 수 있는 이슈에만). `area:*`와 `stage:*`는 to-spec 뒤에 만든다 |
+| 라벨 | `type:*`(접두사마다), `size:s`·`size:m`·`size:l`·`size:x`(이슈마다), `ready-for-agent`(사람 없이 에이전트가 바로 할 수 있는 이슈에만), `area:*`(범위 이름마다), `stage:1`·`stage:2`(단계마다) |
 | 프로젝트 보드 | [konuri](https://github.com/users/Pancheble/projects/13): Todo, In Progress, In Review, Done. 이슈 자동 추가, 닫히거나 머지되면 Done |
 | 브랜치 규칙 | dev: 삭제·강제 push 금지, PR 필수(승인 0명), 한 줄 기록, 필수 검사 `pr-title`과 CI(포맷·타입·테스트). main: 삭제·강제 push 금지, 한 줄 기록 |
 
-CI(포맷·타입·테스트)는 첫 이슈(계약)에서 만들고, 만든 뒤 dev 브랜치 규칙의 필수 검사에 더한다.
+CI(포맷·타입·테스트)는 첫 이슈(계약, #3)에서 만들고, 만든 뒤 dev 브랜치 규칙의 필수 검사에 더한다.
 
 ## 버전 규칙
 
