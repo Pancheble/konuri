@@ -85,7 +85,19 @@ konuri는 편집자를 위한 AX 툴이다. 원고에서 편집자에게 필요�
 | 프로젝트 보드 | [konuri](https://github.com/users/Pancheble/projects/13): Todo, In Progress, In Review, Done. 이슈 자동 추가, 닫히거나 머지되면 Done |
 | 브랜치 규칙 | dev: 삭제·강제 push 금지, PR 필수(승인 0명), 한 줄 기록, 필수 검사 `pr-title`과 CI(포맷·타입·테스트). main: 삭제·강제 push 금지, 한 줄 기록 |
 
-CI(포맷·타입·테스트)는 첫 이슈(계약, #3)에서 만들고, 만든 뒤 dev 브랜치 규칙의 필수 검사에 더한다.
+CI(`.github/workflows/ci.yml`)가 PR마다 포맷 검사(`format`), 타입 검사(`types`), 테스트(`test`)를 돌린다. 세 검사는 `pr-title`과 함께 dev 브랜치 규칙의 필수 검사다.
+
+## 검사 명령
+
+uv로 돌린다. 처음 한 번 `uv sync`로 개발 도구를 깐다.
+
+| 검사 | 명령 |
+|---|---|
+| 포맷 검사 | `uv run ruff format --check` (고치기: `uv run ruff format`) |
+| 타입 검사 | `uv run pyright` |
+| 테스트 | `uv run pytest` |
+
+코드는 `src/konuri/`(contract, runtime, materials, mcp, bench)와 `src/konuri_platforms/`(platforms, konuri의 다른 코드를 불러오지 않는다, ADR-0004)에 있다. 작업 폴더 구조는 `docs/workspace.md`에 있다.
 
 ## 버전 규칙
 

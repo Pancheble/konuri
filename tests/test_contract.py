@@ -1,0 +1,57 @@
+import inspect
+from pathlib import Path
+
+import pytest
+
+from konuri.contract import (
+    CondensedChat,
+    Digest,
+    Highlight,
+    LineRange,
+    NotYetImplemented,
+    Piece,
+    RepeatedChat,
+    SummaryNode,
+    Topic,
+    TranscriptLine,
+)
+from konuri.contract.workspace import Workspace, source_id
+from konuri.runtime import Runtime
+
+
+def test_contract_types_build_a_digest() -> None:
+    line = TranscriptLine(number=1, start=0.0, end=2.5, text="안녕하세요", speaker="A")
+    piece = Piece(number=1, lines=[line], chat=CondensedChat(repeats=[RepeatedChat("ㅋㅋ", 132)]))
+    node = SummaryNode(id="1", summary="인사", lines=LineRange(1, 1))
+    digest = Digest(
+        topics=[Topic("시작", [Highlight(node.lines, "인사", "첫 장면", quote="안녕하세요")])]
+    )
+    assert piece.lines[0].uncertain is False
+    assert digest.topics[0].highlights[0].lines == LineRange(1, 1)
+    assert digest.extras == []
+
+
+def test_line_range_rejects_backwards() -> None:
+    with pytest.raises(ValueError):
+        LineRange(5, 4)
+
+
+def test_workspace_layout(tmp_path: Path) -> None:
+    ws = Workspace(tmp_path)
+    sid = source_id("https://chzzk.naver.com/video/1")
+    assert sid == source_id(" https://chzzk.naver.com/video/1 ")
+    assert ws.source_dir(sid) == tmp_path / "sources" / sid
+    assert ws.memo_path("스트리머") == tmp_path / "streamers" / "스트리머.md"
+    for bad in ["../x", "a/b", "..", ""]:
+        with pytest.raises(ValueError):
+            ws.memo_path(bad)
+
+
+def test_unbuilt_actions_say_not_yet(tmp_path: Path) -> None:
+    runtime = Runtime(tmp_path)
+    actions = [m for n, m in inspect.getmembers(runtime, inspect.ismethod) if not n.startswith("_")]
+    assert len(actions) == 14
+    for action in actions:
+        args = [None] * (len(inspect.signature(action).parameters))
+        with pytest.raises(NotYetImplemented, match="아직 없음"):
+            action(*args)

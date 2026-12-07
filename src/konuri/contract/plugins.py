@@ -1,0 +1,48 @@
+"""플러그인 자리 세 가지: 원고 가져오기, 재료 뽑기, 참고 자료.
+
+1단계에서는 konuri에 들어 있는 것만 끼운다.
+"""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Protocol
+
+from konuri.contract import ChatMessage, Source, TranscriptLine
+
+
+@dataclass(frozen=True)
+class Fetched:
+    """가져온 원고. 채팅이 없는 사이트나 파일은 chat이 None이다."""
+
+    media: Path
+    chat: list[ChatMessage] | None = None
+    streamer: str | None = None
+    """플랫폼 주소면 채널에서 알아낸 스트리머."""
+    title: str | None = None
+
+
+class SourceFetcher(Protocol):
+    """원고 가져오기. 플랫폼마다 어댑터 하나다."""
+
+    def can_fetch(self, location: str) -> bool: ...
+
+    def fetch(self, source: Source, folder: Path) -> Fetched:
+        """원고를 folder(원고 폴더의 media/)에 받는다. 막히면 이유와 대안을 담은 오류를 낸다."""
+        ...
+
+
+class MaterialExtractor(Protocol):
+    """재료 뽑기. 1단계에서 갈아 끼우는 것은 받아쓰기 엔진이다."""
+
+    def transcribe(self, media: Path, hints: Sequence[str]) -> list[TranscriptLine]:
+        """hints는 스트리머 메모의 고유명사다. 자신 없는 줄은 uncertain으로 표시한다."""
+        ...
+
+
+class ReferenceSource(Protocol):
+    """참고 자료. 원고 밖에서 가져와 정리를 만들 때 같이 읽는 정보."""
+
+    def gather(self, source: Source) -> str:
+        """마크다운으로 돌려준다. 없으면 빈 문자열."""
+        ...
