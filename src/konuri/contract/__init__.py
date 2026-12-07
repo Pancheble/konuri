@@ -1,0 +1,181 @@
+"""런타임의 공개 인터페이스가 주고받는 타입과 작업 폴더 구조.
+
+말은 GLOSSARY.md를 따른다. 시각은 원고 처음부터 센 초(float)다.
+공개 인터페이스(동작)는 `konuri.runtime.Runtime`, 플러그인 자리는 `konuri.contract.plugins`,
+작업 폴더 구조는 `konuri.contract.workspace`와 docs/workspace.md에 있다.
+"""
+
+from dataclasses import dataclass, field
+from enum import StrEnum
+
+
+class NotYetImplemented(NotImplementedError):
+    """아직 만들지 않은 동작을 불렀다."""
+
+    def __init__(self, action: str) -> None:
+        super().__init__(f"아직 없음: {action}")
+        self.action = action
+
+
+@dataclass(frozen=True)
+class LineRange:
+    """받아쓰기 줄 번호 범위. 처음과 끝을 모두 포함한다."""
+
+    first: int
+    last: int
+
+    def __post_init__(self) -> None:
+        if self.first < 1 or self.last < self.first:
+            raise ValueError(f"줄 범위가 잘못됐어요: {self.first}~{self.last}")
+
+
+class SourceKind(StrEnum):
+    URL = "url"
+    FILE = "file"
+
+
+@dataclass(frozen=True)
+class Source:
+    """원고. 영상 주소나 영상 파일 하나."""
+
+    id: str
+    kind: SourceKind
+    location: str
+    streamer: str | None = None
+
+
+class JobState(StrEnum):
+    QUEUED = "queued"
+    RUNNING = "running"
+    DONE = "done"
+    FAILED = "failed"
+
+
+@dataclass(frozen=True)
+class Job:
+    """원고 하나를 처리하는 작업. 원고 넣기는 바로 돌아오고, 에이전트가 상태를 물어본다."""
+
+    id: str
+    source_id: str
+    state: JobState
+    step: str = ""
+    """지금 하는 일(예: "받아쓰기 40%")."""
+    error: str | None = None
+    """실패한 이유와 대안(예: "파일로 넘겨 주세요")."""
+
+
+@dataclass(frozen=True)
+class TranscriptLine:
+    """받아쓰기 한 줄. 원문은 자동으로 고치지 않는다(ADR-0006)."""
+
+    number: int
+    start: float
+    end: float
+    text: str
+    speaker: str | None = None
+    """화자 분리를 못 하면 None."""
+    uncertain: bool = False
+    """받아쓰기 엔진이 자신 없어 한 줄."""
+
+
+@dataclass(frozen=True)
+class ChatMessage:
+    """채팅 한 개. time은 원고의 재생 시각이다."""
+
+    time: float
+    author: str
+    text: str
+
+
+@dataclass(frozen=True)
+class RepeatedChat:
+    """같은 말을 묶어 센 채팅(예: "ㅋㅋ" × 132)."""
+
+    text: str
+    count: int
+
+
+@dataclass(frozen=True)
+class CondensedChat:
+    """조각에 넣는 줄인 채팅. 원문 채팅은 `Runtime.read_chat`으로 꺼낸다."""
+
+    repeats: list[RepeatedChat] = field(default_factory=list[RepeatedChat])
+    samples: list[ChatMessage] = field(default_factory=list[ChatMessage])
+    """구간의 대표 채팅."""
+    burst_words: list[str] = field(default_factory=list[str])
+    """그 구간에만 튀는 낱말."""
+
+
+@dataclass(frozen=True)
+class Piece:
+    """조각: 에이전트가 한 번에 읽는 재료 덩어리."""
+
+    number: int
+    lines: list[TranscriptLine]
+    chat: CondensedChat
+    signals: list[str] = field(default_factory=list[str])
+    """신호 머리말. 말로 적는다(예: "줄 120~135에 채팅이 몰림"). 점수로 합치지 않는다(ADR-0007)."""
+
+
+@dataclass(frozen=True)
+class SearchResult:
+    """재료 검색 결과: 낱말이 나온 받아쓰기 줄과 채팅."""
+
+    lines: list[TranscriptLine]
+    chat: list[ChatMessage]
+
+
+@dataclass(frozen=True)
+class SummaryNode:
+    """요약 나무 마디. 요약은 에이전트가 쓰고 런타임이 보관한다.
+
+    children이 비어 있으면 맨 아래 요약이고, 그 아래는 lines 범위의 받아쓰기 줄이다.
+    """
+
+    id: str
+    summary: str
+    lines: LineRange
+    children: list[str] = field(default_factory=list[str])
+    """자식 마디의 id."""
+
+
+@dataclass(frozen=True)
+class Highlight:
+    """하이라이트. 에이전트는 줄 번호로 쓰고, 런타임이 시각과 링크를 채운다(ADR-0007)."""
+
+    lines: LineRange
+    description: str
+    """한 줄 설명."""
+    reason: str
+    """고른 이유."""
+    quote: str | None = None
+    """인용한 말. 런타임이 원문에 있는지 맞춰 본다."""
+    start: float | None = None
+    end: float | None = None
+    link: str | None = None
+    """원고의 그 시각으로 가는 링크(플랫폼 주소일 때)."""
+    used: bool = False
+    """편집자가 최종 편집에 썼다고 알려 줬다."""
+
+
+@dataclass(frozen=True)
+class Topic:
+    title: str
+    highlights: list[Highlight]
+
+
+@dataclass(frozen=True)
+class Digest:
+    """정리: 주제마다 하이라이트를 묶고 번외를 따로 둔 마크다운 문서."""
+
+    topics: list[Topic]
+    extras: list[Highlight] = field(default_factory=list[Highlight])
+    """번외: 어느 주제에도 들지 않는 하이라이트."""
+
+
+@dataclass(frozen=True)
+class StreamerMemo:
+    """스트리머 메모. 스트리머마다 마크다운 파일 하나이고, 편집자가 직접 고칠 수 있다."""
+
+    streamer: str
+    text: str
