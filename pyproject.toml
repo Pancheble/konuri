@@ -5,7 +5,14 @@ description = "편집자가 원고에서 하이라이트를 찾도록 돕는 런
 readme = "AGENTS.md"
 license = "MIT"
 requires-python = ">=3.13"
-dependencies = []
+dependencies = [
+    "faster-whisper>=1.2.1",
+    "mcp>=2.3.0,<3",
+    "numpy",
+]
+
+[project.scripts]
+konuri = "konuri.mcp:main"
 
 [dependency-groups]
 dev = ["pyright", "pytest", "ruff"]

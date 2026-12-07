@@ -12,6 +12,9 @@ from pathlib import Path
 # 원고 폴더 안의 파일 이름. 바꾸면 docs/workspace.md도 고친다.
 SOURCE_FILE = "source.json"
 JOB_FILE = "job.json"
+JOB_LOCK = "job.lock"
+AUDIO_FILE = "audio.wav"
+"""media/ 안의 뽑은 소리(16kHz 모노)."""
 MEDIA_DIR = "media"
 TRANSCRIPT_FILE = "transcript.jsonl"
 CHAT_FILE = "chat.jsonl"

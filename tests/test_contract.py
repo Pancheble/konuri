@@ -51,7 +51,8 @@ def test_unbuilt_actions_say_not_yet(tmp_path: Path) -> None:
     runtime = Runtime(tmp_path)
     actions = [m for n, m in inspect.getmembers(runtime, inspect.ismethod) if not n.startswith("_")]
     assert len(actions) == 14
-    for action in actions:
+    built = {"add_source", "job_status", "read_piece", "read_lines"}
+    for action in [a for a in actions if a.__name__ not in built]:
         args = [None] * (len(inspect.signature(action).parameters))
         with pytest.raises(NotYetImplemented, match="아직 없음"):
             action(*args)

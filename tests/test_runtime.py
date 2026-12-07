@@ -1,0 +1,179 @@
+import asyncio
+import json
+import threading
+import time
+import wave
+from collections.abc import Callable, Sequence
+from pathlib import Path
+from typing import Any
+
+import pytest
+from mcp.client import Client
+
+from konuri.contract import Job, JobState, LineRange, TranscriptLine
+from konuri.contract.workspace import AUDIO_FILE, JOB_FILE, MEDIA_DIR, SOURCE_FILE, TRANSCRIPT_FILE
+from konuri.materials import FileFetcher
+from konuri.mcp import build_server
+from konuri.runtime import Runtime
+
+
+class FakeEngine:
+    """정해진 줄을 돌려주는 가짜 받아쓰기 엔진. gate를 주면 열릴 때까지 받아쓰기 중에 멈춘다."""
+
+    def __init__(self, count: int = 5, gate: threading.Event | None = None) -> None:
+        self.count = count
+        self.gate = gate
+        self.calls = 0
+
+    def transcribe(
+        self,
+        media: Path,
+        hints: Sequence[str],
+        progress: Callable[[float], None] | None = None,
+    ) -> list[TranscriptLine]:
+        assert media.name == AUDIO_FILE
+        self.calls += 1
+        if progress:
+            progress(0.5)
+        if self.gate:
+            self.gate.wait(5)
+        # 엔진이 매긴 번호는 런타임이 다시 매긴다.
+        return [TranscriptLine(99, i * 2.0, i * 2.0 + 1.5, f"말 {i}") for i in range(self.count)]
+
+
+@pytest.fixture
+def sample(tmp_path: Path) -> Path:
+    """짧은 샘플 원고: 0.5초짜리 44.1kHz 스테레오 wav."""
+    path = tmp_path / "원고 샘플.wav"
+    with wave.open(str(path), "wb") as f:
+        f.setnchannels(2)
+        f.setsampwidth(2)
+        f.setframerate(44100)
+        f.writeframes(b"\0\0\0\0" * 22050)
+    return path
+
+
+def runtime(tmp_path: Path, engine: FakeEngine, piece_tokens: int = 8000) -> Runtime:
+    return Runtime(
+        tmp_path / "ws", fetchers=[FileFetcher()], extractor=engine, piece_tokens=piece_tokens
+    )
+
+
+def wait_done(rt: Runtime, job_id: str) -> Job:
+    for _ in range(500):
+        job = rt.job_status(job_id)
+        if job.state not in (JobState.QUEUED, JobState.RUNNING):
+            return job
+        time.sleep(0.01)
+    raise AssertionError("작업이 끝나지 않았어요")
+
+
+def test_file_source_becomes_pieces(tmp_path: Path, sample: Path) -> None:
+    gate = threading.Event()
+    rt = runtime(tmp_path, FakeEngine(gate=gate))
+    job = rt.add_source(str(sample), streamer="스트리머")
+    assert job.state in (JobState.QUEUED, JobState.RUNNING)  # 바로 돌아온다
+    for _ in range(500):
+        if rt.job_status(job.id).step == "받아쓰기 50%":
+            break
+        time.sleep(0.01)
+    assert rt.job_status(job.id).step == "받아쓰기 50%"
+    gate.set()
+    done = wait_done(rt, job.id)
+    assert done.state is JobState.DONE, done.error
+    assert done.step == "끝: 받아쓰기 5줄, 조각 1개"
+
+    piece = rt.read_piece(job.source_id, 1)
+    assert [line.number for line in piece.lines] == [1, 2, 3, 4, 5]
+    assert (piece.lines[1].start, piece.lines[1].end) == (2.0, 3.5)
+
+    folder = tmp_path / "ws" / "sources" / job.source_id
+    for name in [SOURCE_FILE, JOB_FILE, TRANSCRIPT_FILE, f"{MEDIA_DIR}/{AUDIO_FILE}"]:
+        assert (folder / name).is_file(), name
+    with wave.open(str(folder / MEDIA_DIR / AUDIO_FILE)) as audio:
+        assert (audio.getnchannels(), audio.getframerate()) == (1, 16000)
+    assert json.loads((folder / SOURCE_FILE).read_text())["streamer"] == "스트리머"
+
+
+def test_pieces_in_order_and_by_line_range(tmp_path: Path, sample: Path) -> None:
+    rt = runtime(tmp_path, FakeEngine(count=10), piece_tokens=30)  # 줄 하나가 어림 13토큰
+    job = wait_done(rt, rt.add_source(str(sample)).id)
+    assert job.step == "끝: 받아쓰기 10줄, 조각 5개"
+    pieces = [rt.read_piece(job.source_id, n) for n in range(1, 6)]
+    assert [p.number for p in pieces] == [1, 2, 3, 4, 5]
+    assert [line.number for p in pieces for line in p.lines] == list(range(1, 11))
+    with pytest.raises(ValueError, match="1~5"):
+        rt.read_piece(job.source_id, 6)
+
+    assert [line.number for line in rt.read_lines(job.source_id, LineRange(4, 6)).lines] == [
+        4,
+        5,
+        6,
+    ]
+    assert len(rt.read_lines(job.source_id, LineRange(9, 50)).lines) == 2
+    with pytest.raises(ValueError, match="1~10"):
+        rt.read_lines(job.source_id, LineRange(11, 12))
+
+
+def test_same_source_reuses_materials(tmp_path: Path, sample: Path) -> None:
+    engine = FakeEngine()
+    job = wait_done(runtime(tmp_path, engine), runtime(tmp_path, engine).add_source(str(sample)).id)
+    again = runtime(tmp_path, engine).add_source(str(sample))  # 다음 세션에서 다시 넣기
+    assert (again.id, again.state) == (job.id, JobState.DONE)
+    assert engine.calls == 1
+
+
+def test_resumes_where_it_stopped(tmp_path: Path, sample: Path) -> None:
+    engine = FakeEngine()
+    job = wait_done(runtime(tmp_path, engine), runtime(tmp_path, engine).add_source(str(sample)).id)
+    # 받아쓰기 도중 세션이 끊긴 모습: 소리는 뽑혔고 받아쓰기는 없다. 원고 파일도 치웠다.
+    folder = tmp_path / "ws" / "sources" / job.source_id
+    (folder / TRANSCRIPT_FILE).unlink()
+    stale = {"id": job.id, "source_id": job.id, "state": "running", "step": "받아쓰기 30%"}
+    (folder / JOB_FILE).write_text(json.dumps(stale))
+    sample.unlink()
+
+    resumed = wait_done(runtime(tmp_path, engine), job.id)
+    assert resumed.state is JobState.DONE, resumed.error  # 소리 뽑기를 건너뛰었다
+    assert engine.calls == 2
+
+
+def test_unknown_source_and_job(tmp_path: Path) -> None:
+    rt = runtime(tmp_path, FakeEngine())
+    with pytest.raises(ValueError, match="가져올 수 없는"):
+        rt.add_source(str(tmp_path / "없는 파일.mp4"))
+    with pytest.raises(ValueError, match="없는 작업"):
+        rt.job_status("0123456789abcdef")
+
+
+def test_failed_job_says_why(tmp_path: Path) -> None:
+    broken = tmp_path / "깨진.mp4"
+    broken.write_bytes(b"not a video")
+    rt = runtime(tmp_path, FakeEngine())
+    job = wait_done(rt, rt.add_source(str(broken)).id)
+    assert job.state is JobState.FAILED and job.error
+
+
+def test_mcp_tools_are_wired(tmp_path: Path, sample: Path) -> None:
+    rt = runtime(tmp_path, FakeEngine())
+
+    def content(result: Any) -> dict[str, Any]:
+        assert not result.is_error, result
+        return result.structured_content
+
+    async def go() -> None:
+        async with Client(build_server(rt)) as client:
+            tools = {t.name for t in (await client.list_tools()).tools}
+            assert tools == {"add_source", "job_status", "read_piece", "read_lines"}
+            added = await client.call_tool("add_source", {"location": str(sample)})
+            job_id: str = content(added)["id"]
+            wait_done(rt, job_id)
+            piece = await client.call_tool("read_piece", {"source_id": job_id, "number": 1})
+            assert content(piece)["number"] == 1
+            lines = await client.call_tool(
+                "read_lines", {"source_id": job_id, "lines": {"first": 2, "last": 3}}
+            )
+            got: list[dict[str, Any]] = content(lines)["lines"]
+            assert [x["number"] for x in got] == [2, 3]
+
+    asyncio.run(go())
