@@ -1,0 +1,11 @@
+# gh release create --generate-notes가 PR을 type:* 라벨로 묶는다.
+changelog:
+  categories:
+    - title: 기능
+      labels: [type:feat]
+    - title: 수정
+      labels: [type:fix]
+    - title: 문서
+      labels: [type:docs]
+    - title: 그 밖에
+      labels: ["*"]

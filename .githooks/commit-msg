@@ -1,0 +1,36 @@
+#!/bin/sh
+# 커밋 제목 검사. 규칙은 AGENTS.md의 "Git 규칙"에 있다.
+# 규칙을 바꾸면 .github/workflows/pr-title.yml도 같은 변경에서 고친다.
+
+subject=$(grep -v -e '^#' -e '^[[:space:]]*$' "$1" | head -n 1)
+
+case "$subject" in
+  "Merge "* | "Revert "* | "fixup! "* | "squash! "*) exit 0 ;;
+esac
+
+fail() {
+  {
+    printf '커밋 제목이 규칙에 맞지 않아요: %s\n\n' "$1"
+    printf '  지금 제목: %s\n\n' "$subject"
+    printf '  형식: 접두사(범위): 요약\n'
+    printf '  접두사: feat, fix, docs, refactor, test, chore, ci, perf\n'
+    printf '  범위는 넣어도 되고 빼도 돼요(소문자, 숫자, 하이픈). 깨지는 변경은 콜론 앞에 !\n'
+    printf '  요약은 50자 안쪽, 끝에 마침표 없음\n\n'
+    printf '  예: feat(highlight): 문단마다 하이라이트 후보 찾기\n'
+  } >&2
+  exit 1
+}
+
+types='feat|fix|docs|refactor|test|chore|ci|perf'
+printf '%s\n' "$subject" | grep -Eq "^($types)(\([a-z0-9-]+\))?!?: " ||
+  fail "접두사나 범위 형식이 틀렸어요"
+
+summary=${subject#*: }
+[ -n "$summary" ] || fail "요약이 비어 있어요"
+case "$summary" in *.) fail "요약 끝에 마침표가 있어요" ;; esac
+
+# 바이트가 아니라 글자 수로 센다: UTF-8의 이어지는 바이트(0x80-0xBF)를 빼고 센다.
+len=$(printf '%s' "$summary" | LC_ALL=C tr -d '\200-\277' | wc -c | tr -d ' ')
+[ "$len" -le 50 ] || fail "요약이 ${len}자예요. 50자 안쪽으로 줄여 주세요"
+
+exit 0
