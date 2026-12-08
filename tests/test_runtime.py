@@ -158,6 +158,7 @@ def test_mcp_tools_are_wired(tmp_path: Path, sample: Path) -> None:
                 "read_piece",
                 "read_lines",
                 "search",
+                "read_chat",
                 "write_node",
                 "read_node",
                 "descend",

@@ -10,6 +10,7 @@ dependencies = [
     "faster-whisper>=1.2.1",
     "mcp>=2.3.0,<3",
     "numpy",
+    "yt-dlp>=2026.12.6",
 ]
 
 [project.scripts]

@@ -1,0 +1,152 @@
+"""주소 원고 가져오기. 녹화한 응답만 쓰고 네트워크를 타지 않는다."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from konuri.contract import JobState, SourceKind, Source
+from konuri.contract.workspace import CHAT_FILE, SOURCE_FILE
+from konuri.materials.url import ChzzkFetcher, FetchFailed, SoopFetcher, UrlFetcher
+from konuri.runtime import Runtime
+from konuri_platforms.chzzk import Chzzk
+from konuri_platforms.soop import Soop
+from test_runtime import FakeEngine, wait_done
+
+REC = Path(__file__).parent / "platforms"
+CHZZK = "https://chzzk.naver.com/video/16549826"
+SOOP = "https://vod.sooplive.com/player/214664709"
+
+
+def rec(name: str) -> str:
+    return (REC / name).read_text()
+
+
+def _nowhere(url: str, folder: Path) -> Path:
+    return Path("/dev/null")
+
+
+def chzzk(video: str = "video.json") -> ChzzkFetcher:
+    nxt = json.loads(rec("chzzk/chats-0.json"))["content"]["nextPlayerMessageTime"]
+    routes = {
+        "v3/videos/16549826": rec(f"chzzk/{video}"),
+        "v1/videos/16549826/chats?playerMessageTime=0": rec("chzzk/chats-0.json"),
+        f"v1/videos/16549826/chats?playerMessageTime={nxt}": rec("chzzk/chats-last.json"),
+    }
+    return ChzzkFetcher(
+        download=_nowhere,
+        client=Chzzk(
+            interval=0,
+            fetch=lambda url: (
+                404 if "missing" in video else 200,
+                routes[url.split("service/")[1]],
+            ),
+        ),
+    )
+
+
+def soop(view: str = "view.json") -> SoopFetcher:
+    return SoopFetcher(
+        download=_nowhere,
+        client=Soop(
+            interval=0,
+            fetch=lambda url: (
+                (200, rec("soop/chat-1-0.xml")) if "&startTime=0" in url else (404, "")
+            ),
+            post=lambda url, form: (200, rec(f"soop/{view}")),
+        ),
+    )
+
+
+def source(location: str) -> Source:
+    return Source("x", SourceKind.URL, location)
+
+
+def test_which_fetcher_takes_which_address() -> None:
+    assert chzzk().can_fetch(CHZZK) and not chzzk().can_fetch(SOOP)
+    assert soop().can_fetch(SOOP) and not soop().can_fetch(CHZZK)
+    assert not chzzk().can_fetch("https://chzzk.naver.com/live/8a59b34b46271960c1bf172bb0fac758")
+    assert not chzzk().can_fetch("16549826")  # 주소가 아니다
+    generic = UrlFetcher()
+    assert generic.can_fetch("https://www.youtube.com/watch?v=1") and not generic.can_fetch(
+        "/a.mp4"
+    )
+
+
+def test_chzzk_gets_chat_with_play_time_and_channel() -> None:
+    got = chzzk().fetch(source(CHZZK), Path("."))
+    assert (got.platform, got.channel, got.channel_name) == ("chzzk", got.channel, "앰비션")
+    assert got.chat and got.chat[0].time == 28.756 and got.chat[0].text == "밥 하"
+    assert [m.time for m in got.chat] == sorted(m.time for m in got.chat)
+    assert all(m.text for m in got.chat)  # 빈 글과 가려진 채팅은 빼고
+
+
+def test_soop_gets_chat_and_channel() -> None:
+    got = soop().fetch(source(SOOP), Path("."))
+    assert (got.platform, got.channel) == ("soop", "ioioiobb")
+    assert got.chat and got.chat[0].text == "ㅂㅇㅂ" and got.chat[0].time == 33.287
+
+
+def test_video_without_chat_still_gives_media() -> None:
+    got = chzzk("video-no-chat.json").fetch(source(CHZZK), Path("."))
+    assert got.chat is None and got.platform == "chzzk"
+
+
+def test_login_required_tells_reason_and_alternative() -> None:
+    with pytest.raises(FetchFailed, match="로그인.*파일로 넘겨"):
+        soop("view-adult-logged-out.json").fetch(source(SOOP), Path("."))
+
+
+def test_missing_video_tells_reason_and_alternative() -> None:
+    with pytest.raises(FetchFailed, match="없는 원고.*파일로 넘겨"):
+        chzzk("video-missing.json").fetch(source(CHZZK), Path("."))
+
+
+def test_generic_site_has_no_chat() -> None:
+    fetcher = UrlFetcher(download=_nowhere)
+    got = fetcher.fetch(source("https://www.youtube.com/watch?v=1"), Path("."))
+    assert got.chat is None and got.platform is None
+
+
+def test_runtime_keeps_chat_platform_channel_and_reads_chat(tmp_path: Path, sample: Path) -> None:
+    fetcher = chzzk()
+    fetcher._download = lambda _url, _folder: sample  # pyright: ignore[reportPrivateUsage, reportUnknownLambdaType]
+    rt = Runtime(tmp_path / "ws", fetchers=[fetcher], extractor=FakeEngine())
+    job = wait_done(rt, rt.add_source(CHZZK).id)
+    assert job.state is JobState.DONE, job.error
+    folder = tmp_path / "ws" / "sources" / job.source_id
+    saved = json.loads((folder / SOURCE_FILE).read_text())
+    assert (saved["platform"], saved["location"], saved["channel_name"]) == (
+        "chzzk",
+        CHZZK,
+        "앰비션",
+    )
+    assert saved["channel"]
+    rows = (folder / CHAT_FILE).read_text().splitlines()
+    assert len(rows) > 10
+    window = rt.read_chat(job.source_id, 28.0, 60.0)
+    assert window and window[0].text == "밥 하" and all(28.0 <= m.time <= 60.0 for m in window)
+    assert rt.read_chat(job.source_id, 1e9, 2e9) == []
+    with pytest.raises(ValueError):
+        rt.read_chat(job.source_id, 5, 1)
+    assert rt.search(job.source_id, "밥하").chat  # 채팅도 찾아진다
+
+
+def test_runtime_job_fails_with_reason_and_alternative(tmp_path: Path) -> None:
+    def broken(url: str, folder: Path) -> Path:
+        raise FetchFailed("yt-dlp가 받지 못했어요: 막혔어요.")
+
+    rt = Runtime(tmp_path / "ws", fetchers=[UrlFetcher(download=broken)], extractor=FakeEngine())
+    job = wait_done(rt, rt.add_source("https://example.com/v/1").id)
+    assert job.state is JobState.FAILED
+    assert job.error and "막혔어요" in job.error and "파일로 넘겨" in job.error
+
+
+def test_readding_keeps_platform_and_channel(tmp_path: Path, sample: Path) -> None:
+    fetcher = chzzk()
+    fetcher._download = lambda _url, _folder: sample  # pyright: ignore[reportPrivateUsage, reportUnknownLambdaType]
+    rt = Runtime(tmp_path / "ws", fetchers=[fetcher], extractor=FakeEngine())
+    job = wait_done(rt, rt.add_source(CHZZK).id)
+    rt.add_source(CHZZK)
+    saved = json.loads((tmp_path / "ws" / "sources" / job.source_id / SOURCE_FILE).read_text())
+    assert saved["platform"] == "chzzk" and saved["channel"]

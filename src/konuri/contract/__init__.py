@@ -42,6 +42,11 @@ class Source:
     kind: SourceKind
     location: str
     streamer: str | None = None
+    platform: str | None = None
+    """플랫폼 주소면 "chzzk"나 "soop". 가져온 뒤에 채워진다."""
+    channel: str | None = None
+    """플랫폼 채널 id. 가져온 뒤에 채워진다."""
+    channel_name: str | None = None
 
 
 class JobState(StrEnum):
