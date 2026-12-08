@@ -153,6 +153,7 @@ uv run python -m konuri_platforms.har responses --keep tests/platforms/streamers
 | `channel.json` | `GET /service/v1/channels/8a59b34b46271960c1bf172bb0fac758` | 200 | 채널 정보 |
 | `videos.json` | `GET /service/v1/channels/…/videos?sortType=LATEST&pagingType=PAGE&page=0&size=5` | 200 | 다시보기 목록 한 쪽 |
 | `clip-card.json` | `GET creatorhub-api.naver.com/api/v9.0/clipviewer/card?serviceType=CHZZK&seedMediaId={videoId}`(클립 `gY6rr1queB`) | 200 | 클립 카드. 클립이 나온 다시보기와 초(`extraLinks`). 만든 사람은 가짜로 바꾸고 `vod`, `reportUrl`, `mobileEndUrl`은 뺐다 |
+| `playback.json` | `GET play.vod.naver.com/v3/playback/{videoId}?key={inKey}`(다시보기 16549826, JSON) | 200 | 재생 목록. 소리 `AdaptationSet`만 남기고 `inKey`와 서명 값(`_lsu_sa_`)은 `REDACTED`, `Representation`은 둘(64kbps는 시험용으로 더했다)로 줄였다 |
 | `subtitle-ko.vtt` | 원고 14849725의 재생 정보(`play.vod.naver.com/v3/playback/{videoId}?key={inKey}`) 속 `nvod:Subtitle lang="ko-KR"`의 주소 | 200 | 자막 파일(WebVTT)의 앞 41줄. 영어 중계를 번역한 한국어 자막이다 |
 | `session.har` | 브라우저 녹화 | | 지우고 줄인 HAR(요청 55개). 채팅과 댓글은 뺐다 |
 

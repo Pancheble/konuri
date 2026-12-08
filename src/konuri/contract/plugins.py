@@ -20,6 +20,11 @@ class Fetched:
     streamer: str | None = None
     """플랫폼 주소면 채널에서 알아낸 스트리머."""
     title: str | None = None
+    platform: str | None = None
+    """플랫폼 주소면 "chzzk"나 "soop"."""
+    channel: str | None = None
+    """플랫폼 채널 id. 스트리머 메모가 이것으로 스트리머를 알아낸다."""
+    channel_name: str | None = None
 
 
 class SourceFetcher(Protocol):

@@ -88,10 +88,15 @@ class Runtime:
             )
         folder = self.workspace.source_dir(source.id)
         folder.mkdir(parents=True, exist_ok=True)
-        if streamer is None and (folder / SOURCE_FILE).exists():
-            # 스트리머 없이 다시 넣어도 저장돼 있던 스트리머는 그대로 둔다.
+        if (folder / SOURCE_FILE).exists():
+            # 다시 넣어도 가져오기로 알아낸 플랫폼과 채널은 그대로 둔다. 스트리머도 새로 안 주면 그대로 둔다.
+            saved = _read_json(folder / SOURCE_FILE)
             source = dataclasses.replace(
-                source, streamer=_read_json(folder / SOURCE_FILE).get("streamer")
+                source,
+                streamer=streamer or saved.get("streamer"),
+                platform=saved.get("platform"),
+                channel=saved.get("channel"),
+                channel_name=saved.get("channel_name"),
             )
         _write_json(folder / SOURCE_FILE, dataclasses.asdict(source))
         job = self._read_job(source.id)
@@ -154,8 +159,15 @@ class Runtime:
         return SearchResult(lines, chat)
 
     def read_chat(self, source_id: str, start: float, end: float) -> list[ChatMessage]:
-        """원문 채팅 읽기(시간 구간, 초)."""
-        raise NotYetImplemented("원문 채팅 읽기")
+        """원문 채팅 읽기(시간 구간, 초). 처음과 끝 시각을 모두 포함한다. 채팅이 없는 원고는 빈 목록."""
+        if end < start:
+            raise ValueError(f"시간 구간이 잘못됐어요: {start}~{end}")
+        path = self.workspace.source_dir(source_id) / CHAT_FILE
+        if not path.exists():
+            return []
+        with open(path, encoding="utf-8") as f:
+            chat = [ChatMessage(**json.loads(row)) for row in f]
+        return [m for m in chat if start <= m.time <= end]
 
     def capture(self, source_id: str, lines: LineRange) -> Path:
         """화면 캡처 꺼내기: 장면의 캡처를 한 장에 모은 이미지 파일."""
@@ -343,7 +355,28 @@ class Runtime:
                         f"원고를 가져올 수 없어요(파일이 사라졌거나 받을 수 없는 주소): "
                         f"{source.location}. 원고 파일이 그대로 있는지 확인하고 다시 넣어 주세요."
                     )
-                extract_audio(fetcher.fetch(source, folder / MEDIA_DIR).media, audio)
+                fetched = fetcher.fetch(source, folder / MEDIA_DIR)
+                # 채팅과 플랫폼 정보는 소리를 뽑기 전에 남긴다. 소리가 있으면 가져오기를 건너뛰기 때문이다.
+                if fetched.chat is not None:
+                    _write_text(
+                        folder / CHAT_FILE,
+                        "".join(
+                            json.dumps(dataclasses.asdict(m), ensure_ascii=False) + "\n"
+                            for m in fetched.chat
+                        ),
+                    )
+                if (
+                    fetched.platform
+                ):  # 파일 원고는 알아낼 것이 없다(add_source와 같은 파일을 안 건드린다)
+                    # 작업 도중 add_source가 스트리머를 바꿨을 수 있어서 지금 파일을 읽어 그 위에 더한다.
+                    now = _read_json(folder / SOURCE_FILE)
+                    now.update(
+                        platform=fetched.platform,
+                        channel=fetched.channel,
+                        channel_name=fetched.channel_name,
+                    )
+                    _write_json(folder / SOURCE_FILE, now)
+                extract_audio(fetched.media, audio)
 
             last = ""
 

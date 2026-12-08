@@ -11,6 +11,7 @@ from konuri_platforms.http import DEFAULT_INTERVAL, Fetch, Http, urllib_fetch
 from konuri_platforms.types import Channel, ChatKind, ChatMessage, Video, VideoPart
 
 API = "https://api.chzzk.naver.com/service"
+PLAY = "https://play.vod.naver.com/v3/playback"
 KST = timezone(timedelta(hours=9))
 _REF = re.compile(r"(?:(?:https?://)?chzzk\.naver\.com/video/)?(\d+)(?:[/?#].*)?")
 _KINDS: dict[int, ChatKind] = {1: "chat", 10: "donation", 11: "subscription"}
@@ -93,6 +94,29 @@ class Chzzk:
         if playable and video.login_required:
             raise LoginRequired(f"로그인해야 재생할 수 있다: {video.id}")
         return video
+
+    def audio_url(self, ref: str) -> str:
+        """소리만 든 m4a 파일 주소(서명돼 하루쯤 뒤 만료). yt-dlp나 HTTP로 받는다.
+
+        yt-dlp의 치지직 추출기는 재생 목록(DASH)을 못 읽어서(2026-12-08 `KeyError: 'sourceURL'`)
+        재생 목록에서 직접 꺼낸다. 같은 목록의 `nvod:m3u`(HLS)는 조각 주소에 서명이 안 붙어서
+        yt-dlp가 못 받는다. 로그인해야 재생되는 원고는 LoginRequired.
+        """
+        content = self._content(f"{API}/v3/videos/{video_no(ref)}")
+        video_id, in_key = content.get("videoId"), content.get("inKey")
+        if not video_id or not in_key:
+            raise LoginRequired(f"로그인해야 재생할 수 있다: {content['videoNo']}")
+        status, body = self._http.get(f"{PLAY}/{video_id}?key={in_key}")
+        if status != 200:
+            raise PlatformError(f"재생 목록: HTTP {status}")
+        try:
+            sets = body["MPD"][0]["Period"][0]["AdaptationSet"]
+            audio = [
+                r for a in sets if a.get("@mimeType") == "audio/mp4" for r in a["Representation"]
+            ]
+            return max(audio, key=lambda r: int(r["@bandwidth"]))["BaseURL"][0]
+        except (KeyError, IndexError, ValueError):
+            raise PlatformError("재생 목록에서 소리 주소를 찾지 못했다") from None
 
     def chats(self, ref: str) -> Iterator[ChatMessage]:
         """다시보기 채팅 전체를 재생 시각 순서로, 끝까지 넘겨 가며 준다.

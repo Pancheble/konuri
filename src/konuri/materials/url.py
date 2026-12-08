@@ -1,0 +1,173 @@
+"""주소 원고 가져오기: 소리는 yt-dlp로, 치지직과 숲의 채팅은 platforms 라이브러리로(ADR-0003)."""
+
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+
+from konuri.contract import ChatMessage, Source
+from konuri.contract.plugins import Fetched
+from konuri_platforms.chzzk import Chzzk
+from konuri_platforms.chzzk import video_no as chzzk_no
+from konuri_platforms.errors import ChatUnavailable, LoginRequired, PlatformError, VideoNotFound
+from konuri_platforms.soop import Soop
+from konuri_platforms.soop import video_no as soop_no
+from konuri_platforms.types import ChatMessage as PlatformChat
+from konuri_platforms.types import Video
+
+ALTERNATIVE = "영상 파일을 직접 받아 파일로 넘겨 주세요."
+
+# (주소, 받을 폴더) -> 받은 파일. 테스트는 이것을 바꿔 끼운다.
+Download = Callable[[str, Path], Path]
+
+
+class FetchFailed(Exception):
+    """가져오지 못했다. 메시지에 이유와 대안(파일로 넘기기)이 들어 있다."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(f"{reason} {ALTERNATIVE}")
+
+
+def ytdlp_download(url: str, folder: Path) -> Path:
+    """소리만 받는다(없으면 영상째). 플레이리스트는 받지 않는다."""
+    import yt_dlp  # pyright: ignore[reportMissingTypeStubs]
+
+    folder.mkdir(parents=True, exist_ok=True)
+    options: Any = {
+        "format": "bestaudio/best",
+        "outtmpl": str(folder / "source.%(ext)s"),
+        "noplaylist": True,
+        "quiet": True,
+        "noprogress": True,
+    }
+    try:
+        with yt_dlp.YoutubeDL(options) as ydl:  # pyright: ignore[reportUnknownVariableType]
+            info: Any = ydl.extract_info(url, download=True)  # pyright: ignore[reportUnknownMemberType]
+        return Path(info["requested_downloads"][0]["filepath"])
+    except Exception as e:  # yt-dlp는 사이트마다 다른 예외를 낸다
+        raise FetchFailed(f"yt-dlp가 받지 못했어요: {str(e).strip()[:300]}") from e
+
+
+def _host(location: str) -> str:
+    parts = urlsplit(location.strip())
+    return (parts.hostname or "") if parts.scheme in ("http", "https") else ""
+
+
+class UrlFetcher:
+    """어댑터가 없는 사이트: yt-dlp가 받는 만큼 받고 채팅 없이 처리한다."""
+
+    def __init__(self, download: Download = ytdlp_download) -> None:
+        self._download = download
+
+    def can_fetch(self, location: str) -> bool:
+        return bool(_host(location))
+
+    def fetch(self, source: Source, folder: Path) -> Fetched:
+        return Fetched(media=self._download(source.location, folder))
+
+
+class _PlatformFetcher(UrlFetcher):
+    """플랫폼 주소: 원고 정보를 먼저 보고(로그인, 없는 영상), 소리를 받고, 채팅을 가져온다."""
+
+    hosts: tuple[str, ...] = ()
+    name = ""
+
+    def can_fetch(self, location: str) -> bool:
+        host = _host(location)
+        if not any(host == h or host.endswith("." + h) for h in self.hosts):
+            return False
+        try:
+            self._no(location)
+        except ValueError:
+            return False
+        return True
+
+    def _no(self, location: str) -> str:
+        raise NotImplementedError
+
+    def _video(self, location: str) -> Video:
+        raise NotImplementedError
+
+    def _chats(self, location: str) -> list[PlatformChat]:
+        raise NotImplementedError
+
+    def _media_url(self, location: str) -> str:
+        """yt-dlp에 넘길 주소. 기본은 원고 주소 그대로."""
+        return location
+
+    def fetch(self, source: Source, folder: Path) -> Fetched:
+        try:
+            video = self._video(source.location)
+        except LoginRequired:
+            raise FetchFailed(f"{self.name} 원고가 로그인해야 볼 수 있어요.") from None
+        except VideoNotFound:
+            raise FetchFailed(f"{self.name}에 없는 원고예요.") from None
+        except PlatformError as e:
+            raise FetchFailed(f"{self.name} 원고 정보를 받지 못했어요: {e}") from e
+        try:
+            url = self._media_url(source.location)
+        except LoginRequired:
+            raise FetchFailed(f"{self.name} 원고가 로그인해야 볼 수 있어요.") from None
+        except PlatformError as e:
+            raise FetchFailed(f"{self.name} 소리 주소를 찾지 못했어요: {e}") from e
+        media = self._download(url, folder)
+        chat: list[ChatMessage] | None = None
+        if video.has_chat:
+            try:
+                chat = [
+                    ChatMessage(m.time, m.nickname or m.user_id or "", m.text)
+                    for m in self._chats(source.location)
+                    if m.text and not m.hidden
+                ]
+            except ChatUnavailable:
+                pass
+            except PlatformError as e:
+                raise FetchFailed(f"{self.name} 채팅을 받지 못했어요: {e}") from e
+        return Fetched(
+            media=media,
+            chat=chat,
+            title=video.title,
+            platform=video.platform,
+            channel=video.channel.id,
+            channel_name=video.channel.name,
+        )
+
+
+class ChzzkFetcher(_PlatformFetcher):
+    hosts = ("chzzk.naver.com",)
+    name = "치지직"
+
+    def __init__(self, download: Download = ytdlp_download, client: Chzzk | None = None) -> None:
+        super().__init__(download)
+        self._client = client or Chzzk()
+
+    def _no(self, location: str) -> str:
+        return chzzk_no(location)
+
+    def _video(self, location: str) -> Video:
+        return self._client.video(location, playable=True)
+
+    def _chats(self, location: str) -> list[PlatformChat]:
+        return list(self._client.chats(location))
+
+    def _media_url(self, location: str) -> str:
+        # yt-dlp의 치지직 추출기가 막혀 있어서 소리만 든 HLS 주소를 직접 꺼내 넘긴다.
+        return self._client.audio_url(location)
+
+
+class SoopFetcher(_PlatformFetcher):
+    hosts = ("vod.sooplive.com", "vod.sooplive.co.kr", "vod.afreecatv.com")
+    name = "숲"
+
+    def __init__(self, download: Download = ytdlp_download, client: Soop | None = None) -> None:
+        super().__init__(download)
+        self._client = client or Soop()
+
+    def _no(self, location: str) -> str:
+        return soop_no(location)
+
+    def _video(self, location: str) -> Video:
+        return self._client.video(location, playable=True)
+
+    def _chats(self, location: str) -> list[PlatformChat]:
+        return list(self._client.chats(location))

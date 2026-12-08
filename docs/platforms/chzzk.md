@@ -210,7 +210,14 @@ konuri가 쓰는 것은 [원고 정보](#원고-정보)와 [다시보기 채팅]
 
 ## 재생(yt-dlp가 하는 일)
 
-`GET https://play.vod.naver.com/v3/playback/{videoId}?key={inKey}&sid=2099&…`가 DASH 목록(XML)을 준다. 화질마다 서명된 HLS 주소(`…m3u8?_lsu_sa_=…`)가 들어 있고 하루쯤 뒤에 만료된다. 영상과 소리는 yt-dlp에 맡기므로(ADR-0004) 라이브러리는 이것을 부르지 않는다. 응답에 서명 값이 가득해서 HAR에서도 뺐다.
+`GET https://play.vod.naver.com/v3/playback/{videoId}?key={inKey}&sid=2099&…`가 DASH 목록(XML)을 준다. 화질마다 서명된 HLS 주소(`…m3u8?_lsu_sa_=…`)가 들어 있고 하루쯤 뒤에 만료된다. 영상과 소리는 yt-dlp에 맡기지만(ADR-0004), 2026-12-08에 yt-dlp 2026.12.06의 치지직 추출기가 이 목록을 못 읽고 `KeyError: 'sourceURL'`로 죽었다(오디오 `Initialization`에 `sourceURL`이 없다). 그래서 라이브러리는 `Chzzk.audio_url`로 이 목록에서 소리 주소만 꺼낸다:
+
+- 요청에 `Accept`를 안 주면 JSON, `application/dash+xml`을 주면 XML로 온다(같은 내용). 라이브러리는 JSON을 읽는다.
+- `AdaptationSet`(`mimeType: "audio/mp4"`)의 `Representation`에 `bandwidth`(128000을 봤다)와 서명된 주소 둘이 있다: `BaseURL`(소리만 든 `.m4a` 파일 하나, 범위 요청이 된다. 10분에 9.4MB)과 `nvod:m3u`(HLS). **HLS는 조각 주소에 서명 쿼리가 안 붙어서 yt-dlp가 받지 못한다**(조각이 비어 "The downloaded file is empty"). 그래서 `BaseURL`을 쓴다.
+- 영상+소리 `AdaptationSet`(`video/mp2t`)에는 화질마다 `nvod:m3u`가 있다.
+- 성인 원고를 로그인 없이 부르면 원고 정보의 `videoId`와 `inKey`가 `null`이라 못 받는다.
+
+응답에 서명 값이 가득해서 HAR에서도 뺐다. 녹화 응답 `playback.json`은 소리 `AdaptationSet`만 남기고 서명 값과 `inKey`를 `REDACTED`로 가린 것이다.
 
 ## 자막(받아쓴 말)
 

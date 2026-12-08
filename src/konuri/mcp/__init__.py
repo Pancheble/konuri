@@ -10,17 +10,18 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
 from konuri.materials import FileFetcher, WhisperEngine
+from konuri.materials.url import ChzzkFetcher, SoopFetcher, UrlFetcher
 from konuri.runtime import PIECE_TOKENS, Runtime
 
 # 아직 런타임에 없는 동작. 절차는 "도구 목록에 있으면 쓰고 없으면 건너뛴다"로 말한다.
-NOT_YET = ("read_chat", "capture", "read_memo", "write_memo")
+NOT_YET = ("capture", "read_memo", "write_memo")
 
 # 특정 에이전트의 기능(하위 에이전트, 할 일 목록 등)에 기대지 않는다. MCP 도구만 쓴다.
 PROCEDURE = """# konuri로 정리 만드는 절차
 
 너는 편집자를 돕는 에이전트다. 원고에서 편집자가 쓸 장면을 찾아 정리를 쓴다.
 판단은 네가 하고, 런타임(konuri 도구)은 재료를 내주고 정리를 보관할 뿐이다.
-read_chat, capture, read_memo, write_memo는 도구 목록에 있을 때만 쓴다. 없으면 그 단계를 건너뛴다.
+capture, read_memo, write_memo는 도구 목록에 있을 때만 쓴다. 없으면 그 단계를 건너뛴다.
 
 ## 1. 원고 넣기
 - add_source로 원고(주소나 파일 경로)를 넣는다. 편집자가 스트리머를 말했으면 streamer도 넘긴다.
@@ -56,8 +57,8 @@ read_chat, capture, read_memo, write_memo는 도구 목록에 있을 때만 쓴�
 - "뭐 더 없어?": read_digest로 정리에 오른 줄 범위를 보고, descend로 요약 나무를 내려가며 정리에 없는 후보를
   찾는다. read_lines로 원문을 확인해 새 하이라이트를 정리에 더한다.
 - 특정 장면을 캐물으면: 그 하이라이트의 줄 범위 앞뒤를 read_lines로 읽어 무슨 말이 오갔는지 답한다.
-  read_chat이 있으면 그 시각 앞뒤의 원문 채팅을 같이 본다(채팅은 장면보다 20~30초 늦게 반응한다).
-  없으면 search나 조각의 줄인 채팅으로 본다. 채팅이 없는 원고면 받아쓰기만으로 답한다고 말한다.
+  read_chat으로 그 시각 앞뒤의 원문 채팅을 같이 본다(채팅은 장면보다 20~30초 늦게 반응한다).
+  채팅이 없는 원고면 빈 목록이 오고, 이때는 받아쓰기만으로 답한다고 말한다.
 - 문장으로 말한 장면(예: "후원 리액션 웃긴 데"): 요약 나무에서 그런 장면을 찾고, 떠오르는 낱말(예: 후원, 감사)로
   search를 해서 줄 번호를 얻은 뒤 read_lines로 확인해 답한다.
 - 정리 고치기(빼기, 구간 늘리기·줄이기, 번외로 옮기기, 주제 바꾸기): read_digest로 읽고 바꿔서 write_digest로 쓴다.
@@ -94,6 +95,7 @@ def build_server(runtime: Runtime) -> MCPServer:
         runtime.read_piece,
         runtime.read_lines,
         runtime.search,
+        runtime.read_chat,
         runtime.write_node,
         runtime.read_node,
         runtime.descend,
@@ -120,7 +122,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     args = parser.parse_args(argv)
     runtime = Runtime(
         args.workspace,
-        fetchers=[FileFetcher()],
+        fetchers=[FileFetcher(), ChzzkFetcher(), SoopFetcher(), UrlFetcher()],
         extractor=WhisperEngine(args.whisper_model),
         piece_tokens=args.piece_tokens,
     )
