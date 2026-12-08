@@ -88,6 +88,11 @@ class Runtime:
             )
         folder = self.workspace.source_dir(source.id)
         folder.mkdir(parents=True, exist_ok=True)
+        if streamer is None and (folder / SOURCE_FILE).exists():
+            # 스트리머 없이 다시 넣어도 저장돼 있던 스트리머는 그대로 둔다.
+            source = dataclasses.replace(
+                source, streamer=_read_json(folder / SOURCE_FILE).get("streamer")
+            )
         _write_json(folder / SOURCE_FILE, dataclasses.asdict(source))
         job = self._read_job(source.id)
         if job is None or job.state is JobState.FAILED:
@@ -171,6 +176,11 @@ class Runtime:
             if child_id == node.id:
                 raise ValueError(f"마디가 자기 자신을 자식으로 둘 수 없어요: {node.id}")
             child = self.read_node(source_id, child_id)
+            if node.id in self._below(source_id, child_id):
+                raise ValueError(
+                    f"마디 {node.id}가 자기 자식 {child_id}의 아래에 이미 있어서 "
+                    "자식으로 두면 서로를 가리키게 돼요"
+                )
             if not node.lines.first <= child.lines.first <= child.lines.last <= node.lines.last:
                 raise ValueError(
                     f"자식 마디 {child.id}({_span(child.lines)})가 "
@@ -179,6 +189,17 @@ class Runtime:
         path = self.workspace.node_path(source_id, node.id)
         path.parent.mkdir(parents=True, exist_ok=True)
         _write_json(path, dataclasses.asdict(node))
+
+    def _below(self, source_id: str, node_id: str) -> set[str]:
+        """마디 아래에 있는 모든 마디의 id(자식, 손자, ...)."""
+        found: set[str] = set()
+        todo = [node_id]
+        while todo:
+            for c in self.read_node(source_id, todo.pop()).children:
+                if c not in found:
+                    found.add(c)
+                    todo.append(c)
+        return found
 
     def read_node(self, source_id: str, node_id: str) -> SummaryNode:
         """요약 나무 마디 읽기."""
@@ -233,6 +254,8 @@ class Runtime:
         errors: list[str] = []
 
         def resolve(h: Highlight, where: str) -> Highlight:
+            if h.quote is not None and not h.quote.strip():
+                h = dataclasses.replace(h, quote=None)  # 빈 인용은 인용 없음. 파일에 못 쓴다.
             where = f"{where} 하이라이트 '{h.description}'"
             for name, value in [("설명", h.description), ("고른 이유", h.reason)]:
                 if not value.strip():
@@ -314,7 +337,12 @@ class Runtime:
                 raise RuntimeError("받아쓰기 엔진이 끼워져 있지 않아요")
             if not audio.exists():
                 self._save_job(Job(job_id, job_id, JobState.RUNNING, "소리 뽑기"))
-                fetcher = next(f for f in self.fetchers if f.can_fetch(source.location))
+                fetcher = next((f for f in self.fetchers if f.can_fetch(source.location)), None)
+                if fetcher is None:
+                    raise RuntimeError(
+                        f"원고를 가져올 수 없어요(파일이 사라졌거나 받을 수 없는 주소): "
+                        f"{source.location}. 원고 파일이 그대로 있는지 확인하고 다시 넣어 주세요."
+                    )
                 extract_audio(fetcher.fetch(source, folder / MEDIA_DIR).media, audio)
 
             last = ""

@@ -238,3 +238,26 @@ def test_mcp_tells_agent_what_to_fix(tmp_path: Path, sample: Path) -> None:
             assert "줄은 1~5번까지 있어요" in got.content[0].text
 
     asyncio.run(go())
+
+
+def test_re_adding_without_streamer_keeps_it(tmp_path: Path, sample: Path) -> None:
+    rt = runtime(tmp_path, FakeEngine())
+    sid = rt.add_source(str(sample), "가나").id
+    path = tmp_path / "ws" / "sources" / sid / SOURCE_FILE
+    rt.add_source(str(sample))
+    assert json.loads(path.read_text(encoding="utf-8"))["streamer"] == "가나"
+    rt.add_source(str(sample), "다라")
+    assert json.loads(path.read_text(encoding="utf-8"))["streamer"] == "다라"
+
+
+def test_vanished_file_fails_with_reason(tmp_path: Path, sample: Path) -> None:
+    rt = runtime(tmp_path, FakeEngine())
+    job = wait_done(rt, rt.add_source(str(sample)).id)
+    folder = tmp_path / "ws" / "sources" / job.source_id
+    (folder / TRANSCRIPT_FILE).unlink()
+    (folder / MEDIA_DIR / AUDIO_FILE).unlink()
+    rt.fetchers = []  # 원고 파일이 사라져 가져올 곳이 없다.
+    rt._save_job(Job(job.id, job.source_id, JobState.QUEUED, "기다리는 중"))  # pyright: ignore[reportPrivateUsage]
+    failed = wait_done(rt, job.id)
+    assert failed.state is JobState.FAILED
+    assert failed.error and "다시 넣어" in failed.error
