@@ -157,3 +157,20 @@ def test_search_transcript_and_chat(done: tuple[Runtime, str]) -> None:
     assert rt.search(sid, "말 3").chat == chat[:1]
     with pytest.raises(ValueError, match="낱말"):
         rt.search(sid, " ")
+
+
+def test_blank_quote_is_no_quote_and_digest_reads_back(done: tuple[Runtime, str]) -> None:
+    rt, sid = done
+    rt.write_digest(sid, Digest([Topic("주제", [hl(1, 2, "  ")])], [hl(3, 4, "")]))
+    back = rt.read_digest(sid)
+    assert back.topics[0].highlights[0].quote is None
+    assert back.extras[0].quote is None
+
+
+def test_node_cycle_is_an_error(done: tuple[Runtime, str]) -> None:
+    rt, sid = done
+    rt.write_node(sid, SummaryNode("a", "", LineRange(1, 5)))
+    rt.write_node(sid, SummaryNode("b", "", LineRange(1, 5), ["a"]))
+    with pytest.raises(ValueError, match="서로를 가리키게"):
+        rt.write_node(sid, SummaryNode("a", "", LineRange(1, 5), ["b"]))
+    assert [n.id for n in rt.descend(sid)] == ["b"]
