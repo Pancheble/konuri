@@ -50,7 +50,19 @@ def test_memo_read_write_and_empty(tmp_path: Path) -> None:
     assert runtime(tmp_path, FakeEngine()).read_memo("곰").text == "# 곰\n밈: 야옹"
     rt.write_memo(StreamerMemo("곰", "# 곰\n밈: 야옹\n말버릇: 음"))  # 읽은 뒤 이어 쓰기
     with pytest.raises(ValueError, match="파일 이름"):
-        rt.write_memo(StreamerMemo("../x", "a"))
+        rt.write_memo(StreamerMemo("..", "a"))
+
+
+def test_streamer_name_with_slash_gets_memo_inside_streamers(tmp_path: Path, sample: Path) -> None:
+    rt = runtime(tmp_path, FakeEngine())
+    for name in ("A/B", "../x", "a\\b"):
+        path = rt.write_memo(StreamerMemo(name, "메모"))
+        assert path.parent == tmp_path / "ws" / "streamers" and path.exists()
+        assert rt.read_memo(name).text == "메모"
+    sid = wait_done(rt, rt.add_source(str(sample), streamer="A/B").id).source_id
+    rt.write_digest(sid, digest())
+    rt.mark_used(sid, [LineRange(2, 3)])
+    assert "[원고 " in rt.read_memo("A/B").text
 
 
 def test_editor_edits_and_deletes_are_not_overwritten(tmp_path: Path) -> None:

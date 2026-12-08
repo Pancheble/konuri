@@ -42,9 +42,14 @@ def test_workspace_layout(tmp_path: Path) -> None:
     assert sid == source_id(" https://chzzk.naver.com/video/1 ")
     assert ws.source_dir(sid) == tmp_path / "sources" / sid
     assert ws.memo_path("스트리머") == tmp_path / "streamers" / "스트리머.md"
-    for bad in ["../x", "a/b", "..", ""]:
+    for bad in ["..", ".", ""]:
         with pytest.raises(ValueError):
             ws.memo_path(bad)
+    assert ws.memo_path("a/b").parent == tmp_path / "streamers"  # /는 비슷한 글자로 바꿔 쓴다
+    assert ws.memo_path("a/b") != ws.memo_path("a_b")
+    for bad in ["../x", "a/b", "..", ""]:  # 원고 id와 마디 id는 그대로 막는다
+        with pytest.raises(ValueError):
+            ws.source_dir(bad)
 
 
 def test_unbuilt_actions_say_not_yet(tmp_path: Path) -> None:
