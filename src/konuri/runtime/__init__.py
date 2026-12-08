@@ -10,14 +10,13 @@ import json
 import math
 import re
 import threading
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from konuri.contract import (
     ChatMessage,
-    CondensedChat,
     Digest,
     Highlight,
     Job,
@@ -48,6 +47,7 @@ from konuri.contract.workspace import (
     source_id,
 )
 from konuri.materials import extract_audio
+from konuri.materials.signals import SIGNALS, Analysis, split_pieces
 
 PIECE_TOKENS = 8000
 """조각 하나에 넣는 받아쓰기 토큰 수의 기본값."""
@@ -61,12 +61,17 @@ class Runtime:
         extractor: MaterialExtractor | None = None,
         references: Sequence[ReferenceSource] = (),
         piece_tokens: int = PIECE_TOKENS,
+        signals: Collection[str] = SIGNALS,
     ) -> None:
+        """signals: 조각 머리말에 붙일 신호(`konuri.materials.signals.SIGNALS`에서 고른다)."""
+        Analysis([], [], signals)  # 없는 신호 이름은 여기서 알린다
         self.workspace = Workspace(workspace)
         self.fetchers = list(fetchers)
         self.extractor = extractor
         self.references = list(references)
         self.piece_tokens = piece_tokens
+        self.signals = tuple(signals)
+        self._analyses: dict[str, tuple[tuple[int, int | None], Analysis]] = {}
         self._threads: dict[str, threading.Thread] = {}
 
     # 원고와 작업
@@ -132,14 +137,14 @@ class Runtime:
         pieces = self._pieces(source_id)
         if not 1 <= number <= len(pieces):
             raise ValueError(f"조각은 1~{len(pieces)}번까지 있어요: {number}")
-        return Piece(number, pieces[number - 1], CondensedChat())
+        return self._piece(source_id, number, pieces[number - 1])
 
     def read_lines(self, source_id: str, lines: LineRange) -> Piece:
         """조각 읽기(줄 범위로). 돌려준 조각의 번호는 0이다. 끝 줄이 넘치면 마지막 줄까지 준다."""
         all_lines = self._transcript(source_id)
         if lines.first > len(all_lines):
             raise ValueError(f"줄은 1~{len(all_lines)}번까지 있어요: {lines.first}")
-        return Piece(0, all_lines[lines.first - 1 : lines.last], CondensedChat())
+        return self._piece(source_id, 0, all_lines[lines.first - 1 : lines.last])
 
     def search(self, source_id: str, query: str) -> SearchResult:
         """재료 검색: 받아쓰기와 채팅에서 낱말 찾기. 띄어쓰기와 대소문자는 가리지 않는다.
@@ -508,17 +513,31 @@ class Runtime:
             return [TranscriptLine(**json.loads(row)) for row in f]
 
     def _pieces(self, source_id: str) -> list[list[TranscriptLine]]:
-        pieces: list[list[TranscriptLine]] = []
-        size = self.piece_tokens
-        for line in self._transcript(source_id):
-            # ponytail: 글자 수로 토큰을 어림한다(번호와 시각 몫 10). 측정대가 틀렸다고 하면 토크나이저로.
-            tokens = len(line.text) + 10
-            if size + tokens > self.piece_tokens:
-                pieces.append([])
-                size = 0
-            pieces[-1].append(line)
-            size += tokens
-        return pieces
+        return split_pieces(self._transcript(source_id), self.piece_tokens)
+
+    def _piece(self, source_id: str, number: int, lines: list[TranscriptLine]) -> Piece:
+        """받아쓰기 줄에 줄인 채팅과 신호 머리말을 붙인다."""
+        found = self._analysis(source_id)
+        first, last = lines[0].number, lines[-1].number
+        return Piece(number, lines, found.condensed(first, last), found.header(first, last))
+
+    def _analysis(self, source_id: str) -> Analysis:
+        """원고 전체의 신호. 받아쓰기나 채팅 파일이 바뀌지 않으면 한 번 계산한 것을 다시 쓴다."""
+        folder = self.workspace.source_dir(source_id)
+        chat = folder / CHAT_FILE
+        key = (
+            (folder / TRANSCRIPT_FILE).stat().st_mtime_ns,
+            chat.stat().st_mtime_ns if chat.exists() else None,
+        )
+        cached = self._analyses.get(source_id)
+        if cached is None or cached[0] != key:
+            found = Analysis(
+                self._transcript(source_id),
+                self.read_chat(source_id, -math.inf, math.inf),
+                self.signals,
+            )
+            cached = self._analyses[source_id] = (key, found)
+        return cached[1]
 
 
 _USED_HEADING = "## 쓴 장면"
