@@ -2,6 +2,7 @@
 
 import wave
 from collections.abc import Callable, Sequence
+from itertools import chain
 from pathlib import Path
 from typing import Any
 
@@ -24,25 +25,39 @@ class FileFetcher:
         return Fetched(media=Path(source.location))
 
 
-def extract_audio(media: Path | Sequence[Path], out: Path) -> None:
-    """소리 뽑기: 영상이나 소리 파일을 16kHz 모노 wav로. 여러 파일이면 순서대로 이어 붙인다. 다 쓴 뒤에야 out이 생긴다."""
+def extract_audio(
+    media: Path | Sequence[Path], out: Path, durations: Sequence[float | None] | None = None
+) -> None:
+    """소리 뽑기: 영상이나 소리 파일을 16kHz 모노 wav로. 여러 파일이면 순서대로 이어 붙인다. 다 쓴 뒤에야 out이 생긴다.
+
+    durations(파일마다 원고가 말하는 길이, 초)를 주면 파일마다 그 길이에 맞춘다: 모자라면 조용한 소리를 채우고 넘치면 자른다.
+    None이면 그 파일은 받은 그대로 둔다.
+    """
     files = [media] if isinstance(media, Path) else list(media)
     out.parent.mkdir(parents=True, exist_ok=True)
     part = out.with_name(out.name + ".part")
-    resampler = av.AudioResampler(format="s16", layout="mono", rate=SAMPLE_RATE)
     with wave.open(str(part), "wb") as dst:
         dst.setnchannels(1)
         dst.setsampwidth(2)
         dst.setframerate(SAMPLE_RATE)
-        for file in files:
+        for n, file in enumerate(files):
+            seconds = durations[n] if durations is not None else None
+            target = None if seconds is None else round(seconds * SAMPLE_RATE)
+            written = 0
+            resampler = av.AudioResampler(format="s16", layout="mono", rate=SAMPLE_RATE)
             with av.open(str(file)) as src:
                 if not src.streams.audio:
                     raise ValueError(f"소리가 없는 파일이에요: {file}")
-                for frame in src.decode(audio=0):
+                frames = chain(src.decode(audio=0), [None])  # None으로 리샘플러를 비운다
+                for frame in frames:
                     for chunk in resampler.resample(frame):
-                        dst.writeframes(chunk.to_ndarray().tobytes())
-        for chunk in resampler.resample(None):
-            dst.writeframes(chunk.to_ndarray().tobytes())
+                        pcm = chunk.to_ndarray().tobytes()
+                        if target is not None:
+                            pcm = pcm[: 2 * max(0, target - written)]
+                        dst.writeframes(pcm)
+                        written += len(pcm) // 2
+            if target is not None and written < target:
+                dst.writeframes(bytes(2 * (target - written)))
     part.replace(out)
 
 

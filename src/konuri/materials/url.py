@@ -48,16 +48,14 @@ def ytdlp_download(url: str, folder: Path) -> Path:
         with yt_dlp.YoutubeDL(options) as ydl:  # pyright: ignore[reportUnknownVariableType]
             info: Any = ydl.extract_info(url, download=True)  # pyright: ignore[reportUnknownMemberType]
         # multi_video(숲의 긴 다시보기)는 항목마다 requested_downloads가 있고, 위에는 없다.
-        parts = [
-            Path(d["filepath"])
-            for e in info.get("entries") or [info]
-            for d in e["requested_downloads"]
-        ]
+        entries = info.get("entries") or [info]
+        parts = [Path(d["filepath"]) for e in entries for d in e["requested_downloads"]]
         if len(parts) == 1:
             return parts[0]
-        # ponytail: 파일 길이를 그대로 이어서 채팅 시각(API가 준 파일 길이 합)과 조금 어긋날 수 있다. 어긋남이 보이면 파일마다 길이를 맞춘다.
+        # 숲은 받은 소리가 API 길이(채팅 시각의 기준)보다 몇 초 짧을 수 있어서(12초 항목이 10초로 왔다), 파일마다 API 길이에 맞춘다.
+        durations = [e.get("duration") for e in entries for _ in e["requested_downloads"]]
         joined = folder / "source.wav"
-        extract_audio(parts, joined)
+        extract_audio(parts, joined, durations)
         for part in parts:  # 이어 붙인 뒤에는 항목 파일(수 GB)이 필요 없다
             part.unlink(missing_ok=True)
         return joined
