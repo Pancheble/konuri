@@ -6,7 +6,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from konuri.contract import ChatMessage, Source
-from konuri.contract.plugins import Fetched
+from konuri.contract.plugins import Fetched, LocatedVideo
 from konuri_platforms.chzzk import Chzzk
 from konuri_platforms.chzzk import video_no as chzzk_no
 from konuri_platforms.errors import ChatUnavailable, LoginRequired, PlatformError, VideoNotFound
@@ -19,6 +19,8 @@ ALTERNATIVE = "영상 파일을 직접 받아 파일로 넘겨 주세요."
 
 # (주소, 받을 폴더) -> 받은 파일. 테스트는 이것을 바꿔 끼운다.
 Download = Callable[[str, Path], Path]
+# (주소, 원고의 시작 초) -> 영상. 테스트는 이것을 바꿔 끼운다.
+Locate = Callable[[str, float], LocatedVideo]
 
 
 class FetchFailed(Exception):
@@ -53,11 +55,44 @@ def _host(location: str) -> str:
     return (parts.hostname or "") if parts.scheme in ("http", "https") else ""
 
 
+def ytdlp_locate(url: str, start: float) -> LocatedVideo:
+    """영상 주소를 찾는다(내려받지 않는다). 480p 안쪽 화질. 여러 파일로 쪼개진 원고는 start가 든 파일이다."""
+    import yt_dlp  # pyright: ignore[reportMissingTypeStubs]
+
+    options: Any = {
+        "format": "best[height<=480]/best[height<=720]/worst",
+        "quiet": True,
+        "noprogress": True,
+    }
+    try:
+        with yt_dlp.YoutubeDL(options) as ydl:  # pyright: ignore[reportUnknownVariableType]
+            info: Any = ydl.extract_info(url, download=False)  # pyright: ignore[reportUnknownMemberType]
+        offset = 0.0
+        parts = info.get("entries") or [info]
+        for n, part in enumerate(parts):
+            duration = float(part.get("duration") or 0)
+            if start < offset + duration or n == len(parts) - 1:
+                return LocatedVideo(part["url"], offset)
+            offset += duration
+    except Exception as e:  # yt-dlp는 사이트마다 다른 예외를 낸다
+        raise FetchFailed(f"yt-dlp가 영상 주소를 찾지 못했어요: {str(e).strip()[:300]}") from e
+    raise FetchFailed("영상 주소를 찾지 못했어요.")
+    raise FetchFailed("영상 주소를 찾지 못했어요.")
+
+
 class UrlFetcher:
     """어댑터가 없는 사이트: yt-dlp가 받는 만큼 받고 채팅 없이 처리한다."""
 
-    def __init__(self, download: Download = ytdlp_download) -> None:
+    def __init__(self, download: Download = ytdlp_download, locate: Locate = ytdlp_locate) -> None:
         self._download = download
+        self._locate = locate
+
+    def _media_url(self, location: str) -> str:
+        """yt-dlp에 넘길 주소. 기본은 원고 주소 그대로."""
+        return location
+
+    def locate_video(self, source: Source, start: float) -> LocatedVideo:
+        return self._locate(self._media_url(source.location), start)
 
     def can_fetch(self, location: str) -> bool:
         return bool(_host(location))
@@ -90,10 +125,6 @@ class _PlatformFetcher(UrlFetcher):
 
     def _chats(self, location: str) -> list[PlatformChat]:
         raise NotImplementedError
-
-    def _media_url(self, location: str) -> str:
-        """yt-dlp에 넘길 주소. 기본은 원고 주소 그대로."""
-        return location
 
     def fetch(self, source: Source, folder: Path) -> Fetched:
         try:
@@ -137,9 +168,23 @@ class ChzzkFetcher(_PlatformFetcher):
     hosts = ("chzzk.naver.com",)
     name = "치지직"
 
-    def __init__(self, download: Download = ytdlp_download, client: Chzzk | None = None) -> None:
-        super().__init__(download)
+    def __init__(
+        self,
+        download: Download = ytdlp_download,
+        client: Chzzk | None = None,
+        locate: Locate = ytdlp_locate,
+    ) -> None:
+        super().__init__(download, locate)
         self._client = client or Chzzk()
+
+    def locate_video(self, source: Source, start: float) -> LocatedVideo:
+        # yt-dlp의 치지직 추출기가 막혀 있어서 재생 목록에서 영상 mp4 주소를 직접 꺼낸다.
+        try:
+            return LocatedVideo(self._client.video_url(source.location))
+        except LoginRequired:
+            raise FetchFailed("치지직 원고가 로그인해야 볼 수 있어요.") from None
+        except PlatformError as e:
+            raise FetchFailed(f"치지직 영상 주소를 찾지 못했어요: {e}") from e
 
     def _no(self, location: str) -> str:
         return chzzk_no(location)
@@ -159,8 +204,13 @@ class SoopFetcher(_PlatformFetcher):
     hosts = ("vod.sooplive.com", "vod.sooplive.co.kr", "vod.afreecatv.com")
     name = "숲"
 
-    def __init__(self, download: Download = ytdlp_download, client: Soop | None = None) -> None:
-        super().__init__(download)
+    def __init__(
+        self,
+        download: Download = ytdlp_download,
+        client: Soop | None = None,
+        locate: Locate = ytdlp_locate,
+    ) -> None:
+        super().__init__(download, locate)
         self._client = client or Soop()
 
     def _no(self, location: str) -> str:

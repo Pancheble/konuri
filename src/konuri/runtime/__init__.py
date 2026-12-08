@@ -16,13 +16,13 @@ from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from konuri.contract import (
+    Capture,
     ChatMessage,
     Digest,
     Highlight,
     Job,
     JobState,
     LineRange,
-    NotYetImplemented,
     Piece,
     SearchResult,
     Source,
@@ -32,9 +32,16 @@ from konuri.contract import (
     Topic,
     TranscriptLine,
 )
-from konuri.contract.plugins import MaterialExtractor, ReferenceSource, SourceFetcher
+from konuri.contract.plugins import (
+    LocatedVideo,
+    MaterialExtractor,
+    ReferenceSource,
+    SourceFetcher,
+    VideoLocator,
+)
 from konuri.contract.workspace import (
     AUDIO_FILE,
+    CAPTURES_DIR,
     CHAT_FILE,
     DIGEST_FILE,
     DIGEST_SEEN,
@@ -47,10 +54,13 @@ from konuri.contract.workspace import (
     source_id,
 )
 from konuri.materials import extract_audio
+from konuri.materials.capture import montage, scene_changes, write_png
 from konuri.materials.signals import SIGNALS, Analysis, split_pieces
 
 PIECE_TOKENS = 8000
 """조각 하나에 넣는 받아쓰기 토큰 수의 기본값."""
+CAPTURE_LIMIT = 12
+"""한 번에 돌려주는 화면 캡처 장수의 기본값."""
 
 
 class Runtime:
@@ -61,6 +71,7 @@ class Runtime:
         extractor: MaterialExtractor | None = None,
         references: Sequence[ReferenceSource] = (),
         piece_tokens: int = PIECE_TOKENS,
+        capture_limit: int = CAPTURE_LIMIT,
         signals: Collection[str] = SIGNALS,
     ) -> None:
         """signals: 조각 머리말에 붙일 신호(`konuri.materials.signals.SIGNALS`에서 고른다)."""
@@ -70,6 +81,7 @@ class Runtime:
         self.extractor = extractor
         self.references = list(references)
         self.piece_tokens = piece_tokens
+        self.capture_limit = capture_limit
         self.signals = tuple(signals)
         self._analyses: dict[str, tuple[tuple[int, int | None], Analysis]] = {}
         self._threads: dict[str, threading.Thread] = {}
@@ -174,9 +186,52 @@ class Runtime:
             chat = [ChatMessage(**json.loads(row)) for row in f]
         return [m for m in chat if start <= m.time <= end]
 
-    def capture(self, source_id: str, lines: LineRange) -> Path:
-        """화면 캡처 꺼내기: 장면의 캡처를 한 장에 모은 이미지 파일."""
-        raise NotYetImplemented("화면 캡처 꺼내기")
+    def capture(self, source_id: str, lines: LineRange) -> Capture:
+        """화면 캡처 꺼내기: 장면(받아쓰기 줄 범위)에서 화면이 바뀐 곳을 뽑아 한 장에 모은다.
+
+        캡처마다 원고의 시각이 times로 붙는다. 장수는 capture_limit까지다. 주소 원고는 영상을 내려받지 않고
+        그 구간만 스트림에서 읽는다. 같은 장면은 다시 뽑지 않는다.
+        """
+        all_lines = self._transcript(source_id)
+        if lines.first > len(all_lines):
+            raise ValueError(f"줄은 1~{len(all_lines)}번까지 있어요: {lines.first}")
+        start = all_lines[lines.first - 1].start
+        end = all_lines[min(lines.last, len(all_lines)) - 1].end
+        folder = self.workspace.source_dir(source_id)
+        name = f"{lines.first}-{lines.last}-{self.capture_limit}"
+        image, info = folder / CAPTURES_DIR / f"{name}.png", folder / CAPTURES_DIR / f"{name}.json"
+        if image.exists() and info.exists():
+            return Capture(image, _read_json(info))
+        source = self.read_source(source_id)
+        if source.kind is SourceKind.FILE:
+            video = LocatedVideo(source.location)
+        else:
+            locator = next(
+                (
+                    f
+                    for f in self.fetchers
+                    if f.can_fetch(source.location) and isinstance(f, VideoLocator)
+                ),
+                None,
+            )
+            if locator is None:
+                raise ValueError(
+                    "이 주소는 영상을 찾을 수 없어서 화면 캡처가 없어요. "
+                    "영상 파일을 직접 받아 파일로 넘기면 캡처를 볼 수 있어요."
+                )
+            try:
+                video = locator.locate_video(source, start)
+            except Exception as e:
+                raise ValueError(str(e)) from e
+        # 영상은 내려받지 않고 그 구간만 읽는다. 영상의 0초가 원고의 offset초라서 시각을 되돌린다.
+        offset = video.offset
+        shots = scene_changes(video.media, start - offset, end - offset, self.capture_limit)
+        if not shots:
+            raise ValueError(f"그 장면({start:.0f}~{end:.0f}초)에서 화면을 뽑지 못했어요")
+        times = [round(t + offset, 1) for t, _ in shots]
+        write_png(image, montage([m for _, m in shots]))
+        _write_json(info, times)
+        return Capture(image, times)
 
     # 요약 나무
 

@@ -7,6 +7,7 @@
 
 from dataclasses import dataclass, field
 from enum import StrEnum
+from pathlib import Path
 
 
 class NotYetImplemented(NotImplementedError):
@@ -132,6 +133,16 @@ class SearchResult:
 
     lines: list[TranscriptLine]
     chat: list[ChatMessage]
+
+
+@dataclass(frozen=True)
+class Capture:
+    """화면 캡처 모음. 캡처 여러 장을 한 장에 모은 이미지 하나다."""
+
+    image: Path
+    """모음 이미지 파일(PNG)."""
+    times: list[float]
+    """캡처마다 원고의 시각(초). 이미지에서 왼쪽에서 오른쪽, 위에서 아래 순서와 같다."""
 
 
 @dataclass(frozen=True)

@@ -6,22 +6,22 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
-from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver import Image, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
+from konuri.contract import LineRange
 from konuri.materials import FileFetcher, WhisperEngine
 from konuri.materials.url import ChzzkFetcher, SoopFetcher, UrlFetcher
-from konuri.runtime import PIECE_TOKENS, Runtime
+from konuri.runtime import CAPTURE_LIMIT, PIECE_TOKENS, Runtime
 
 # 아직 런타임에 없는 동작. 절차는 "도구 목록에 있으면 쓰고 없으면 건너뛴다"로 말한다.
-NOT_YET = ("capture",)
+NOT_YET: tuple[str, ...] = ()
 
 # 특정 에이전트의 기능(하위 에이전트, 할 일 목록 등)에 기대지 않는다. MCP 도구만 쓴다.
 PROCEDURE = """# konuri로 정리 만드는 절차
 
 너는 편집자를 돕는 에이전트다. 원고에서 편집자가 쓸 장면을 찾아 정리를 쓴다.
 판단은 네가 하고, 런타임(konuri 도구)은 재료를 내주고 정리를 보관할 뿐이다.
-capture는 도구 목록에 있을 때만 쓴다. 없으면 그 단계를 건너뛴다.
 
 ## 1. 원고 넣기
 - add_source로 원고(주소나 파일 경로)를 넣는다. 편집자가 스트리머를 말했으면 streamer도 넘긴다.
@@ -62,6 +62,9 @@ capture는 도구 목록에 있을 때만 쓴다. 없으면 그 단계를 건너
 - 특정 장면을 캐물으면: 그 하이라이트의 줄 범위 앞뒤를 read_lines로 읽어 무슨 말이 오갔는지 답한다.
   read_chat으로 그 시각 앞뒤의 원문 채팅을 같이 본다(채팅은 장면보다 20~30초 늦게 반응한다).
   채팅이 없는 원고면 빈 목록이 오고, 이때는 받아쓰기만으로 답한다고 말한다.
+  말만으로 장면이 안 보이면(화면을 가리키는 말, 웃음 뒤 침묵) capture로 그 줄 범위의 화면을 본다.
+  장면 전환에서 뽑은 캡처를 한 장에 모아 주고, times가 왼쪽에서 오른쪽, 위에서 아래 순서의 원고 시각이다.
+  소리만 있는 원고는 캡처가 없다는 이유가 오니, 그대로 알리고 받아쓰기로 답한다.
 - 문장으로 말한 장면(예: "후원 리액션 웃긴 데"): 요약 나무에서 그런 장면을 찾고, 떠오르는 낱말(예: 후원, 감사)로
   search를 해서 줄 번호를 얻은 뒤 read_lines로 확인해 답한다.
 - 정리 고치기(빼기, 구간 늘리기·줄이기, 번외로 옮기기, 주제 바꾸기): read_digest로 읽고 바꿔서 write_digest로 쓴다.
@@ -115,6 +118,17 @@ def build_server(runtime: Runtime) -> MCPServer:
     ):
         server.add_tool(_told(action))
 
+    @server.tool()
+    @_told
+    def capture(source_id: str, lines: LineRange) -> list[Image | str]:  # pyright: ignore[reportUnusedFunction]
+        """화면 캡처 꺼내기: 장면(받아쓰기 줄 범위)의 화면을 이미지 한 장에 모아 돌려준다.
+
+        이미지의 칸은 왼쪽에서 오른쪽, 위에서 아래 순서이고 글의 times가 칸마다 원고의 시각(초)이다.
+        """
+        got = runtime.capture(source_id, lines)
+        times = ", ".join(f"{t:g}" for t in got.times)
+        return [Image(path=got.image), f"캡처 {len(got.times)}장, 원고 시각(초): {times}"]
+
     @server.prompt(title="정리 만들기", description="원고를 넣고 끝까지 읽어 정리를 쓰는 절차")
     def make_digest(location: str, streamer: str = "") -> str:  # pyright: ignore[reportUnusedFunction]
         who = f" 스트리머는 {streamer}다." if streamer else ""
@@ -129,6 +143,12 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
     parser.add_argument("--workspace", type=Path, default=Path.home() / "konuri", help="작업 폴더")
     parser.add_argument("--piece-tokens", type=int, default=PIECE_TOKENS, help="조각 크기(토큰)")
+    parser.add_argument(
+        "--capture-limit",
+        type=int,
+        default=CAPTURE_LIMIT,
+        help="화면 캡처를 한 번에 돌려주는 장수 상한",
+    )
     parser.add_argument("--whisper-model", default="small", help="faster-whisper 모델 이름")
     args = parser.parse_args(argv)
     runtime = Runtime(
@@ -136,5 +156,6 @@ def main(argv: Sequence[str] | None = None) -> None:
         fetchers=[FileFetcher(), ChzzkFetcher(), SoopFetcher(), UrlFetcher()],
         extractor=WhisperEngine(args.whisper_model),
         piece_tokens=args.piece_tokens,
+        capture_limit=args.capture_limit,
     )
     build_server(runtime).run()

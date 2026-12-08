@@ -149,6 +149,20 @@ def test_audio_url_picks_the_best_audio_only_stream() -> None:
     assert len(calls) == 2
 
 
+def test_video_url_picks_the_lowest_quality_that_is_still_readable() -> None:
+    play = (
+        "https://play.vod.naver.com/v3/playback/590621A7B0F81E08FFFE33A14280BD357DB7?key=REDACTED"
+    )
+
+    def fetch(url: str) -> tuple[int, str]:
+        return (200, rec("playback.json")) if url == play else (200, rec("video.json"))
+
+    client = Chzzk(interval=0, fetch=fetch)
+    assert "9f2eb94" in client.video_url(NO)  # 144p(너무 작다)도 1080p도 아니고 720p
+    assert "9f2fa3a" in client.video_url(NO, min_height=100)  # 144p
+    assert "/pd/" in client.video_url(NO, min_height=5000)  # 없으면 가장 높은 화질
+
+
 def test_audio_url_needs_login_for_adult() -> None:
     client, _ = make({f"v3/videos/{ADULT}": (200, rec("video-adult-logged-out.json"))})
     with pytest.raises(LoginRequired):

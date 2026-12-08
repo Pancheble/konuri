@@ -6,7 +6,7 @@
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 from konuri.contract import ChatMessage, Source, TranscriptLine
 
@@ -34,6 +34,23 @@ class SourceFetcher(Protocol):
 
     def fetch(self, source: Source, folder: Path) -> Fetched:
         """원고를 folder(원고 폴더의 media/)에 받는다. 막히면 이유와 대안을 담은 오류를 낸다."""
+        ...
+
+
+@dataclass(frozen=True)
+class LocatedVideo:
+    """화면을 읽을 영상. media는 PyAV가 여는 파일 경로나 주소이고, offset은 그 영상의 0초가 원고의 몇 초인지다."""
+
+    media: str
+    offset: float = 0.0
+
+
+@runtime_checkable
+class VideoLocator(Protocol):
+    """영상 찾기. 주소 원고는 소리만 받아 두니, 화면 캡처 때 영상의 주소를 찾아 그 구간만 읽는다."""
+
+    def locate_video(self, source: Source, start: float) -> LocatedVideo:
+        """원고의 start초가 든 영상을 찾는다(내려받지 않는다). 막히면 이유와 대안을 담은 오류를 낸다."""
         ...
 
 

@@ -95,13 +95,8 @@ class Chzzk:
             raise LoginRequired(f"로그인해야 재생할 수 있다: {video.id}")
         return video
 
-    def audio_url(self, ref: str) -> str:
-        """소리만 든 m4a 파일 주소(서명돼 하루쯤 뒤 만료). yt-dlp나 HTTP로 받는다.
-
-        yt-dlp의 치지직 추출기는 재생 목록(DASH)을 못 읽어서(2026-12-08 `KeyError: 'sourceURL'`)
-        재생 목록에서 직접 꺼낸다. 같은 목록의 `nvod:m3u`(HLS)는 조각 주소에 서명이 안 붙어서
-        yt-dlp가 못 받는다. 로그인해야 재생되는 원고는 LoginRequired.
-        """
+    def _representations(self, ref: str, mime: str) -> list[dict[str, Any]]:
+        """재생 목록(DASH)에서 mimeType이 mime인 Representation들. 로그인해야 재생되면 LoginRequired."""
         content = self._content(f"{API}/v3/videos/{video_no(ref)}")
         video_id, in_key = content.get("videoId"), content.get("inKey")
         if not video_id or not in_key:
@@ -111,12 +106,40 @@ class Chzzk:
             raise PlatformError(f"재생 목록: HTTP {status}")
         try:
             sets = body["MPD"][0]["Period"][0]["AdaptationSet"]
-            audio = [
-                r for a in sets if a.get("@mimeType") == "audio/mp4" for r in a["Representation"]
-            ]
+            return [r for a in sets if a.get("@mimeType") == mime for r in a["Representation"]]
+        except (KeyError, IndexError):
+            raise PlatformError("재생 목록을 읽지 못했다") from None
+
+    def audio_url(self, ref: str) -> str:
+        """소리만 든 m4a 파일 주소(서명돼 하루쯤 뒤 만료). yt-dlp나 HTTP로 받는다.
+
+        yt-dlp의 치지직 추출기는 재생 목록(DASH)을 못 읽어서(2026-12-08 `KeyError: 'sourceURL'`)
+        재생 목록에서 직접 꺼낸다. 같은 목록의 `nvod:m3u`(HLS)는 조각 주소에 서명이 안 붙어서
+        yt-dlp가 못 받는다. 로그인해야 재생되는 원고는 LoginRequired.
+        """
+        try:
+            audio = self._representations(ref, "audio/mp4")
             return max(audio, key=lambda r: int(r["@bandwidth"]))["BaseURL"][0]
         except (KeyError, IndexError, ValueError):
             raise PlatformError("재생 목록에서 소리 주소를 찾지 못했다") from None
+
+    def video_url(self, ref: str, min_height: int = 480) -> str:
+        """영상 mp4 파일 주소(서명돼 하루쯤 뒤 만료). 높이가 min_height 이상인 것 중 가장 낮은 화질이다.
+
+        없으면 가장 높은 화질. 한 파일이고 HTTP 범위 요청이 돼서, 원하는 구간만 읽을 수 있다
+        (2026-12-08 4.5시간짜리 720p에서 20분 지점부터 30초를 5초에 읽었다). ffmpeg 계열(PyAV)이 열 수 있다.
+        """
+        try:
+            reps = self._representations(ref, "video/mp4")
+            tall = [r for r in reps if int(r["@height"]) >= min_height]
+            pick = (
+                min(tall, key=lambda r: int(r["@height"]))
+                if tall
+                else max(reps, key=lambda r: int(r["@height"]))
+            )
+            return pick["BaseURL"][0]
+        except (KeyError, IndexError, ValueError):
+            raise PlatformError("재생 목록에서 영상 주소를 찾지 못했다") from None
 
     def chats(self, ref: str) -> Iterator[ChatMessage]:
         """다시보기 채팅 전체를 재생 시각 순서로, 끝까지 넘겨 가며 준다.
