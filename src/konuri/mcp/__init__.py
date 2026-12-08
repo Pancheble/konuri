@@ -1,10 +1,13 @@
 """런타임에 붙는 MCP 창구와 정리 만드는 절차."""
 
 import argparse
-from collections.abc import Sequence
+import functools
+from collections.abc import Callable, Sequence
 from pathlib import Path
+from typing import Any
 
 from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 
 from konuri.materials import FileFetcher, WhisperEngine
 from konuri.runtime import PIECE_TOKENS, Runtime
@@ -63,6 +66,22 @@ read_chat, capture, read_memo, write_memo는 도구 목록에 있을 때만 쓴�
 """
 
 
+def _told(action: Callable[..., Any]) -> Callable[..., Any]:
+    """런타임이 ValueError로 알려 주는 것(틀린 줄 번호, 고칠 것)을 에이전트가 읽도록 넘긴다.
+
+    MCP 서버는 ToolError가 아닌 예외의 글을 감추고 "Error executing tool"만 보낸다.
+    """
+
+    @functools.wraps(action)
+    def told(*args: Any, **kwargs: Any) -> Any:
+        try:
+            return action(*args, **kwargs)
+        except ValueError as e:
+            raise ToolError(str(e)) from e
+
+    return told
+
+
 def build_server(runtime: Runtime) -> MCPServer:
     """런타임의 공개 인터페이스를 그대로 MCP 도구로 내보낸다. 만든 동작만 붙인다.
 
@@ -81,7 +100,7 @@ def build_server(runtime: Runtime) -> MCPServer:
         runtime.read_digest,
         runtime.write_digest,
     ):
-        server.add_tool(action)
+        server.add_tool(_told(action))
 
     @server.prompt(title="정리 만들기", description="원고를 넣고 끝까지 읽어 정리를 쓰는 절차")
     def make_digest(location: str, streamer: str = "") -> str:  # pyright: ignore[reportUnusedFunction]

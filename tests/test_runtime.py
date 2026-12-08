@@ -220,3 +220,21 @@ def test_mcp_procedure_prompt(tmp_path: Path) -> None:
             assert tools <= named and named - tools <= set(NOT_YET)
 
     asyncio.run(go())
+
+
+def test_mcp_tells_agent_what_to_fix(tmp_path: Path, sample: Path) -> None:
+    from mcp.types import TextContent
+
+    rt = runtime(tmp_path, FakeEngine())
+    sid = wait_done(rt, rt.add_source(str(sample)).id).source_id
+    bad = {"lines": {"first": 9, "last": 9}, "description": "d", "reason": "r"}
+
+    async def go() -> None:
+        async with Client(build_server(rt)) as client:
+            got = await client.call_tool(
+                "write_digest", {"source_id": sid, "digest": {"topics": [], "extras": [bad]}}
+            )
+            assert got.is_error and isinstance(got.content[0], TextContent)
+            assert "줄은 1~5번까지 있어요" in got.content[0].text
+
+    asyncio.run(go())
