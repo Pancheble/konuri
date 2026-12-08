@@ -261,8 +261,7 @@ class Runtime:
         """
         lines = self._transcript(source_id)
         folder = self.workspace.source_dir(source_id)
-        data = _read_json(folder / SOURCE_FILE)
-        source = Source(**{**data, "kind": SourceKind(data["kind"])})
+        source = self.read_source(source_id)
         errors: list[str] = []
 
         def resolve(h: Highlight, where: str) -> Highlight:
@@ -316,12 +315,95 @@ class Runtime:
         return path
 
     def read_memo(self, streamer: str) -> StreamerMemo:
-        """스트리머 메모 읽기. 없으면 빈 메모."""
-        raise NotYetImplemented("스트리머 메모 읽기")
+        """스트리머 메모 읽기. 없으면 빈 메모. 읽었으니 이 위에 써도 된다."""
+        path = self.workspace.memo_path(streamer)
+        seen = _seen_path(path)
+        if not path.exists():
+            seen.unlink(missing_ok=True)
+            return StreamerMemo(streamer, "")
+        text = path.read_text(encoding="utf-8")
+        _write_text(seen, _sha(text))
+        return StreamerMemo(streamer, text)
 
     def write_memo(self, memo: StreamerMemo) -> Path:
-        """스트리머 메모 쓰기."""
-        raise NotYetImplemented("스트리머 메모 쓰기")
+        """스트리머 메모 쓰기: 메모 전체를 바꾼다. 고치려면 read_memo로 읽은 글을 바꿔 쓴다.
+
+        편집자가 메모를 직접 고치거나 지웠으면 덮어쓰지 않는다. read_memo로 다시 읽은 뒤 쓴다.
+        """
+        path = self.workspace.memo_path(memo.streamer)
+        seen = _seen_path(path)
+        known = seen.read_text() if seen.exists() else None
+        current = _sha(path.read_text(encoding="utf-8")) if path.exists() else None
+        if current != known:
+            what = "지웠어요" if current is None else "직접 고쳤어요"
+            raise ValueError(
+                f"편집자가 스트리머 메모를 {what}. 덮어쓰지 않으려고 멈췄어요. "
+                "read_memo로 다시 읽고 그 위에 고쳐 써 주세요."
+            )
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _write_text(path, memo.text)
+        _write_text(seen, _sha(memo.text))
+        return path
+
+    def mark_used(self, source_id: str, lines: list[LineRange]) -> Digest:
+        """편집자가 최종 편집에 쓴 하이라이트를 알리기. 줄 범위가 정리의 하이라이트와 같아야 한다.
+
+        정리에 "최종 편집에 씀"을 표시하고, 스트리머가 있으면 메모의 "쓴 장면"에 적는다.
+        메모는 이어 붙이기만 해서 편집자가 고친 글을 건드리지 않는다.
+        """
+        digest = self.read_digest(source_id)
+        every = [h for t in digest.topics for h in t.highlights] + digest.extras
+        missing = [_span(r) for r in lines if not any(h.lines == r for h in every)]
+        if missing:
+            raise ValueError(
+                f"정리에 없는 하이라이트예요(줄 범위가 같아야 해요): {', '.join(missing)}"
+            )
+        picked = [h for h in every if h.lines in lines]
+
+        def mark(h: Highlight) -> Highlight:
+            return dataclasses.replace(h, used=True) if h in picked else h
+
+        digest = Digest(
+            [Topic(t.title, [mark(h) for h in t.highlights]) for t in digest.topics],
+            [mark(h) for h in digest.extras],
+        )
+        # write_digest가 줄 번호에서 시각과 링크를 다시 채우니, 파일에서 읽은 값과 같다.
+        self.write_digest(source_id, digest)
+        streamer = self.read_source(source_id).streamer
+        if streamer:
+            self._append_used(streamer, source_id, picked)
+        return digest
+
+    def _append_used(self, streamer: str, source_id: str, picked: list[Highlight]) -> None:
+        path = self.workspace.memo_path(streamer)
+        seen = _seen_path(path)
+        text = path.read_text(encoding="utf-8") if path.exists() else ""
+        known = seen.read_text() if seen.exists() else None
+        in_step = _sha(text) == known if path.exists() else known is None
+        rows = [
+            f"- {_clock(h.start or 0)} {h.description} ({h.reason}) [원고 {source_id}]"
+            for h in picked
+        ]
+        rows = [r for r in rows if r not in text.splitlines()]
+        if not rows:
+            return
+        if _USED_HEADING not in text.splitlines():
+            text = text.rstrip("\n") + ("\n\n" if text.strip() else "") + _USED_HEADING + "\n"
+        elif not text.endswith("\n"):
+            text += "\n"
+        text += "\n".join(rows) + "\n"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _write_text(path, text)
+        if in_step:  # 편집자가 고친 글을 에이전트가 읽은 것으로 치지 않는다.
+            _write_text(seen, _sha(text))
+
+    def read_source(self, source_id: str) -> Source:
+        """원고 정보 읽기: 스트리머(주소 원고는 가져온 뒤 채널에서 알아낸다), 플랫폼, 채널."""
+        path = self.workspace.source_dir(source_id) / SOURCE_FILE
+        if not path.exists():
+            raise ValueError(f"없는 원고예요: {source_id}")
+        data = _read_json(path)
+        return Source(**{**data, "kind": SourceKind(data["kind"])})
 
     # 작업 돌리기
 
@@ -374,6 +456,11 @@ class Runtime:
                         platform=fetched.platform,
                         channel=fetched.channel,
                         channel_name=fetched.channel_name,
+                    )
+                    # 편집자가 스트리머를 말하지 않았으면 채널에서 알아낸 이름으로 메모를 잇는다.
+                    # ponytail: 채널 이름이 바뀌면 새 메모가 생긴다. 필요해지면 채널 id로 잇는다.
+                    now["streamer"] = (
+                        now.get("streamer") or fetched.streamer or fetched.channel_name
                     )
                     _write_json(folder / SOURCE_FILE, now)
                 extract_audio(fetched.media, audio)
@@ -432,6 +519,13 @@ class Runtime:
             pieces[-1].append(line)
             size += tokens
         return pieces
+
+
+_USED_HEADING = "## 쓴 장면"
+
+
+def _seen_path(memo: Path) -> Path:
+    return memo.with_name(memo.name + ".seen")
 
 
 def _squash(text: str) -> str:
