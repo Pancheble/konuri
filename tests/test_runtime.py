@@ -41,18 +41,6 @@ class FakeEngine:
         return [TranscriptLine(99, i * 2.0, i * 2.0 + 1.5, f"말 {i}") for i in range(self.count)]
 
 
-@pytest.fixture
-def sample(tmp_path: Path) -> Path:
-    """짧은 샘플 원고: 0.5초짜리 44.1kHz 스테레오 wav."""
-    path = tmp_path / "원고 샘플.wav"
-    with wave.open(str(path), "wb") as f:
-        f.setnchannels(2)
-        f.setsampwidth(2)
-        f.setframerate(44100)
-        f.writeframes(b"\0\0\0\0" * 22050)
-    return path
-
-
 def runtime(tmp_path: Path, engine: FakeEngine, piece_tokens: int = 8000) -> Runtime:
     return Runtime(
         tmp_path / "ws", fetchers=[FileFetcher()], extractor=engine, piece_tokens=piece_tokens
@@ -164,7 +152,18 @@ def test_mcp_tools_are_wired(tmp_path: Path, sample: Path) -> None:
     async def go() -> None:
         async with Client(build_server(rt)) as client:
             tools = {t.name for t in (await client.list_tools()).tools}
-            assert tools == {"add_source", "job_status", "read_piece", "read_lines"}
+            assert tools == {
+                "add_source",
+                "job_status",
+                "read_piece",
+                "read_lines",
+                "search",
+                "write_node",
+                "read_node",
+                "descend",
+                "read_digest",
+                "write_digest",
+            }
             added = await client.call_tool("add_source", {"location": str(sample)})
             job_id: str = content(added)["id"]
             wait_done(rt, job_id)
@@ -175,5 +174,26 @@ def test_mcp_tools_are_wired(tmp_path: Path, sample: Path) -> None:
             )
             got: list[dict[str, Any]] = content(lines)["lines"]
             assert [x["number"] for x in got] == [2, 3]
+            node = {"id": "n1", "summary": "인사", "lines": {"first": 1, "last": 2}}
+            content(await client.call_tool("write_node", {"source_id": job_id, "node": node}))
+            top = await client.call_tool("descend", {"source_id": job_id})
+            assert [n["id"] for n in content(top)["result"]] == ["n1"]
+            digest = {
+                "topics": [
+                    {
+                        "title": "시작",
+                        "highlights": [
+                            {"lines": {"first": 2, "last": 2}, "description": "d", "reason": "r"}
+                        ],
+                    }
+                ]
+            }
+            content(await client.call_tool("write_digest", {"source_id": job_id, "digest": digest}))
+            read = content(await client.call_tool("read_digest", {"source_id": job_id}))
+            assert read["topics"][0]["highlights"][0]["start"] == 2.0
+            found = content(
+                await client.call_tool("search", {"source_id": job_id, "query": "말 3"})
+            )
+            assert [x["number"] for x in found["lines"]] == [4]
 
     asyncio.run(go())
