@@ -37,7 +37,7 @@ konuri가 쓰는 것은 [원고 정보](#원고-정보)와 [다시보기 채팅]
 | `videoTitle` | `"ㅎㅇ.."` | 제목 |
 | `videoType` | `"REPLAY"` | 다시보기. 올린 영상은 다른 값(목록의 `videoType=` 필터로 거른다) |
 | `duration` | `16196` | 길이, **초** |
-| `liveOpenDate` | `"2026-12-07 11:16:49"` | 방송 시작 |
+| `liveOpenDate` | `"2026-12-07 11:16:49"` | 방송 시작. 올린 영상의 값은 확인하지 못했다(2026-12-08, 녹화한 채널의 `videoType=UPLOAD` 목록이 비어 있었다). `null`일 수 있다고 보고, 코드는 `null`이면 올린 시각(`publishDateAt`)으로 채운다 |
 | `publishDate`, `publishDateAt` | `"2026-12-07 15:51:59"`, `1796626319158` | 다시보기가 올라온 시각 |
 | `channel` | `{channelId, channelName, channelImageUrl, verifiedMark, …}` | 스트리머 채널 |
 | `videoCategory`, `videoCategoryValue`, `categoryType` | `"StarCraft_Remastered"`, `"스타크래프트 : 리마스터"`, `"GAME"` | 카테고리 아이디, 보이는 이름, 큰 갈래 |

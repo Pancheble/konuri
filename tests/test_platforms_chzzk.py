@@ -39,8 +39,25 @@ def test_video_info_from_url_or_number() -> None:
 
 
 def test_bad_ref() -> None:
-    with pytest.raises(ValueError):
-        video_no("https://example.com/")
+    for ref in (
+        "https://example.com/",
+        "https://vod.sooplive.com/player/214664709",
+        "https://www.youtube.com/watch?v=123",
+        "https://chzzk.naver.com/live/8a59b34b46271960c1bf172bb0fac758",
+    ):
+        with pytest.raises(ValueError):
+            video_no(ref)
+
+
+def test_upload_without_live_open_date() -> None:
+    from konuri_platforms.chzzk import parse_video
+
+    content = {**json.loads(rec("video.json"))["content"], "videoType": "UPLOAD"}
+    content["liveOpenDate"] = None
+    video = parse_video(content)
+    assert video.kind == "upload"
+    assert video.started_at == video.published_at  # 올린 시각으로 채운다
+    assert video.parts[0].started_at is None
 
 
 def test_missing_video() -> None:

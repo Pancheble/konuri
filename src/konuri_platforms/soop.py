@@ -13,7 +13,9 @@ from konuri_platforms.types import Channel, ChatKind, ChatMessage, Video, VideoK
 VIEW = "https://api.m.sooplive.com/station/video/a/view"
 KST = timezone(timedelta(hours=9))
 CHAT_SPAN = 300  # 채팅 한 구간의 길이(초). 원고 정보의 chat_duration이 늘 300이었다
-_REF = re.compile(r"(?:(?:https?://)?vod\.sooplive\.com/player/)?(\d+)(?:[/?#].*)?$")
+_REF = re.compile(
+    r"(?:(?:https?://)?vod\.(?:sooplive\.com|sooplive\.co\.kr|afreecatv\.com)/player/)?(\d+)(?:[/?#].*)?"
+)
 _KINDS: dict[str, VideoKind] = {"REVIEW": "replay", "CLIP": "clip"}
 _TAGS: dict[str, ChatKind] = {"chat": "chat", "balloon": "donation", "ogq": "emoticon"}
 
