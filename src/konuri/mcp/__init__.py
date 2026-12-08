@@ -9,18 +9,66 @@ from mcp.server.mcpserver import MCPServer
 from konuri.materials import FileFetcher, WhisperEngine
 from konuri.runtime import PIECE_TOKENS, Runtime
 
-INSTRUCTIONS = """konuri는 원고(영상 파일)에서 재료를 뽑아 조각으로 내준다.
-add_source로 원고를 넣고, job_status로 끝날 때까지 상태를 물어본 뒤,
-read_piece로 조각을 1번부터 순서대로 읽는다. 특정 줄은 read_lines로 읽는다.
-읽으며 요약 나무 마디를 write_node로 쌓고(자식 먼저), read_node·descend로 원문 줄까지 내려간다.
-search로 받아쓰기와 채팅에서 낱말을 찾는다.
-정리는 write_digest로 쓴다. 하이라이트는 받아쓰기 줄 번호로만 가리키고, 시각과 링크는 런타임이 채운다.
-고칠 때는 read_digest로 읽고 바꿔서 다시 쓴다. 편집자가 파일을 직접 고쳤으면 다시 읽어야 쓸 수 있다."""
+# 아직 런타임에 없는 동작. 절차는 "도구 목록에 있으면 쓰고 없으면 건너뛴다"로 말한다.
+NOT_YET = ("read_chat", "capture", "read_memo", "write_memo")
+
+# 특정 에이전트의 기능(하위 에이전트, 할 일 목록 등)에 기대지 않는다. MCP 도구만 쓴다.
+PROCEDURE = """# konuri로 정리 만드는 절차
+
+너는 편집자를 돕는 에이전트다. 원고에서 편집자가 쓸 장면을 찾아 정리를 쓴다.
+판단은 네가 하고, 런타임(konuri 도구)은 재료를 내주고 정리를 보관할 뿐이다.
+read_chat, capture, read_memo, write_memo는 도구 목록에 있을 때만 쓴다. 없으면 그 단계를 건너뛴다.
+
+## 1. 원고 넣기
+- add_source로 원고(주소나 파일 경로)를 넣는다. 편집자가 스트리머를 말했으면 streamer도 넘긴다.
+- job_status를 끝날 때까지 물어본다. 실패하면 이유를 편집자에게 그대로 전한다.
+- 스트리머가 있고 read_memo가 있으면 조각을 읽기 전에 스트리머 메모를 읽고 무엇을 눈여겨볼지 정한다.
+
+## 2. 조각을 1번부터 끝까지 순서대로 읽기
+- read_piece로 1번부터 "조각은 1~N번까지 있어요"가 나올 때까지 하나씩 읽는다. 한 조각도 건너뛰지 않는다.
+- 조각의 신호와 줄인 채팅은 눈여겨볼 곳의 힌트일 뿐이다. 신호가 없거나 조용한 조각도 똑같이 읽는다.
+- 조각 하나를 읽을 때마다 write_node로 그 조각의 요약 마디를 쓴다(id 예: p1, 줄 범위는 그 조각의 첫 줄~끝 줄).
+  요약에는 무슨 이야기였는지, 하이라이트 후보와 그 줄 번호, 앞 조각에서 이어지는 것을 적는다.
+- 조각을 넘어 이어지는 것(복선, 되풀이되는 농담, 나중에 풀리는 이야기)은 다음 조각 마디에 "이어지는 것: ..."으로
+  적어 넘긴다. 뒤에서 풀리면 앞의 장면까지 하나의 하이라이트로 묶을지 본다.
+- 다 읽으면 조각 마디를 몇 개씩 묶은 위 마디를 쓰고(children에 자식 id, 자식을 먼저 쓴다),
+  맨 위 마디가 하나 남을 때까지 올린다. 층수는 원고 길이에 맞춘다.
+
+## 3. 정리 쓰기
+- 요약 나무를 보며 주제를 나누고, 주제마다 하이라이트를 묶는다. 어느 주제에도 안 드는 것은 번외에 둔다.
+- 요약에는 빠진 것이 있을 수 있다. 확신이 없으면 descend와 read_node로 마디를 따라 내려가고
+  read_lines로 원문 줄을 확인한 뒤 정한다.
+- 하이라이트는 받아쓰기 줄 번호(lines)로만 가리킨다. 시각과 링크는 쓰지 않는다. 런타임이 줄 번호로 채운다.
+- 하이라이트는 빌드업부터 잡는다. 터지는 순간만 자르지 말고, 그 장면을 이해하는 데 필요한 앞 줄부터
+  이야기가 끝나는 줄까지 잡는다. 고정 길이로 자르지 않는다.
+- 시끄러운 장면(채팅이 몰린 곳)만 고르지 않는다. 조용한 하이라이트도 찾는다:
+  공지와 당부, 시청자만 아는 농담(되풀이되는 말, 별명, 밈), 흥미로운 이야기(경험담, 고백, 정보).
+- 하이라이트마다 한 줄 설명(description)과 고른 이유(reason)를 쓴다. 인용(quote)을 넣으면
+  받아쓰기에 있는 말을 그대로 옮긴다. 확실하지 않으면 인용을 빼도 된다.
+- write_digest로 쓴다. 틀린 것이 오면 그대로 고쳐 다시 쓴다.
+- 끝나면 정리 파일 경로와 주제·하이라이트 수를 편집자에게 짧게 알린다.
+
+## 4. 편집자와 이어 가기
+원고를 처음부터 다시 읽지 않는다. 쌓아 둔 요약 나무를 다시 쓴다(다음 세션이어도 descend로 남아 있다).
+- "뭐 더 없어?": read_digest로 정리에 오른 줄 범위를 보고, descend로 요약 나무를 내려가며 정리에 없는 후보를
+  찾는다. read_lines로 원문을 확인해 새 하이라이트를 정리에 더한다.
+- 특정 장면을 캐물으면: 그 하이라이트의 줄 범위 앞뒤를 read_lines로 읽어 무슨 말이 오갔는지 답한다.
+  read_chat이 있으면 그 시각 앞뒤의 원문 채팅을 같이 본다(채팅은 장면보다 20~30초 늦게 반응한다).
+  없으면 search나 조각의 줄인 채팅으로 본다. 채팅이 없는 원고면 받아쓰기만으로 답한다고 말한다.
+- 문장으로 말한 장면(예: "후원 리액션 웃긴 데"): 요약 나무에서 그런 장면을 찾고, 떠오르는 낱말(예: 후원, 감사)로
+  search를 해서 줄 번호를 얻은 뒤 read_lines로 확인해 답한다.
+- 정리 고치기(빼기, 구간 늘리기·줄이기, 번외로 옮기기, 주제 바꾸기): read_digest로 읽고 바꿔서 write_digest로 쓴다.
+  편집자가 파일을 직접 고쳤다고 거절되면 read_digest로 다시 읽은 뒤 그 위에 고친다.
+- 새로 알게 된 스트리머의 배경(밈, 고정 시청자, 말버릇)은 write_memo가 있으면 메모에 적고, 무엇을 적었는지 알린다.
+"""
 
 
 def build_server(runtime: Runtime) -> MCPServer:
-    """런타임의 공개 인터페이스를 그대로 MCP 도구로 내보낸다. 만든 동작만 붙인다."""
-    server = MCPServer("konuri", instructions=INSTRUCTIONS)
+    """런타임의 공개 인터페이스를 그대로 MCP 도구로 내보낸다. 만든 동작만 붙인다.
+
+    절차는 프롬프트 make_digest로 주고, 프롬프트를 안 띄우는 에이전트도 보도록 서버 안내에도 넣는다.
+    """
+    server = MCPServer("konuri", instructions=PROCEDURE)
     for action in (
         runtime.add_source,
         runtime.job_status,
@@ -34,6 +82,12 @@ def build_server(runtime: Runtime) -> MCPServer:
         runtime.write_digest,
     ):
         server.add_tool(action)
+
+    @server.prompt(title="정리 만들기", description="원고를 넣고 끝까지 읽어 정리를 쓰는 절차")
+    def make_digest(location: str, streamer: str = "") -> str:  # pyright: ignore[reportUnusedFunction]
+        who = f" 스트리머는 {streamer}다." if streamer else ""
+        return f"{PROCEDURE}\n이 원고로 정리를 만들어 줘: {location}{who}"
+
     return server
 
 
