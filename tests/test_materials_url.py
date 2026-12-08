@@ -12,6 +12,7 @@ from konuri.contract.workspace import CHAT_FILE, SOURCE_FILE
 from konuri.materials.url import ChzzkFetcher, FetchFailed, SoopFetcher, UrlFetcher
 from konuri.runtime import Runtime
 from konuri_platforms.chzzk import Chzzk
+from konuri_platforms.errors import PlatformError
 from konuri_platforms.soop import Soop
 from test_runtime import FakeEngine, wait_done
 
@@ -164,6 +165,33 @@ def test_chzzk_hands_yt_dlp_the_audio_only_file() -> None:
     seen: list[str] = []
     chzzk(downloaded=seen).fetch(source(CHZZK), Path("."))
     assert len(seen) == 1 and seen[0].endswith(".m4a?_lsu_sa_=REDACTED")  # 128kbps, 64가 아니라
+
+
+def test_chzzk_asks_for_video_info_once() -> None:
+    fetcher = chzzk()
+    urls: list[str] = []
+    inner = fetcher._client._http._fetch  # pyright: ignore[reportPrivateUsage, reportUnknownMemberType, reportUnknownVariableType]
+
+    def spy(url: str) -> tuple[int, str]:
+        urls.append(url)
+        return inner(url)  # pyright: ignore[reportUnknownVariableType]
+
+    fetcher._client._http._fetch = spy  # pyright: ignore[reportPrivateUsage]
+    fetcher.fetch(source(CHZZK), Path("."))
+    assert sum(u.endswith("/service/v3/videos/16549826") for u in urls) == 1
+
+
+def test_failed_chat_does_not_download_audio() -> None:
+    seen: list[str] = []
+    fetcher = chzzk(downloaded=seen)
+
+    def boom(location: str, video: Any) -> list[Any]:
+        raise PlatformError("chat down")
+
+    fetcher._chats = boom  # pyright: ignore[reportPrivateUsage, reportAttributeAccessIssue]
+    with pytest.raises(FetchFailed, match="채팅"):
+        fetcher.fetch(source(CHZZK), Path("."))
+    assert seen == []
 
 
 def test_chzzk_without_play_key_fails_with_reason() -> None:

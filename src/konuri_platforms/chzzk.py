@@ -79,6 +79,7 @@ def parse_chat(raw: dict[str, Any]) -> ChatMessage | None:
 class Chzzk:
     def __init__(self, interval: float = DEFAULT_INTERVAL, fetch: Fetch = urllib_fetch) -> None:
         self._http = Http(interval, fetch)
+        self._info: tuple[str, dict[str, Any]] | None = None  # video가 받은 원고 정보, 한 번만 쓴다
 
     def _content(self, url: str) -> dict[str, Any]:
         status, body = self._http.get(url)
@@ -90,14 +91,18 @@ class Chzzk:
 
     def video(self, ref: str, *, playable: bool = False) -> Video:
         """원고 정보. `playable`이면 로그인해야 재생되는 원고에 LoginRequired를 낸다."""
-        video = parse_video(self._content(f"{API}/v3/videos/{video_no(ref)}"))
+        content = self._content(f"{API}/v3/videos/{video_no(ref)}")
+        self._info = (video_no(ref), content)
+        video = parse_video(content)
         if playable and video.login_required:
             raise LoginRequired(f"로그인해야 재생할 수 있다: {video.id}")
         return video
 
     def _representations(self, ref: str, mime: str) -> list[dict[str, Any]]:
         """재생 목록(DASH)에서 mimeType이 mime인 Representation들. 로그인해야 재생되면 LoginRequired."""
-        content = self._content(f"{API}/v3/videos/{video_no(ref)}")
+        no = video_no(ref)
+        info, self._info = self._info, None  # 방금 video로 받은 것이면 다시 부르지 않는다
+        content = info[1] if info and info[0] == no else self._content(f"{API}/v3/videos/{no}")
         video_id, in_key = content.get("videoId"), content.get("inKey")
         if not video_id or not in_key:
             raise LoginRequired(f"로그인해야 재생할 수 있다: {content['videoNo']}")
@@ -141,12 +146,12 @@ class Chzzk:
         except (KeyError, IndexError, ValueError):
             raise PlatformError("재생 목록에서 영상 주소를 찾지 못했다") from None
 
-    def chats(self, ref: str) -> Iterator[ChatMessage]:
-        """다시보기 채팅 전체를 재생 시각 순서로, 끝까지 넘겨 가며 준다.
+    def chats(self, ref: str, video: Video | None = None) -> Iterator[ChatMessage]:
+        """다시보기 채팅 전체를 재생 시각 순서로, 끝까지 넘겨 가며 준다. `video`를 주면 원고 정보를 다시 받지 않는다.
 
         채팅이 없는 원고(`has_chat`이 거짓, 2024-09-12 이전 방송)는 ChatUnavailable.
         """
-        video = self.video(ref)
+        video = video or self.video(ref)
         if not video.has_chat:
             raise ChatUnavailable(f"다시보기 채팅이 없다: {video.id}")
         cursor = 0

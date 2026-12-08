@@ -41,7 +41,9 @@ class Workspace:
         return self.source_dir(source_id) / SUMMARY_DIR / f"{_safe_name(node_id)}.json"
 
     def memo_path(self, streamer: str) -> Path:
-        return self.root / "streamers" / f"{_safe_name(streamer)}.md"
+        # 채널 이름에 /나 \\가 있을 수 있어서, 모양이 비슷한 다른 글자로 바꿔 파일 이름으로 쓴다(서로 다른 이름은 계속 다른 파일).
+        name = streamer.replace("/", "\u2215").replace("\\", "\uff3c")
+        return self.root / "streamers" / f"{_safe_name(name)}.md"
 
 
 def _safe_name(name: str) -> str:
