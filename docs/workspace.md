@@ -8,7 +8,9 @@
     <원고 id>/            원고마다 폴더 하나
       source.json         원고 정보(주소나 파일 경로, 스트리머)
       job.json            작업 상태
+      job.lock            작업을 돌리는 프로세스가 잡는 잠금
       media/              가져온 영상과 소리
+        audio.wav         뽑은 소리(16kHz 모노)
       transcript.jsonl    받아쓰기 줄, 한 줄에 하나
       chat.jsonl          채팅, 한 줄에 하나(채팅이 없는 원고는 없다)
       summary/            요약 나무 마디, 마디마다 <마디 id>.json

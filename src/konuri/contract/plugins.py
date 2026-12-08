@@ -3,7 +3,7 @@
 1단계에서는 konuri에 들어 있는 것만 끼운다.
 """
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -35,8 +35,16 @@ class SourceFetcher(Protocol):
 class MaterialExtractor(Protocol):
     """재료 뽑기. 1단계에서 갈아 끼우는 것은 받아쓰기 엔진이다."""
 
-    def transcribe(self, media: Path, hints: Sequence[str]) -> list[TranscriptLine]:
-        """hints는 스트리머 메모의 고유명사다. 자신 없는 줄은 uncertain으로 표시한다."""
+    def transcribe(
+        self,
+        media: Path,
+        hints: Sequence[str],
+        progress: Callable[[float], None] | None = None,
+    ) -> list[TranscriptLine]:
+        """hints는 스트리머 메모의 고유명사다. 자신 없는 줄은 uncertain으로 표시한다.
+
+        progress가 있으면 진행 정도(0~1)를 알려 준다. 줄 번호는 런타임이 다시 매긴다.
+        """
         ...
 
 
