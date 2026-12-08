@@ -30,7 +30,8 @@ konuri의 말로 "원고"인 것을 라이브러리는 `Video`라고 부른다. 
 | `thumbnail_url` | `str`, 없으면 `None` | 썸네일 | `thumbnailImageUrl` | `thumb` |
 | `adult` | `bool` | 성인 제한 | `adult` | `grade == 19` |
 | `login_required` | `bool` | 지금 로그인 상태로는 재생할 수 없음 | `userAdultStatus == "NOT_LOGIN_USER"` | `adult_status == "notLogin"` |
-| `has_chat` | `bool` | 다시보기 채팅이 있음 | `videoChatEnabled` | `show_chat == "Y"`(`"N"`인 경우는 보지 못했다) |
+| `has_chat` | `bool` | 다시보기 채팅이 있음 | `videoChatEnabled` | `show_chat == "Y"` |
+| `has_transcript` | `bool` | 플랫폼이 받아쓴 자막이 있음 | 늘 `False`(자막을 주는 요청을 찾지 못했다) | `is_subtitle` |
 | `parts` | `list[VideoPart]` | 영상을 이루는 파일들, 순서대로 | 항상 하나 | `files` |
 | `clipped_from` | `str`, 없으면 `None` | 클립이 나온 다시보기의 `id`. 클립이 아니거나 다시보기가 아직 없으면 `None` | 클립 카드 `extraLinks`의 `…/video/{videoNo}` | `original_vod` |
 | `clipped_at` | `float` 초, 없으면 `None` | 그 다시보기의 처음부터 센, 클립이 시작하는 곳 | 같은 링크의 `currentTime` | `clip_seek_time` |
@@ -45,7 +46,8 @@ konuri의 말로 "원고"인 것을 라이브러리는 `Video`라고 부른다. 
 | `offset` | `float` 초 | 영상 처음부터 이 파일 시작까지 | `0.0` | 앞 파일들의 `duration` 합 ÷ 1000 |
 | `duration` | `float` 초 | 이 파일의 길이 | `Video.duration`과 같음 | `duration`(밀리초) ÷ 1000 |
 | `started_at` | `datetime`, 없으면 `None` | 이 파일이 시작한 실제 시각 | `liveOpenDate` | `file_start` |
-| `chat_key` | `str`, 없으면 `None` | 채팅을 받을 때 쓰는 것 | `videoNo` | `files[].chat`(주소) |
+| `chat_key` | `str`, 없으면 `None` | 채팅을 받을 때 쓰는 것 | `videoNo` | `files[].chat`(주소). 채팅이 없으면 키가 없다 |
+| `transcript_key` | `str`, 없으면 `None` | 자막을 받을 때 쓰는 것 | 없음 | `files[].file_info_key` |
 
 ### `Channel`
 
@@ -66,6 +68,14 @@ konuri의 말로 "원고"인 것을 라이브러리는 `Video`라고 부른다. 
 | `user_id` | `str`, 없으면 `None` | 시청자 | `userIdHash` | `<u>`, `<s>`에서 `(2)` 같은 꼬리를 뗀 것 |
 | `nickname` | `str`, 없으면 `None` | 시청자 닉네임 | `profile` 안의 `nickname`(익명 후원은 `profile`이 `null`) | `<n>`, `<sn>` |
 | `amount` | `int`, 없으면 `None` | 후원 크기. 단위가 다르다 | `extras` 안의 `payAmount`(원) | `<balloon>`의 `<c>`(별풍선 개수) |
+| `hidden` | `bool` | 플랫폼이 가려서 화면에 보이지 않던 글 | `messageStatusType != "NORMAL"`(`CBOTBLIND` 등. 글은 그대로 온다) | 늘 `False`(가려진 표시를 찾지 못했다) |
+
+### `TranscriptLine`: 자막 한 줄(숲만)
+
+| 통일된 이름 | 타입 | 뜻 | 치지직 | 숲 |
+|---|---|---|---|---|
+| `time` | `float` 초 | **영상의 재생 시각** | 없음 | `VideoPart.offset` + `pos`(초) |
+| `text` | `str` | 받아쓴 말. 이웃한 줄과 겹친다 | 없음 | `msg` |
 
 모르는 종류(`messageTypeCode`의 다른 값, 다른 태그)는 버리지 말고 `"chat"`이 아닌 것으로 표시하거나 건너뛰되, 어떻게 했는지 라이브러리 이슈에서 정한다.
 
@@ -146,7 +156,7 @@ konuri의 말로 "원고"인 것을 라이브러리는 `Video`라고 부른다. 
 | 통일된 이름 | 뜻 | 치지직 | 숲 |
 |---|---|---|---|
 | `VideoNotFound` | 없는 영상 | HTTP 404, `code: 404` | HTTP 200, `result: -1`, `data.code: -6221` |
-| `ChatUnavailable` | 영상은 있는데 다시보기 채팅이 없음 | `videoChatEnabled: false`(채팅 응답은 빈 목록으로 온다) | `show_chat`이 `"Y"`가 아님(보지 못했다) |
+| `ChatUnavailable` | 영상은 있는데 다시보기 채팅이 없음 | `videoChatEnabled: false`(채팅 응답은 빈 목록으로 온다) | `show_chat: "N"`(`files[].chat`도 없다) |
 | `LoginRequired` | 로그인해야 볼 수 있음 | `userAdultStatus: "NOT_LOGIN_USER"` | `adult_status: "notLogin"` |
 
 두 플랫폼 모두 성인 원고의 정보와 채팅은 로그인 없이 온다. 그래서 `LoginRequired`는 정보를 못 받았을 때가 아니라 `Video.login_required`가 참인 영상을 재생하려 할 때의 것이고, 채팅만 가져올 때는 내지 않아도 된다. 구독자 전용이나 유료 영상처럼 정보부터 막히는 경우는 보지 못했다.

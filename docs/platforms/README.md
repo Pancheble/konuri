@@ -19,6 +19,19 @@
 
 문서에서 "확인했다"는 3까지 한 것이고, "녹화에서 봤다"는 2까지만 한 것이다.
 
+### 놓친 것을 찾는 법
+
+녹화는 **눌러 본 것만** 담는다. 처음에는 클립이 나온 다시보기와 초를 "응답에 없다"고 적었는데, 주인이 "원본 영상 보기 버튼이 그 초로 간다"고 알려 줘서 찾았다. 화면이 하는 일은 어딘가의 응답이나 코드에 반드시 있다. 그래서 "없다"고 적기 전에 아래 넷을 훑는다. 다시 찾을 때도 같다.
+
+| 훑기 | 하는 법 | 이것으로 찾은 것 |
+|---|---|---|
+| 1. 웹 코드 | 녹화에 담긴 `.js`(본문이 빠진 것은 주소로 다시 받는다)에서 API 경로와 값의 목록을 뽑아 문서와 견준다. 치지직은 `` .get(`/videos/${…}`) `` 꼴, 숲은 `concat(…,"/station/video/a/…")` 꼴이다 | 숲 자막 요청(`/subtitle/vod`), `originalVodInfo`, 치지직 `sortType`·`videoType`·`userAdultStatus`·`messageStatusType`의 값 목록, 숲 `file_type`·`adult_status`·`orderBy`의 값 목록 |
+| 2. 응답의 필드 | 녹화 응답의 모든 키를 꺼내 문서에 이름이 없는 것을 본다 | 숲 `is_subtitle`·`subtitle_lang`·`clip_seek_time`·`catch_story_idx`, 치지직 `aiCaptionActive`·`membershipBenefitType`·`watchTimeline` |
+| 3. 화면의 버튼 | 화면마다 누를 수 있는 것의 이름을 모두 뽑고, 하나씩 "이것의 자료는 어느 응답인가"를 댄다. 대지 못하면 눌러서 가는 주소와 나가는 요청을 본다 | 숲 "Full 영상"(클립 → 다시보기의 초), "CC"(자막), "스토리"(캐치 묶음). 치지직 "원본 영상 보기"는 주인이 알려 줬다 |
+| 4. 값이 하나뿐인 필드 | "다른 값은 보지 못했다"고 적은 필드마다 다른 종류의 표본을 일부러 찾는다: 목록의 종류를 바꿔 가며 여러 영상을 부르고, 채팅을 수십 쪽 넘기며 값을 센다 | 치지직 `CBOTBLIND`(가려진 채팅), 숲 `show_chat: "N"`과 `file_type`의 다른 값 |
+
+4의 `CBOTBLIND`는 이미 커밋한 녹화 응답에도 들어 있었는데 문서에는 "보지 못했다"고 적혀 있었다. 받은 자료를 세어 보지 않고 앞의 몇 개만 보고 적은 탓이다.
+
 ## 도구
 
 이슈 #4의 후보 셋을 모두 돌려 보고 정했다. 녹화는 agent-browser로 하고, 나머지 둘은 커밋되는 것을 만드는 데 쓰지 않았다.
@@ -97,7 +110,7 @@ uv run python -m konuri_platforms.har responses tests/platforms/chzzk ~/konuri-h
 uv run python -m konuri_platforms.har responses tests/platforms/soop ~/konuri-har/soop/*
 ```
 
-클립 응답 둘(`clip-card.json`, `view-clip.json`)에는 클립을 만든 시청자가 다른 키로 들어 있어서(치지직 `editorId`·`editorName`, 숲 `bj_id`·`writer_id`·`writer_nick`·`station_logo`) `pseudonymize`가 잡지 못한다. 위 명령에 넣기 전에 손으로 가짜로 바꿨다.
+클립 응답 둘(`clip-card.json`, `view-clip.json`)과 `view-no-chat.json`에는 클립을 만들거나 영상을 올린 시청자가 다른 키로 들어 있어서(치지직 `editorId`·`editorName`, 숲 `bj_id`·`writer_id`·`writer_nick`·`station_logo`) `pseudonymize`가 잡지 못한다. 위 명령에 넣기 전에 손으로 가짜로 바꿨다.
 
 ## 지우기와 검사
 
@@ -143,6 +156,8 @@ uv run python -m konuri_platforms.har responses tests/platforms/soop ~/konuri-ha
 | `view.json` | `POST api.m.sooplive.com/station/video/a/view`(`nTitleNo=214664709&nApiLevel=11&nPlaylistIdx=0`) | 200 | 원고 정보(10시간 51분, 파일 5개) |
 | `view-adult-logged-out.json` | 같은 요청, `nTitleNo=214625573` | 200 | 성인 원고, 로그인 없이 |
 | `view-missing.json` | 같은 요청, `nTitleNo=999999999` | 200 | 없는 원고(`result: -1`) |
+| `view-no-chat.json` | 같은 요청, `nTitleNo=210583739` | 200 | 채팅이 없는 영상(올린 영상, `show_chat: "N"`, `files[].chat` 없음). 올린 사람은 가짜로 바꿨다 |
+| `subtitle-2-3600.json` | `GET translate-api.sooplive.com/subtitle/vod/214664709?lang=ko_KR&fileInfoKey=20261207_B5AFADFC_299133795_2&startTime=3600` | 200 | 파일 2의 자막(받아쓴 말) 3,600~5,400초, 214줄 |
 | `view-clip.json` | 같은 요청, `nTitleNo=214373437` | 200 | 클립. 클립이 나온 다시보기와 초(`original_vod`, `clip_seek_time`). 만든 시청자는 가짜로 바꿨다 |
 | `chat-1-0.xml` | `GET videoimg.sooplive.com/php/ChatLoadSplit.php?rowKey=20261207_68A80B8E_299133795_1_c&startTime=0` | 200 | 파일 1(72초)의 채팅 |
 | `chat-2-0.xml` | `…?rowKey=20261207_B5AFADFC_299133795_2_c&startTime=0` | 200 | 파일 2의 0~300초 |
@@ -198,7 +213,10 @@ robots.txt: `www.sooplive.com`은 `Allow: /`, `vod.sooplive.com`은 `Disallow: /
 
 - **로그인한 상태의 응답.** 전부 로그인 없이 봤다. 성인 원고의 `userAdultStatus`·`adult_status`가 로그인하면 무엇으로 바뀌는지, 구독자 전용·유료 원고가 어떻게 오는지 모른다.
 - **라이브 채팅.** 웹소켓이라 녹화에 없다.
-- **숲에서 채팅이 없는 원고.** `show_chat: "N"`일 것으로 짐작만 한다.
+- **치지직의 자막.** 원고 정보에 `aiCaptionActive`가 있지만 참인 원고를 보지 못했고, 자막을 주는 요청도 찾지 못했다. 숲은 찾았다(`soop.md`의 "자막").
+- **치지직의 올린 영상(`UPLOAD`)과 구독자 전용 원고.** 표본을 찾지 못했다.
+- **숲에서 가려진 채팅.** 채팅 XML에서 가려졌다는 표시를 찾지 못했다. 치지직은 `messageStatusType`으로 온다.
+- **숲 캐치 묶음(스토리)의 목록 응답.** 다시보기에서 나온 캐치들을 한 번에 받는 요청은 보지 않았다.
 - **치지직 채팅 넘기기의 경계.** 같은 밀리초에 채팅이 여럿일 때 다음 쪽에서 빠지는지.
 - **클립의 초가 정확히 클립의 시작인지.** 클립이 나온 다시보기와 초는 찾았다(치지직은 클립 카드, 숲은 클립의 원고 정보). 만든 시각과 견주면 시작으로 보이지만 화면을 나란히 놓고 보지는 않았다. 방송이 끝나기 전의 클립에는 둘 다 없다.
 - **요청을 얼마나 자주 보내도 되는지.** 1초 간격으로 수십 번 부르는 동안 막히지 않았다는 것만 안다. 한도는 모른다.

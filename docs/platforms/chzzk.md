@@ -60,6 +60,19 @@ konuri가 쓰는 것은 [원고 정보](#원고-정보)와 [다시보기 채팅]
 
 성인 원고도 정보와 채팅은 로그인 없이 온다. 막히는 것은 재생뿐이다.
 
+### 웹 코드에서 찾은 값과 필드
+
+원고 정보에 있지만 위 표에 없는 것 가운데 konuri에 닿을 만한 것. 값의 목록은 웹 코드(`index-*.js`)에서 뽑았고 직접 본 것은 따로 적었다.
+
+| 필드 | 본 값 | 뜻 |
+|---|---|---|
+| `userAdultStatus` | `null`, `"NOT_LOGIN_USER"` | 코드의 목록: `ADULT`, `NOT_LOGIN_USER`, `NOT_REAL_NAME_AUTH`, `AGE_RESTRICTION`, `GROUP_ID` |
+| `aiCaptionActive` | `false` | AI 자막. 참이면 플레이어가 자막 기능을 켠다. 참인 원고와 자막을 주는 요청은 찾지 못했다 |
+| `membershipBenefitType` | `"NONE"` | 코드에 `MEMBER_ONLY`가 있다(구독자 전용으로 보인다. 보지 못했다) |
+| `playbackType`, `liveRewindPlaybackJson` | `"VOD"`, `null` | 방송 중 되감기용. `GET /service/v1/videos/{videoNo}/live-rewind/auto-play-info`가 코드에 있다(부르지 않았다) |
+| `watchTimeline` | `null` | 목록에서 "어디까지 봤는지"를 그리는 데 쓴다. 로그인해야 채워질 것이다 |
+| `paidPromotion`, `paidProduct` | `false`, `null` | 유료 광고 표시, 유료 상품 |
+
 ## 다시보기 채팅
 
 `GET https://api.chzzk.naver.com/service/v1/videos/{videoNo}/chats?playerMessageTime={밀리초}`
@@ -89,8 +102,8 @@ konuri가 쓰는 것은 [원고 정보](#원고-정보)와 [다시보기 채팅]
 | `userIdHash` | 32자 16진수 | 시청자 |
 | `profile` | JSON이 **글자열로** 들어 있다 | `nickname`, `userRoleCode`(`common_user` 등), `badge`, `streamingProperty`, `viewerBadges`. 익명 후원이면 `null` |
 | `extras` | JSON이 **글자열로** 들어 있다 | `chatType`, `osType`, `emojis`(이모티콘 이름 → 그림 주소), `extraToken`. 후원이면 `payAmount`, `donationType`(`CHAT`, `VIDEO`), `isAnonymous`, `nickname`, `weeklyRankList`(다른 시청자의 아이디와 닉네임이 든 글자열). 구독이면 `month`, `tierName`, `nickname` |
-| `messageTypeCode` | `1` | 1 채팅, 10 후원, 11 구독. 녹화한 600여 개에서 본 것은 이 셋이다 |
-| `messageStatusType` | `"NORMAL"` | 가려진 채팅이면 다른 값일 것이다(보지 못했다) |
+| `messageTypeCode` | `1` | 1 채팅, 10 후원, 11 구독. 한 원고의 40쪽(8,000개)에서 본 것은 이 셋이다(7,785 / 212 / 3). 미션 후원도 10으로 오고 `extras`에 `missionDonationType`, `missionText`가 더 있다 |
+| `messageStatusType` | `"NORMAL"` | **`"CBOTBLIND"`는 클린봇이 가린 채팅이다. 가려졌어도 `content`에 글이 그대로 온다**(8,000개 중 44개, 녹화 응답 `chats-0.json`에도 하나 있다). 웹 코드에는 `BLIND`, `HIDDEN`도 있다(보지 못했다). `NORMAL`이 아닌 것은 화면에 보이지 않던 글이니 라이브러리가 표시해 줘야 한다 |
 | `chatChannelId` | `"N2uYc2"` | 채팅방 |
 
 경우마다:
@@ -130,8 +143,8 @@ konuri가 쓰는 것은 [원고 정보](#원고-정보)와 [다시보기 채팅]
 |---|---|
 | `page` | 쪽 번호, **0부터** |
 | `size` | 한 쪽 크기. 웹은 18, 24, 30을 쓴다 |
-| `sortType` | `LATEST`. 다른 값은 보지 못했다 |
-| `videoType` | 비우면 전부. 다시보기만이면 `REPLAY`일 것이다(직접 넣어 보지는 않았다) |
+| `sortType` | `LATEST`(최신순), `POPULAR`(조회수순). 확인했다. 다른 값은 400(`잘못된 값을 입력했습니다.`) |
+| `videoType` | 비우면 전부. `REPLAY`(다시보기만), `UPLOAD`(올린 영상만). 확인했다. 다른 값은 400. 웹 코드에는 `YOUTUBE`도 있다 |
 | `publishDateAt` | 웹은 비워 보낸다 |
 
 `content`: `{page, size, totalCount, totalPages, data: [...]}`. `page`가 `totalPages - 1`이면 끝이다.

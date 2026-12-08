@@ -55,11 +55,12 @@ konuri가 쓰는 것은 [원고 정보](#원고-정보)와 [다시보기 채팅]
 | `write_tm` | `"2026-12-07 08:10:49 ~ 2026-12-07 19:02:17"` | 방송 시작 ~ 끝 |
 | `write_timestamp` | `1796637737` | 다시보기가 올라온 시각(= `write_tm`의 뒤쪽), epoch 초 |
 | `total_file_duration` | `39083490` | 전체 길이, **밀리초** |
-| `file_type` | `"REVIEW"` | 다시보기. 클립은 `"CLIP"` |
+| `file_type` | `"REVIEW"` | 다시보기. 본 값: `REVIEW`, `NORMAL`(올린 영상), `EDITOR`(편집해 올린 영상), `CLIP`, `CATCH`(짧은 세로 영상). 웹 코드에는 `HIGHLIGHT`, `CATCHSTORY`도 있다 |
 | `files` | 아래 | 원고를 이루는 파일들 |
 | `chat_duration` | `300` | 채팅 한 구간의 길이(초) |
-| `show_chat` | `"Y"` | 채팅을 보여 주는지 |
-| `grade`, `adult_status` | `0`, `"pass"` | 연령 등급(성인은 19), 볼 수 있는지. 성인 원고를 로그인 없이 부르면 `19`, `"notLogin"` |
+| `show_chat` | `"Y"` | 채팅이 있는지. `"N"`이면 `files[]`에 `chat` 키가 아예 없다(녹화 응답 `view-no-chat.json`). 본 것: `REVIEW`·`CLIP`·`EDITOR`는 `"Y"`, `NORMAL`·`CATCH`는 `"N"` |
+| `is_subtitle`, `subtitle_flag`, `subtitle_lang` | `true`, `true`, `[{langNum, label, langCode}, …]` | 자막(받아쓴 말)이 있는지와 고를 수 있는 언어. 아래 "자막" |
+| `grade`, `adult_status` | `0`, `"pass"` | 연령 등급(성인은 19), 볼 수 있는지. 성인 원고를 로그인 없이 부르면 `19`, `"notLogin"`. 웹 코드의 목록: `pass`, `notLogin`, `notRealName`, `notCert`, `notAdult` |
 | `category`, `cate_name`, `category_name` | `"00320000"`, `"템빨: 오버기어드"`, `"Mobile Games > TEMPPAL: OVERGEARED"` | 카테고리 번호, 이름, 영어 경로 |
 | `thumb`, `view_cnt`, `hash_tags` | | 썸네일, 조회 수, 태그 |
 | `auto_delete_date`, `permanence` | `"2027-03-07 19:02:17"`, `"Y"` | 지워질 날짜 |
@@ -118,7 +119,7 @@ konuri가 쓰는 것은 [원고 정보](#원고-정보)와 [다시보기 채팅]
 | 채팅이 없는 구간, 파일 길이를 넘긴 `startTime` | HTTP 404, 빈 본문. 오류가 아니라 "이 구간에는 없음"으로 다뤄야 한다(5시간 0분 2초짜리 파일에서 `startTime=18000`이 404) |
 | 없는 `rowKey` | HTTP 500, 빈 본문 |
 
-채팅이 아예 없는 원고가 어떻게 오는지는 보지 못했다(`show_chat`이 `"N"`일 것으로 짐작만 한다).
+채팅이 없는 영상은 원고 정보에서 `show_chat: "N"`이고 `files[].chat`이 없다(확인했다, `view-no-chat.json`). 다시보기(`REVIEW`) 가운데 채팅이 없는 것은 보지 못했다.
 
 ### 응답
 
@@ -147,6 +148,30 @@ konuri가 쓰는 것은 [원고 정보](#원고-정보)와 [다시보기 채팅]
 
 녹화 응답: `chat-1-0.xml`(파일 1, 0초부터), `chat-2-0.xml`, `chat-2-300.xml`(파일 2의 이어지는 두 구간).
 
+## 자막(받아쓴 말)
+
+다시보기에 자막이 있다. 플레이어의 "CC" 버튼이 쓰는 것이고, 처음 녹화할 때는 버튼을 누르지 않아 요청이 나가지 않았다. 웹 코드에서 찾아 직접 불러 확인했다. **로그인 없이 온다.**
+
+`GET https://translate-api.sooplive.com/subtitle/vod/{title_no}?lang={langCode}&fileInfoKey={file_info_key}&startTime={초}`(녹화 응답 `subtitle-2-3600.json`)
+
+| 파라미터 | 뜻 |
+|---|---|
+| `{title_no}` | 원고 번호 |
+| `fileInfoKey` | 원고 정보의 `files[].file_info_key`(`_c`를 붙이지 않는다). 자막도 채팅처럼 **파일마다** 따로다 |
+| `startTime` | 그 파일 안의 초. 빼면 HTTP 515에 `{"code": "TRANS0002", "message": "startTime should not be empty"}` |
+| `lang` | 원고 정보 `subtitle_lang[].langCode`: `ko_KR`, `en_US`, `ja_JP`, `zh_CN`, `zh_TW`, `th_TH` 등. 본 원고는 모두 한국어 방송이었고 `ko_KR`이 받아쓴 원문, 나머지는 번역으로 보인다. 없는 언어를 넣으면 `msg`가 빠진 항목이 온다 |
+
+응답: `{"lang": "ko_KR", "threshold": 1800, "list": [{"msg": "각자 알아서 하죠 형님. …", "pos": 3603}, …]}`
+
+- `pos`는 **그 파일 안의 초**다. 원고 전체 시간은 채팅과 같이 앞 파일들의 길이를 더한다.
+- 한 번에 `startTime`부터 `threshold`(1,800)초 구간을 준다. `startTime`은 1,800의 배수가 아니어도 된다(100을 넣으면 124~1,896초가 왔다). 다음은 `startTime + 1800`으로 부른다.
+- 30분에 200~400줄, 3~5초 간격이다. 화면에 흐르는 자막이라 **이웃한 줄끼리 말이 겹친다**(앞 줄의 끝이 다음 줄의 처음에 다시 나온다).
+- 기계가 받아쓴 것으로 보인다. 틀린 말이 섞여 있고, 방송에 깔린 노래 가사도 받아쓴다.
+- 자막이 없으면 HTTP 200에 `list: []`가 온다: 구간에 말이 없을 때, 파일 길이를 넘겼을 때, 없는 `fileInfoKey`, 원고 번호와 키가 맞지 않을 때, `is_subtitle: false`인 영상. 오류와 "말이 없음"을 응답만으로는 가를 수 없다.
+- 본 것: 다시보기(`REVIEW`) 여섯은 모두 `is_subtitle: true`였고 자막이 왔다. `NORMAL`, `EDITOR`, `CLIP`, `CATCH`는 `false`였다.
+
+치지직에서는 이런 요청을 찾지 못했다(원고 정보에 `aiCaptionActive`가 있지만 본 원고는 모두 `false`였다).
+
 ## 채널 정보
 
 `GET https://api-channel.sooplive.com/v1.1/channel/{streamerId}/station`(녹화 응답 `station.json`)
@@ -170,10 +195,10 @@ konuri가 쓰는 것은 [원고 정보](#원고-정보)와 [다시보기 채팅]
 |---|---|
 | `page` | 쪽 번호, **1부터** |
 | `perPage` | 한 쪽 크기. 20과 60은 되고 3은 `CHA0002` 오류가 났다. 되는 값이 정해져 있는 듯하다 |
-| `orderBy` | `reg_date`(최신순) |
+| `orderBy` | `reg_date`(최신순). 웹 코드의 목록: `reg_date_asc`, `read_cnt`, `comment_cnt`, `like_cnt`, `live_pv`, `vod_add_date`(넣어 보지 않았다) |
 | `startDate`, `endDate`, `keyword`, `field` | 기간과 검색어. 웹은 비워 보낸다 |
 
-경로의 `review` 자리에 `clip`(클립), `all/streamer`(스트리머가 올린 전부)를 넣는다.
+경로의 `review` 자리에 `normal`(올린 영상), `clip`(클립), `catch`(캐치), `all`(전부), `all/streamer`(스트리머가 올린 전부)를 넣는다. 확인했다. `highlight`, `user`는 `CHA0001` 오류가 난다.
 
 응답: `{contents: [...], meta: {totalItems, itemCount, itemsPerPage, totalPages, currentPage}, autoDelVods: []}`. `currentPage`가 `totalPages`면 끝이다.
 
@@ -206,6 +231,7 @@ konuri가 쓰는 것은 [원고 정보](#원고-정보)와 [다시보기 채팅]
 
 - 그날 만든 클립 셋(다시보기가 아직 없다)은 `original_vod`, `clip_seek_time`, `original_clip_scheme`이 모두 `null`이었다. 며칠 지난 클립 여섯은 모두 채워져 있었다.
 - `clip_seek_time`은 클립이 시작하는 곳으로 보인다. 클립 여섯 개에서 `file_start`를 원본 다시보기의 시간으로 옮긴 값에서 `clip_seek_time`을 빼면 늘 클립 길이보다 컸다(길이 122초에 142초, 100초에 109초, 300초에 602초). 화면을 나란히 놓고 견줘 보지는 않았다.
+- 캐치(`file_type: "CATCH"`)도 같은 식이다. `view`의 `original_vod`와, `POST api.m.sooplive.com/station/video/a/originalVodInfo`(`nTitleNo`)의 `catch_seek_time`(초)이 캐치가 나온 다시보기와 자리다. 다시보기의 `catch_story_idx`는 그 방송에서 나온 캐치 묶음(`vod.sooplive.com/player/{catch_story_idx}/catchstory`, 화면의 "스토리")으로 보인다. 사람이 이미 골라 놓은 하이라이트라 konuri에 참고가 될 수 있다(묶음의 목록 응답은 보지 않았다).
 - `vod_seek_time`은 이것이 아니다(늘 0이었다). `POST api.m.sooplive.com/station/video/a/originalVodInfo`(`nTitleNo`)도 플레이어가 부르지만 클립에서는 `original_vod: null`이 왔다(`catch_seek_time`은 캐치용이다).
 | `GET sch.sooplive.com/api.php?m=vodSearch&v=1.0&szOrder=score&szKeyword=…&nPageNo=1&nListCnt=20&szFileType=REVIEW` | 다시보기 검색. `curl`로 확인했다. 항목에 `ai_chapters`가 들어 있다 |
 
