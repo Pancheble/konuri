@@ -11,13 +11,28 @@ from konuri.runtime import PIECE_TOKENS, Runtime
 
 INSTRUCTIONS = """konuri는 원고(영상 파일)에서 재료를 뽑아 조각으로 내준다.
 add_source로 원고를 넣고, job_status로 끝날 때까지 상태를 물어본 뒤,
-read_piece로 조각을 1번부터 순서대로 읽는다. 특정 줄은 read_lines로 읽는다."""
+read_piece로 조각을 1번부터 순서대로 읽는다. 특정 줄은 read_lines로 읽는다.
+읽으며 요약 나무 마디를 write_node로 쌓고(자식 먼저), read_node·descend로 원문 줄까지 내려간다.
+search로 받아쓰기와 채팅에서 낱말을 찾는다.
+정리는 write_digest로 쓴다. 하이라이트는 받아쓰기 줄 번호로만 가리키고, 시각과 링크는 런타임이 채운다.
+고칠 때는 read_digest로 읽고 바꿔서 다시 쓴다. 편집자가 파일을 직접 고쳤으면 다시 읽어야 쓸 수 있다."""
 
 
 def build_server(runtime: Runtime) -> MCPServer:
     """런타임의 공개 인터페이스를 그대로 MCP 도구로 내보낸다. 만든 동작만 붙인다."""
     server = MCPServer("konuri", instructions=INSTRUCTIONS)
-    for action in (runtime.add_source, runtime.job_status, runtime.read_piece, runtime.read_lines):
+    for action in (
+        runtime.add_source,
+        runtime.job_status,
+        runtime.read_piece,
+        runtime.read_lines,
+        runtime.search,
+        runtime.write_node,
+        runtime.read_node,
+        runtime.descend,
+        runtime.read_digest,
+        runtime.write_digest,
+    ):
         server.add_tool(action)
     return server
 

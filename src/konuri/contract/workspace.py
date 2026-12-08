@@ -21,6 +21,8 @@ CHAT_FILE = "chat.jsonl"
 SUMMARY_DIR = "summary"
 CAPTURES_DIR = "captures"
 DIGEST_FILE = "digest.md"
+DIGEST_SEEN = "digest.seen"
+"""런타임이 마지막으로 쓰거나 읽은 정리의 sha256. 편집자가 직접 고친 것을 덮어쓰지 않으려고 둔다."""
 
 
 def source_id(location: str) -> str:
@@ -34,6 +36,9 @@ class Workspace:
 
     def source_dir(self, source_id: str) -> Path:
         return self.root / "sources" / _safe_name(source_id)
+
+    def node_path(self, source_id: str, node_id: str) -> Path:
+        return self.source_dir(source_id) / SUMMARY_DIR / f"{_safe_name(node_id)}.json"
 
     def memo_path(self, streamer: str) -> Path:
         return self.root / "streamers" / f"{_safe_name(streamer)}.md"

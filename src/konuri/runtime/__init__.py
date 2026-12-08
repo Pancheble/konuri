@@ -5,16 +5,21 @@
 
 import dataclasses
 import fcntl
+import hashlib
 import json
+import math
+import re
 import threading
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from konuri.contract import (
     ChatMessage,
     CondensedChat,
     Digest,
+    Highlight,
     Job,
     JobState,
     LineRange,
@@ -25,11 +30,15 @@ from konuri.contract import (
     SourceKind,
     StreamerMemo,
     SummaryNode,
+    Topic,
     TranscriptLine,
 )
 from konuri.contract.plugins import MaterialExtractor, ReferenceSource, SourceFetcher
 from konuri.contract.workspace import (
     AUDIO_FILE,
+    CHAT_FILE,
+    DIGEST_FILE,
+    DIGEST_SEEN,
     JOB_FILE,
     JOB_LOCK,
     MEDIA_DIR,
@@ -123,8 +132,21 @@ class Runtime:
         return Piece(0, all_lines[lines.first - 1 : lines.last], CondensedChat())
 
     def search(self, source_id: str, query: str) -> SearchResult:
-        """재료 검색: 받아쓰기와 채팅에서 낱말 찾기."""
-        raise NotYetImplemented("재료 검색")
+        """재료 검색: 받아쓰기와 채팅에서 낱말 찾기. 띄어쓰기와 대소문자는 가리지 않는다.
+
+        받아쓰기는 줄 번호와 함께, 채팅은 원고 시각과 함께 돌려준다.
+        """
+        key = _squash(query).casefold()
+        if not key:
+            raise ValueError("찾을 낱말을 주세요")
+        lines = [x for x in self._transcript(source_id) if key in _squash(x.text).casefold()]
+        chat: list[ChatMessage] = []
+        path = self.workspace.source_dir(source_id) / CHAT_FILE
+        if path.exists():
+            with open(path, encoding="utf-8") as f:
+                chat = [ChatMessage(**json.loads(row)) for row in f]
+            chat = [m for m in chat if key in _squash(m.text).casefold()]
+        return SearchResult(lines, chat)
 
     def read_chat(self, source_id: str, start: float, end: float) -> list[ChatMessage]:
         """원문 채팅 읽기(시간 구간, 초)."""
@@ -137,29 +159,126 @@ class Runtime:
     # 요약 나무
 
     def write_node(self, source_id: str, node: SummaryNode) -> None:
-        """요약 나무 마디 쓰기. 같은 id면 덮어쓴다."""
-        raise NotYetImplemented("요약 나무 마디 쓰기")
+        """요약 나무 마디 쓰기. 같은 id면 덮어쓴다. 층수는 정해져 있지 않다.
+
+        자식 마디를 먼저 쓰고(아래에서 위로), 자식의 줄 범위는 이 마디의 범위 안에 있어야 한다.
+        원고 폴더에 남아 다음 세션에서도 읽힌다.
+        """
+        total = len(self._transcript(source_id))
+        if node.lines.last > total:
+            raise ValueError(f"줄은 1~{total}번까지 있어요: 마디 {node.id}의 {_span(node.lines)}")
+        for child_id in node.children:
+            if child_id == node.id:
+                raise ValueError(f"마디가 자기 자신을 자식으로 둘 수 없어요: {node.id}")
+            child = self.read_node(source_id, child_id)
+            if not node.lines.first <= child.lines.first <= child.lines.last <= node.lines.last:
+                raise ValueError(
+                    f"자식 마디 {child.id}({_span(child.lines)})가 "
+                    f"마디 {node.id}({_span(node.lines)}) 밖에 있어요"
+                )
+        path = self.workspace.node_path(source_id, node.id)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _write_json(path, dataclasses.asdict(node))
 
     def read_node(self, source_id: str, node_id: str) -> SummaryNode:
         """요약 나무 마디 읽기."""
-        raise NotYetImplemented("요약 나무 마디 읽기")
+        path = self.workspace.node_path(source_id, node_id)
+        if not path.exists():
+            raise ValueError(f"없는 마디예요: {node_id}")
+        data: dict[str, Any] = _read_json(path)
+        data["lines"] = LineRange(**data["lines"])
+        return SummaryNode(**data)
 
     def descend(self, source_id: str, node_id: str | None = None) -> list[SummaryNode]:
-        """아래로 내려가기: 자식 마디. node_id가 None이면 맨 위 마디들.
+        """아래로 내려가기: 자식 마디. node_id가 None이면 맨 위 마디들(줄 순서).
 
-        맨 아래 마디 밑은 read_lines(node.lines)로 원문 줄을 읽는다.
+        맨 아래 마디(자식이 없다) 밑은 read_lines(node.lines)로 원문 줄을 읽는다.
         """
-        raise NotYetImplemented("요약 나무 아래로 내려가기")
+        if node_id is not None:
+            node = self.read_node(source_id, node_id)
+            return [self.read_node(source_id, c) for c in node.children]
+        folder = self.workspace.node_path(source_id, "_").parent
+        nodes = [self.read_node(source_id, p.stem) for p in folder.glob("*.json")]
+        below = {c for n in nodes for c in n.children}
+        top = [n for n in nodes if n.id not in below]
+        return sorted(top, key=lambda n: (n.lines.first, -n.lines.last, n.id))
 
     # 정리와 스트리머 메모
 
     def read_digest(self, source_id: str) -> Digest:
-        """정리 읽기."""
-        raise NotYetImplemented("정리 읽기")
+        """정리 읽기. 편집자가 직접 고친 파일이면 고친 그대로 읽는다.
+
+        고치기(하이라이트 빼기, 줄 범위 바꾸기, 번외로 옮기기)는 읽은 정리를 바꿔 write_digest로 쓴다.
+        """
+        folder = self.workspace.source_dir(source_id)
+        path = folder / DIGEST_FILE
+        if not path.exists():
+            raise ValueError(f"정리가 아직 없어요: {source_id}")
+        text = path.read_text(encoding="utf-8")
+        digest = _parse_digest(text)
+        _write_text(folder / DIGEST_SEEN, _sha(text))  # 읽었으니 이 위에 써도 된다.
+        return digest
 
     def write_digest(self, source_id: str, digest: Digest) -> Path:
-        """정리 쓰기. 줄 번호를 시각과 링크로 바꾸고 인용을 맞춰 본 뒤 마크다운 파일로 둔다."""
-        raise NotYetImplemented("정리 쓰기")
+        """정리 쓰기. 줄 번호를 시각과 링크로 바꾸고 인용을 맞춰 본 뒤 마크다운 파일로 둔다.
+
+        하이라이트는 줄 번호로만 가리킨다. 넘긴 start, end, link는 쓰지 않고 줄 번호에서 다시 채운다.
+        틀린 줄 번호나 원문에 없는 인용이 있으면 아무것도 쓰지 않고 틀린 것을 모두 알려 준다.
+        편집자가 정리 파일을 직접 고쳤으면 덮어쓰지 않는다. read_digest로 다시 읽은 뒤 쓴다.
+        """
+        lines = self._transcript(source_id)
+        folder = self.workspace.source_dir(source_id)
+        data = _read_json(folder / SOURCE_FILE)
+        source = Source(**{**data, "kind": SourceKind(data["kind"])})
+        errors: list[str] = []
+
+        def resolve(h: Highlight, where: str) -> Highlight:
+            where = f"{where} 하이라이트 '{h.description}'"
+            for name, value in [("설명", h.description), ("고른 이유", h.reason)]:
+                if not value.strip():
+                    errors.append(f"{where}: {name}이 비어 있어요")
+            for value in [h.description, h.reason, h.quote or ""]:
+                if "\n" in value:
+                    errors.append(f"{where}: 줄바꿈 없이 한 줄로 써 주세요")
+            if h.lines.last > len(lines):
+                errors.append(f"{where}: 줄은 1~{len(lines)}번까지 있어요({_span(h.lines)})")
+                return h
+            picked = lines[h.lines.first - 1 : h.lines.last]
+            if h.quote is not None and _squash(h.quote) not in _squash(
+                "".join(x.text for x in picked)
+            ):
+                found = [str(x.number) for x in lines if _squash(h.quote) in _squash(x.text)]
+                hint = f" 그 말은 줄 {', '.join(found)}에 있어요." if found else ""
+                errors.append(f"{where}: 인용이 {_span(h.lines)} 원문에 없어요: {h.quote}.{hint}")
+            start, end = picked[0].start, picked[-1].end
+            return dataclasses.replace(h, start=start, end=end, link=_time_link(source, start))
+
+        resolved = Digest(
+            [
+                Topic(t.title, [resolve(h, f"주제 '{t.title}'") for h in t.highlights])
+                for t in digest.topics
+            ],
+            [resolve(h, "번외") for h in digest.extras],
+        )
+        for t in digest.topics:
+            if not t.title.strip() or "\n" in t.title:
+                errors.append(f"주제 이름은 비우지 말고 한 줄로 써 주세요: {t.title!r}")
+        if errors:
+            raise ValueError("정리를 쓰지 않았어요. 고칠 것:\n" + "\n".join(errors))
+
+        path = folder / DIGEST_FILE
+        seen = folder / DIGEST_SEEN
+        if path.exists() and (
+            not seen.exists() or _sha(path.read_text(encoding="utf-8")) != seen.read_text()
+        ):
+            raise ValueError(
+                "편집자가 정리 파일을 직접 고쳤어요. 덮어쓰지 않으려고 멈췄어요. "
+                "read_digest로 다시 읽고 그 위에 고쳐 써 주세요."
+            )
+        text = _render_digest(resolved)
+        _write_text(path, text)
+        _write_text(seen, _sha(text))
+        return path
 
     def read_memo(self, streamer: str) -> StreamerMemo:
         """스트리머 메모 읽기. 없으면 빈 메모."""
@@ -254,12 +373,145 @@ class Runtime:
         return pieces
 
 
+def _squash(text: str) -> str:
+    """띄어쓰기를 지운다. 받아쓰기의 띄어쓰기는 믿을 수 없어서 맞춰 볼 때 무시한다."""
+    return "".join(text.split())
+
+
+def _span(lines: LineRange) -> str:
+    return f"줄 {lines.first}~{lines.last}"
+
+
+# 플랫폼 다시보기 주소에서 시각을 넣는 쿼리 이름.
+# ponytail: 이름은 손으로 적었다. 실제 주소로 확인하는 것은 플랫폼 원고를 가져오는 #8에서.
+_TIME_PARAMS = {
+    "chzzk.naver.com": "currentTime",
+    "vod.sooplive.com": "change_second",
+    "vod.afreecatv.com": "change_second",
+}
+
+
+def _time_link(source: Source, start: float) -> str | None:
+    """원고의 그 시각으로 가는 링크. 플랫폼 주소가 아니면 None."""
+    if source.kind is not SourceKind.URL:
+        return None
+    url = urlsplit(source.location)
+    param = _TIME_PARAMS.get(url.hostname or "")
+    if param is None:
+        return None
+    query = [(k, v) for k, v in parse_qsl(url.query) if k != param]
+    query.append((param, str(int(start))))
+    return urlunsplit(url._replace(query=urlencode(query)))
+
+
+def _clock(seconds: float) -> str:
+    s = int(seconds)
+    return f"{s // 3600}:{s // 60 % 60:02}:{s % 60:02}"
+
+
+def _seconds(clock: str) -> float:
+    h, m, s = clock.split(":")
+    return int(h) * 3600 + int(m) * 60 + float(s)
+
+
+# 정리 파일의 모양. 편집자가 직접 고쳐도 읽을 수 있게 단순하게 둔다.
+#
+# # 정리
+#
+# ## 주제: <주제>
+#
+# - 0:01:02~0:01:30 <한 줄 설명>
+#   - 줄: 12~15
+#   - 고른 이유: <이유>
+#   - 인용: <인용>            (있을 때)
+#   - 링크: <주소>            (플랫폼 주소일 때)
+#   - 최종 편집에 씀          (썼을 때)
+#
+# ## 번외
+_DIGEST_TITLE = "# 정리"
+_TOPIC = "## 주제: "
+_EXTRAS = "## 번외"
+
+
+def _render_digest(digest: Digest) -> str:
+    out = [_DIGEST_TITLE, ""]
+
+    def section(heading: str, highlights: list[Highlight]) -> None:
+        out.extend([heading, ""])
+        for h in highlights:
+            assert h.start is not None and h.end is not None
+            out.append(f"- {_clock(h.start)}~{_clock(math.ceil(h.end))} {h.description}")
+            out.append(f"  - 줄: {h.lines.first}~{h.lines.last}")
+            out.append(f"  - 고른 이유: {h.reason}")
+            if h.quote is not None:
+                out.append(f"  - 인용: {h.quote}")
+            if h.link is not None:
+                out.append(f"  - 링크: {h.link}")
+            if h.used:
+                out.append("  - 최종 편집에 씀")
+        if highlights:
+            out.append("")
+
+    for topic in digest.topics:
+        section(_TOPIC + topic.title, topic.highlights)
+    section(_EXTRAS, digest.extras)
+    return "\n".join(out).rstrip() + "\n"
+
+
+def _parse_digest(text: str) -> Digest:
+    sections: list[tuple[str | None, list[dict[str, Any]]]] = []  # None이면 번외
+    for n, raw in enumerate(text.splitlines(), 1):
+        line = raw.rstrip()
+        current = sections[-1][1] if sections else None
+        if not line.strip() or line == _DIGEST_TITLE:
+            continue
+        if line.startswith(_TOPIC) and line[len(_TOPIC) :].strip():
+            sections.append((line[len(_TOPIC) :].strip(), []))
+        elif line == _EXTRAS:
+            sections.append((None, []))
+        elif (m := re.fullmatch(r"- (\d+:\d\d:\d\d)~(\d+:\d\d:\d\d) (.+)", line)) and (
+            current is not None
+        ):
+            current.append({"description": m[3], "start": _seconds(m[1]), "end": _seconds(m[2])})
+        elif (m := re.fullmatch(r"  - 줄: (\d+)~(\d+)", line)) and current:
+            current[-1]["lines"] = (int(m[1]), int(m[2]))
+        elif (m := re.fullmatch(r"  - (고른 이유|인용|링크): (.+)", line)) and current:
+            key = {"고른 이유": "reason", "인용": "quote", "링크": "link"}[m[1]]
+            current[-1][key] = m[2]
+        elif line == "  - 최종 편집에 씀" and current:
+            current[-1]["used"] = True
+        else:
+            raise ValueError(f"정리 파일 {n}번째 줄을 읽지 못했어요: {raw}")
+
+    def build(row: dict[str, Any]) -> Highlight:
+        for key, name in [("lines", "줄"), ("reason", "고른 이유")]:
+            if key not in row:
+                raise ValueError(f"정리 파일의 하이라이트 '{row['description']}'에 {name}이 없어요")
+        try:
+            lines = LineRange(*row.pop("lines"))
+        except ValueError as e:
+            raise ValueError(f"정리 파일의 하이라이트 '{row['description']}': {e}") from None
+        return Highlight(lines=lines, **row)
+
+    topics = [Topic(title, [build(r) for r in rows]) for title, rows in sections if title]
+    extras = [build(r) for title, rows in sections if title is None for r in rows]
+    return Digest(topics, extras)
+
+
+def _sha(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def _write_text(path: Path, text: str) -> None:
+    part = path.with_name(path.name + ".part")
+    part.write_text(text, encoding="utf-8")
+    part.replace(path)
+
+
 def _read_json(path: Path) -> Any:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
 def _write_json(path: Path, data: object) -> None:
     # 다 쓴 뒤 바꿔 끼워서, 다른 쪽이 반쯤 쓴 파일을 읽지 않게 한다.
-    part = path.with_name(path.name + ".part")
-    part.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-    part.replace(path)
+    _write_text(path, json.dumps(data, ensure_ascii=False, indent=2))
