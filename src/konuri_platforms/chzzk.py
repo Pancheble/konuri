@@ -1,0 +1,113 @@
+"""치지직 원고 정보와 다시보기 채팅(docs/platforms/chzzk.md)."""
+
+import json
+import re
+from collections.abc import Iterator
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from konuri_platforms.errors import ChatUnavailable, LoginRequired, PlatformError, VideoNotFound
+from konuri_platforms.http import DEFAULT_INTERVAL, Fetch, Http, urllib_fetch
+from konuri_platforms.types import Channel, ChatKind, ChatMessage, Video, VideoPart
+
+API = "https://api.chzzk.naver.com/service"
+KST = timezone(timedelta(hours=9))
+_REF = re.compile(r"(?:chzzk\.naver\.com/video/)?(\d+)(?:[/?#].*)?$")
+_KINDS: dict[int, ChatKind] = {1: "chat", 10: "donation", 11: "subscription"}
+
+
+def video_no(ref: str) -> str:
+    """다시보기 주소나 번호에서 번호를 꺼낸다."""
+    match = _REF.search(ref.strip())
+    if not match:
+        raise ValueError(f"치지직 다시보기 주소나 번호가 아니다: {ref}")
+    return match.group(1)
+
+
+def _kst(text: str) -> datetime:
+    return datetime.strptime(text, "%Y-%m-%d %H:%M:%S").replace(tzinfo=KST)
+
+
+def parse_video(content: dict[str, Any]) -> Video:
+    duration = float(content["duration"])
+    started = _kst(content["liveOpenDate"])
+    channel = content["channel"]
+    return Video(
+        platform="chzzk",
+        id=str(content["videoNo"]),
+        title=content["videoTitle"],
+        kind="replay" if content["videoType"] == "REPLAY" else "upload",
+        channel=Channel(
+            channel["channelId"], channel["channelName"], channel.get("channelImageUrl")
+        ),
+        duration=duration,
+        started_at=started,
+        published_at=datetime.fromtimestamp(content["publishDateAt"] / 1000, KST),
+        category=content.get("videoCategoryValue"),
+        thumbnail_url=content.get("thumbnailImageUrl"),
+        adult=content["adult"],
+        login_required=content.get("userAdultStatus") == "NOT_LOGIN_USER",
+        has_chat=content["videoChatEnabled"],
+        parts=[VideoPart(1, 0.0, duration, started, str(content["videoNo"]))],
+    )
+
+
+def parse_chat(raw: dict[str, Any]) -> ChatMessage | None:
+    """채팅 하나. 모르는 종류(`messageTypeCode`)는 None(건너뛴다)."""
+    kind = _KINDS.get(raw["messageTypeCode"])
+    if kind is None:
+        return None
+    # 익명 후원은 profile이 null. 둘 다 JSON이 글자열로 든 것
+    profile: dict[str, Any] = json.loads(raw["profile"]) if raw.get("profile") else {}
+    extras: dict[str, Any] = json.loads(raw["extras"]) if raw.get("extras") else {}
+    return ChatMessage(
+        time=raw["playerMessageTime"] / 1000,
+        sent_at=datetime.fromtimestamp(raw["messageTime"] / 1000, KST),
+        kind=kind,
+        text=raw.get("content") or "",
+        user_id=raw.get("userIdHash"),
+        nickname=profile.get("nickname"),
+        amount=extras.get("payAmount"),
+        hidden=raw.get("messageStatusType") != "NORMAL",
+    )
+
+
+class Chzzk:
+    def __init__(self, interval: float = DEFAULT_INTERVAL, fetch: Fetch = urllib_fetch) -> None:
+        self._http = Http(interval, fetch)
+
+    def _content(self, url: str) -> dict[str, Any]:
+        status, body = self._http.get(url)
+        if status == 404:
+            raise VideoNotFound(body.get("message", url))
+        if status != 200:
+            raise PlatformError(f"HTTP {status}: {body.get('message')} ({url})")
+        return body["content"]
+
+    def video(self, ref: str, *, playable: bool = False) -> Video:
+        """원고 정보. `playable`이면 로그인해야 재생되는 원고에 LoginRequired를 낸다."""
+        video = parse_video(self._content(f"{API}/v3/videos/{video_no(ref)}"))
+        if playable and video.login_required:
+            raise LoginRequired(f"로그인해야 재생할 수 있다: {video.id}")
+        return video
+
+    def chats(self, ref: str) -> Iterator[ChatMessage]:
+        """다시보기 채팅 전체를 재생 시각 순서로, 끝까지 넘겨 가며 준다.
+
+        채팅이 없는 원고(`has_chat`이 거짓, 2024-09-12 이전 방송)는 ChatUnavailable.
+        """
+        video = self.video(ref)
+        if not video.has_chat:
+            raise ChatUnavailable(f"다시보기 채팅이 없다: {video.id}")
+        cursor = 0
+        while True:
+            content = self._content(f"{API}/v1/videos/{video.id}/chats?playerMessageTime={cursor}")
+            for raw in content["videoChats"]:
+                message = parse_chat(raw)
+                if message:
+                    yield message
+            next_time = content["nextPlayerMessageTime"]
+            if next_time is None:
+                return
+            # ponytail: 한 밀리초에 쪽 전체가 걸치면 next == cursor라 1ms 건너뛴다. 실제로 본 적 없다
+            cursor = max(next_time, cursor + 1)
