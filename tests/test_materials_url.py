@@ -1,7 +1,9 @@
 """주소 원고 가져오기. 녹화한 응답만 쓰고 네트워크를 타지 않는다."""
 
 import json
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -167,3 +169,53 @@ def test_chzzk_hands_yt_dlp_the_audio_only_file() -> None:
 def test_chzzk_without_play_key_fails_with_reason() -> None:
     with pytest.raises(FetchFailed, match="로그인.*파일로 넘겨"):
         chzzk("video-adult-logged-out.json").fetch(source(CHZZK), Path("."))
+
+
+def _fake_ytdlp(monkeypatch: pytest.MonkeyPatch, info_of: Callable[[Path], Any]) -> None:
+    """yt_dlp를 바꿔 끼운다: info_of(folder)가 extract_info의 결과를 만든다."""
+    import sys
+    import types
+
+    class YDL:
+        def __init__(self, options: dict[str, Any]) -> None:
+            assert "%(id)s" in options["outtmpl"]  # 파일마다 이름이 달라야 서로 덮어쓰지 않는다
+            self.folder = Path(options["outtmpl"]).parent
+
+        def __enter__(self) -> "YDL":
+            return self
+
+        def __exit__(self, *_: object) -> bool:
+            return False
+
+        def extract_info(self, url: str, download: bool) -> Any:
+            return info_of(self.folder)
+
+    monkeypatch.setitem(sys.modules, "yt_dlp", types.SimpleNamespace(YoutubeDL=YDL))
+
+
+def test_download_single_file_unchanged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    from konuri.materials.url import ytdlp_download
+
+    _fake_ytdlp(monkeypatch, lambda f: {"requested_downloads": [{"filepath": str(f / "a.mp4")}]})
+    assert ytdlp_download("x", tmp_path) == tmp_path / "a.mp4"
+
+
+def test_download_multi_video_joins_in_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sample: Path
+):
+    import wave
+
+    from konuri.materials import SAMPLE_RATE
+    from konuri.materials.url import ytdlp_download
+
+    _fake_ytdlp(
+        monkeypatch,
+        lambda f: {
+            "_type": "multi_video",
+            "entries": [{"requested_downloads": [{"filepath": str(sample)}]} for _ in range(3)],
+        },
+    )
+    joined = ytdlp_download("x", tmp_path / "m")
+    with wave.open(str(joined)) as w:
+        assert w.getframerate() == SAMPLE_RATE
+        assert w.getnframes() == pytest.approx(3 * 0.5 * SAMPLE_RATE, abs=SAMPLE_RATE * 0.05)

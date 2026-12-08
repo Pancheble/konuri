@@ -31,21 +31,33 @@ class FetchFailed(Exception):
 
 
 def ytdlp_download(url: str, folder: Path) -> Path:
-    """소리만 받는다(없으면 영상째). 플레이리스트는 받지 않는다."""
+    """소리만 받는다(없으면 영상째). 여러 파일로 쪼개진 원고는 순서대로 이어 한 wav로 돌려준다."""
+    from konuri.materials import extract_audio
+
     import yt_dlp  # pyright: ignore[reportMissingTypeStubs]
 
     folder.mkdir(parents=True, exist_ok=True)
     options: Any = {
         "format": "bestaudio/best",
-        "outtmpl": str(folder / "source.%(ext)s"),
-        "noplaylist": True,
+        "outtmpl": str(folder / "source.%(id)s.%(ext)s"),
         "quiet": True,
         "noprogress": True,
     }
     try:
         with yt_dlp.YoutubeDL(options) as ydl:  # pyright: ignore[reportUnknownVariableType]
             info: Any = ydl.extract_info(url, download=True)  # pyright: ignore[reportUnknownMemberType]
-        return Path(info["requested_downloads"][0]["filepath"])
+        # multi_video(숲의 긴 다시보기)는 항목마다 requested_downloads가 있고, 위에는 없다.
+        parts = [
+            Path(d["filepath"])
+            for e in info.get("entries") or [info]
+            for d in e["requested_downloads"]
+        ]
+        if len(parts) == 1:
+            return parts[0]
+        # ponytail: 파일 길이를 그대로 이어서 채팅 시각(API가 준 파일 길이 합)과 조금 어긋날 수 있다. 어긋남이 보이면 파일마다 길이를 맞춘다.
+        joined = folder / "source.wav"
+        extract_audio(parts, joined)
+        return joined
     except Exception as e:  # yt-dlp는 사이트마다 다른 예외를 낸다
         raise FetchFailed(f"yt-dlp가 받지 못했어요: {str(e).strip()[:300]}") from e
 
@@ -76,7 +88,6 @@ def ytdlp_locate(url: str, start: float) -> LocatedVideo:
             offset += duration
     except Exception as e:  # yt-dlp는 사이트마다 다른 예외를 낸다
         raise FetchFailed(f"yt-dlp가 영상 주소를 찾지 못했어요: {str(e).strip()[:300]}") from e
-    raise FetchFailed("영상 주소를 찾지 못했어요.")
     raise FetchFailed("영상 주소를 찾지 못했어요.")
 
 
