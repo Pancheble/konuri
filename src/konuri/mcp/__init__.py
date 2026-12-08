@@ -14,19 +14,22 @@ from konuri.materials.url import ChzzkFetcher, SoopFetcher, UrlFetcher
 from konuri.runtime import PIECE_TOKENS, Runtime
 
 # 아직 런타임에 없는 동작. 절차는 "도구 목록에 있으면 쓰고 없으면 건너뛴다"로 말한다.
-NOT_YET = ("capture", "read_memo", "write_memo")
+NOT_YET = ("capture",)
 
 # 특정 에이전트의 기능(하위 에이전트, 할 일 목록 등)에 기대지 않는다. MCP 도구만 쓴다.
 PROCEDURE = """# konuri로 정리 만드는 절차
 
 너는 편집자를 돕는 에이전트다. 원고에서 편집자가 쓸 장면을 찾아 정리를 쓴다.
 판단은 네가 하고, 런타임(konuri 도구)은 재료를 내주고 정리를 보관할 뿐이다.
-capture, read_memo, write_memo는 도구 목록에 있을 때만 쓴다. 없으면 그 단계를 건너뛴다.
+capture는 도구 목록에 있을 때만 쓴다. 없으면 그 단계를 건너뛴다.
 
 ## 1. 원고 넣기
 - add_source로 원고(주소나 파일 경로)를 넣는다. 편집자가 스트리머를 말했으면 streamer도 넘긴다.
 - job_status를 끝날 때까지 물어본다. 실패하면 이유를 편집자에게 그대로 전한다.
-- 스트리머가 있고 read_memo가 있으면 조각을 읽기 전에 스트리머 메모를 읽고 무엇을 눈여겨볼지 정한다.
+- 끝나면 read_source로 스트리머를 본다(주소 원고는 채널에서 알아낸다). 파일 원고는 편집자가 말한 스트리머이고,
+  말하지 않았으면 누구 방송인지 편집자에게 묻는다. 스트리머가 없다고 하면 메모 없이 간다.
+- 스트리머가 있으면 조각을 읽기 전에 read_memo로 스트리머 메모를 읽고 무엇을 눈여겨볼지 정한다.
+  배경(밈, 고정 시청자, 말버릇)과 지난 원고에서 최종 편집에 쓰인 장면("쓴 장면")을 보고 어떤 장면을 눈여겨볼지 정한다.
 
 ## 2. 조각을 1번부터 끝까지 순서대로 읽기
 - read_piece로 1번부터 "조각은 1~N번까지 있어요"가 나올 때까지 하나씩 읽는다. 한 조각도 건너뛰지 않는다.
@@ -63,7 +66,11 @@ capture, read_memo, write_memo는 도구 목록에 있을 때만 쓴다. 없으�
   search를 해서 줄 번호를 얻은 뒤 read_lines로 확인해 답한다.
 - 정리 고치기(빼기, 구간 늘리기·줄이기, 번외로 옮기기, 주제 바꾸기): read_digest로 읽고 바꿔서 write_digest로 쓴다.
   편집자가 파일을 직접 고쳤다고 거절되면 read_digest로 다시 읽은 뒤 그 위에 고친다.
-- 새로 알게 된 스트리머의 배경(밈, 고정 시청자, 말버릇)은 write_memo가 있으면 메모에 적고, 무엇을 적었는지 알린다.
+- 편집자가 최종 편집에 쓴 하이라이트를 알려 주면 mark_used로 그 줄 범위를 넘긴다. 정리에 표시되고 메모의 "쓴 장면"에 적힌다.
+- 새로 알게 된 스트리머의 배경(밈, 고정 시청자, 말버릇)은 필요해 보이면 바로 메모에 적는다.
+  read_memo로 읽은 글에 더해 write_memo로 쓰고(메모 전체를 바꾼다), 무엇을 적었는지 편집자에게 알린다.
+  편집자가 메모를 직접 고쳤다고 거절되면 read_memo로 다시 읽은 뒤 그 위에 고친다.
+- 편집자가 "이거 기억해"라고 하면 그 내용을 메모에 더하고 적었다고 알린다.
 """
 
 
@@ -101,6 +108,10 @@ def build_server(runtime: Runtime) -> MCPServer:
         runtime.descend,
         runtime.read_digest,
         runtime.write_digest,
+        runtime.read_source,
+        runtime.read_memo,
+        runtime.write_memo,
+        runtime.mark_used,
     ):
         server.add_tool(_told(action))
 
