@@ -31,7 +31,7 @@ def _kst(text: str) -> datetime:
 def parse_video(content: dict[str, Any]) -> Video:
     duration = float(content["duration"])
     published = datetime.fromtimestamp(content["publishDateAt"] / 1000, KST)
-    # 올린 영상은 방송 시작이 없을 수 있다(liveOpenDate null). 그러면 올린 시각으로 채운다(soop과 같다)
+    # 올린 영상은 liveOpenDate가 null이다(docs/platforms/chzzk.md). 그러면 올린 시각으로 채운다(soop과 같다)
     live_open = content.get("liveOpenDate")
     started = _kst(live_open) if live_open else None
     channel = content["channel"]
