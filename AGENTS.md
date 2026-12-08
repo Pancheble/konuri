@@ -98,7 +98,7 @@ uv로 돌린다. 처음 한 번 `uv sync`로 개발 도구를 깐다.
 | 타입 검사 | `uv run --locked pyright` |
 | 테스트 | `uv run --locked pytest` |
 
-코드는 `src/konuri/`(contract, runtime, materials, mcp, bench)와 `src/konuri_platforms/`(platforms, konuri의 다른 코드를 불러오지 않는다, ADR-0004)에 있다. 작업 폴더 구조는 `docs/workspace.md`에 있다.
+코드는 `src/konuri/`(contract, runtime, materials, mcp, bench)와 `src/konuri_platforms/`(platforms, konuri의 다른 코드를 불러오지 않는다, ADR-0004)에 있다. 작업 폴더 구조는 `docs/workspace.md`에 있다. 치지직·숲 내부 API 정리와 통일된 이름은 `docs/platforms/`에, 녹화 응답은 `tests/platforms/`에 있다.
 
 ## 버전 규칙
 

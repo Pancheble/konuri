@@ -1,0 +1,184 @@
+# 플랫폼 API 정리
+
+치지직과 숲의 내부(비공식) API를 찾아 적은 것이다. platforms 라이브러리(`src/konuri_platforms/`)가 이 문서를 보고 만든다(ADR-0003, ADR-0004).
+
+| 문서 | 내용 |
+|---|---|
+| [chzzk.md](chzzk.md) | 치지직: 도메인별 엔드포인트, 파라미터, 응답 모양, 로그인, 넘기는 법 |
+| [soop.md](soop.md) | 숲: 같은 것. `rowKey`를 얻는 법 |
+| [names.md](names.md) | 이름이 겹치거나 갈리는 필드의 표와, 라이브러리가 쓸 통일된 이름 |
+| 이 문서 | 찾은 방법과 도구, 다시 녹화하는 법, 녹화 응답, 이용약관, 확인하지 못한 것 |
+
+2026-12-08에 **로그인 없이** 확인했다. 내부 API는 예고 없이 바뀐다. 문서와 다르게 움직이면 아래 "다시 녹화하는 법"대로 다시 찾는다.
+
+## 찾은 방법
+
+1. 브라우저를 자동으로 몰아 두 사이트를 돌면서 요청을 HAR로 녹화했다: 홈, 채널, 다시보기 목록, 다시보기 재생(광고를 넘기고 중간으로 건너뛰기까지), 클립, 검색, 라이브.
+2. HAR에서 API 요청만 추렸다(치지직 2,906개 중 80여 가지, 숲 2,031개 중 60여 가지).
+3. konuri가 쓸 엔드포인트는 `curl`로 직접 불러 봤다: 파라미터를 빼거나 바꿔 보고, 끝까지 넘겨 보고, 없는 원고·옛 원고·성인 원고를 넣어 봤다.
+
+문서에서 "확인했다"는 3까지 한 것이고, "녹화에서 봤다"는 2까지만 한 것이다.
+
+## 도구
+
+이슈 #4의 후보를 돌려 보고 정했다.
+
+| 도구 | 돌려 본 결과 |
+|---|---|
+| agent-browser 0.45.0(`network har`, `derive-client` 스킬의 절차) | **쓴다.** 아래 |
+| `har-to-openapi --multi-spec` | 아직 돌려 보지 못했다 |
+| Chrome DevTools MCP | 아직 돌려 보지 못했다 |
+| `curl` + `jq` | 확인에 썼다. 녹화가 아니라 "이 파라미터를 빼면?"을 물을 때 |
+
+agent-browser를 고른 이유:
+
+- **HAR이 남는다.** 완료 조건이 "지운 HAR을 커밋한다"여서 HAR을 내보내는 도구여야 한다. 응답 본문(JSON, XML)이 HAR에 같이 담긴다.
+- **깔 것이 적다.** `npm install -g agent-browser` 하나면 되고, 이미 깔린 Chrome을 새 프로필로 띄워 쓴다(브라우저를 따로 내려받지 않았다). 새 프로필이라 주인의 로그인 쿠키가 녹화에 섞이지 않는다.
+- **명령줄이라 다시 돌릴 수 있다.** 아래 명령을 그대로 다시 치면 된다.
+
+써 보고 안 것:
+
+- 화면을 빨리 넘기면 **응답 본문이 빠진다**(상태와 주소만 남는다). 치지직 55개 중 14개, 숲 24개 중 6개가 그랬다. 화면마다 몇 초 기다리고, 빠진 것은 `curl`로 채운다.
+- **웹소켓은 HAR에 담기지 않는다.** 라이브 채팅은 이 방법으로 못 본다.
+- 다시보기는 재생을 눌러야 채팅 요청이 나간다. 앞 광고가 재생 버튼을 덮고 있어서 광고의 SKIP을 먼저 눌러야 한다.
+- HAR 하나가 수십 MB다(치지직 78MB). 쿠키와 서명된 주소가 그대로 들어 있다.
+
+## 다시 녹화하는 법
+
+원본 HAR은 레포 밖에 둔다(아래에서는 `~/konuri-har/`). 커밋하지 않는다.
+
+```bash
+npm install -g agent-browser
+export AGENT_BROWSER_SESSION=konuri
+export AGENT_BROWSER_USER_AGENT='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36'
+
+agent-browser open about:blank
+agent-browser network har start
+agent-browser open https://chzzk.naver.com/video/<번호>   # 화면마다 열고
+agent-browser wait 8000                                    # 기다리고
+agent-browser snapshot -i -c                               # 누를 것을 찾아(광고 SKIP, 재생)
+agent-browser click @e129                                  # 누른다
+agent-browser eval '(()=>{document.querySelector("video").currentTime=3600})()'   # 건너뛰기
+agent-browser network har stop ~/konuri-har/chzzk.har
+agent-browser close
+```
+
+지워서 레포에 넣기:
+
+```bash
+# HAR: 남길 주소의 정규식, 버릴 주소의 정규식(시청자 글이 든 것, 통계, 광고)
+uv run python -m konuri_platforms.har har ~/konuri-har/chzzk.har tests/platforms/chzzk/session.har \
+  '^https://(api\.chzzk\.naver\.com|comm-api\.game\.naver\.com|routing\.chat\.naver\.com|apis\.naver\.com/(nng_main|policy))' \
+  '/chats\?|/comments|mcollector|getUserStatus|donation|log-power|/service/t/|watch-event|cheat-key|offerwall|paid-product|badges|banners|skins|access-token'
+uv run python -m konuri_platforms.har har ~/konuri-har/soop.har tests/platforms/soop/session.har \
+  '^https://(api-channel|api-live|api\.m|chapi|stbbs|st|live|sch|vod|item\.m)\.sooplive\.com/(api|v1|station)' \
+  'ChatLoadSplit|bbs_memo|set_.*log|da_block|emoticon|ad-info|myplus|starballoon|gift|eventpopup|banner|editangle|get_private_info'
+
+# 녹화 응답: curl로 받은 파일들을 한 번에(같은 시청자가 같은 가짜 이름을 받도록)
+uv run python -m konuri_platforms.har responses tests/platforms/chzzk ~/konuri-har/chzzk/*.json
+uv run python -m konuri_platforms.har responses tests/platforms/soop ~/konuri-har/soop/*
+```
+
+## 지우기와 검사
+
+`src/konuri_platforms/har.py`가 한다.
+
+| 하는 일 | 내용 |
+|---|---|
+| 비밀 값 지우기(`scrub`) | 쿠키(요청·응답의 `cookies`, `Cookie`·`Set-Cookie` 헤더), 인증 헤더, 이름에 `token`·`auth`·`secret`·`key`·`session`·`ticket` 등이 든 헤더·쿼리·JSON 키의 값, 서명된 주소의 서명(`hdnts`, `__gda__`, `_lsu_sa_`), JWT, `Bearer` 값, 메일 주소를 `REDACTED`로 바꾼다. 이름은 남긴다(어느 요청이 쿠키를 보냈는지 보려고). 글자열 안에 든 JSON(응답 본문, 채팅의 `extras`)도 들어가서 본다 |
+| 줄이기(`slim`) | 남길 주소만, JSON·XML 응답만, 엔드포인트마다 둘까지, JSON 목록은 앞의 셋까지 |
+| 시청자 가리기(`pseudonymize`) | 녹화 응답에서 시청자의 아이디와 닉네임을 가짜(`viewer7`, `시청자8`)로 바꾼다. 같은 시청자는 같은 가짜를 받는다 |
+| 검사(`leaks`) | `scrub`이 바꿀 곳이 하나라도 남아 있으면 그 경로를 돌려준다 |
+
+`tests/test_platforms_har.py`가 `tests/platforms/` 아래의 모든 파일에 `leaks`를 돌린다. 쿠키, 토큰, 인증 헤더가 남은 파일을 넣으면 CI의 `test`가 떨어진다.
+
+시청자를 가리는 것은 이슈가 요구한 것은 아니다. 공개 레포에 남의 아이디와 닉네임을 올리지 않으려고 했다(숲 약관 제12조가 다른 이용자의 개인정보 수집·저장을 다룬다). 채팅 **내용**은 그대로다. 내용 안에 누가 다른 사람의 닉네임을 적었다면 그것은 남아 있다.
+
+## 녹화 응답
+
+라이브러리 이슈(#5, #6)의 테스트가 네트워크 없이 쓰는 것이다. 모두 2026-12-08에 로그인 없이 받았다. HTTP 상태는 파일에 없으니 여기 적는다.
+
+### `tests/platforms/chzzk/`
+
+| 파일 | 요청 | HTTP | 무엇 |
+|---|---|---|---|
+| `video.json` | `GET /service/v3/videos/16549826` | 200 | 원고 정보(4시간 30분) |
+| `video-no-chat.json` | `GET /service/v3/videos/1698` | 200 | 채팅이 없는 옛 원고(2023-12-19) |
+| `video-adult-logged-out.json` | `GET /service/v3/videos/16552825` | 200 | 성인 원고, 로그인 없이 |
+| `video-missing.json` | `GET /service/v3/videos/999999999` | 404 | 없는 원고 |
+| `chats-0.json` | `GET /service/v1/videos/16549826/chats?playerMessageTime=0` | 200 | 채팅 첫 쪽(200개) |
+| `chats-1.json` | `…?playerMessageTime=517245`(첫 쪽의 `nextPlayerMessageTime`) | 200 | 이어지는 둘째 쪽 |
+| `chats-last.json` | `…?playerMessageTime=16190000` | 200 | 마지막 쪽(`nextPlayerMessageTime: null`) |
+| `chats-no-chat.json` | `GET /service/v1/videos/1698/chats?playerMessageTime=0` | 200 | 채팅이 없는 원고의 빈 응답 |
+| `chats-out-of-range.json` | `…/16549826/chats?playerMessageTime=99999999` | 400 | 원고 길이를 넘긴 시각 |
+| `channel.json` | `GET /service/v1/channels/8a59b34b46271960c1bf172bb0fac758` | 200 | 채널 정보 |
+| `videos.json` | `GET /service/v1/channels/…/videos?sortType=LATEST&pagingType=PAGE&page=0&size=5` | 200 | 다시보기 목록 한 쪽 |
+| `session.har` | 브라우저 녹화 | | 지우고 줄인 HAR(요청 55개). 채팅과 댓글은 뺐다 |
+
+### `tests/platforms/soop/`
+
+| 파일 | 요청 | HTTP | 무엇 |
+|---|---|---|---|
+| `view.json` | `POST api.m.sooplive.com/station/video/a/view`(`nTitleNo=214664709&nApiLevel=11&nPlaylistIdx=0`) | 200 | 원고 정보(10시간 51분, 파일 5개) |
+| `view-adult-logged-out.json` | 같은 요청, `nTitleNo=214625573` | 200 | 성인 원고, 로그인 없이 |
+| `view-missing.json` | 같은 요청, `nTitleNo=999999999` | 200 | 없는 원고(`result: -1`) |
+| `chat-1-0.xml` | `GET videoimg.sooplive.com/php/ChatLoadSplit.php?rowKey=20261207_68A80B8E_299133795_1_c&startTime=0` | 200 | 파일 1(72초)의 채팅 |
+| `chat-2-0.xml` | `…?rowKey=20261207_B5AFADFC_299133795_2_c&startTime=0` | 200 | 파일 2의 0~300초 |
+| `chat-2-300.xml` | `…&startTime=300` | 200 | 파일 2의 300~600초 |
+| (파일 없음) | `…&startTime=18000` | 404 | 채팅이 없는 구간. 본문이 비어 있어 파일로 두지 않았다 |
+| `station.json` | `GET api-channel.sooplive.com/v1.1/channel/ioioiobb/station` | 200 | 채널 정보 |
+| `vods-review.json` | `GET api-channel.sooplive.com/v1.3/channel/ioioiobb/vod/review?…&perPage=20&page=1&…` | 200 | 다시보기 목록 한 쪽 |
+| `session.har` | 브라우저 녹화 | | 지우고 줄인 HAR(요청 24개). 채팅과 댓글은 뺐다 |
+
+녹화 응답은 받은 그대로에서 비밀 값과 시청자 이름만 바꾼 것이다. JSON은 다시 써서 공백이 원본과 다르다. `inKey`와 `extraToken` 자리에는 `REDACTED`가 들어 있다.
+
+## 이용약관
+
+ADR-0003이 열어 둔 것이다: 두 플랫폼 약관에서 자동 수집과 내려받기를 다루는 조항. 2026-12-08에 원문을 읽었다(아래 표의 것은 모두 원문 대조). 법률 판단이 아니라 어디에 무엇이 있는지의 정리다.
+
+요약:
+
+- **자동 수집을 명시해서 금지하는 글은 네이버 쪽에 있다.** 숲 약관에는 크롤링·자동화라는 말이 없고, "서비스에서 얻은 정보를 승낙 없이 이용 목적 밖으로 복제"와 "다른 이용자의 개인정보 수집·저장"을 금지한다.
+- **두 플랫폼 모두 공식 Open API가 따로 있지만 다시보기와 지난 채팅은 주지 않는다.** konuri가 쓰는 엔드포인트는 그 밖의 것이다.
+- konuri는 편집자가 자기 컴퓨터에서 원고 하나씩 가져오는 도구다(ADR-0002). 그래도 약관상 허락된 방법은 아니다. ADR-0003대로, 남에게 서비스로 열기 전에 다시 정한다.
+
+### 치지직(네이버)
+
+치지직만의 시청자용 이용약관은 찾지 못했다. 치지직 화면 아래쪽은 네이버 이용약관과 네이버 게임 커뮤니티 가이드로 이어진다.
+
+| 문서 | 어디 | 요점 |
+|---|---|---|
+| [책임의 한계와 법적고지](https://policy.naver.com/policy/disclaimer.html) | "서비스 접근 및 이용 관련 안내" 단락(조 번호 없음) | 매크로, 봇, 크롤러, 스크래퍼 같은 자동화된 방식으로 네이버 서비스나 네이버의 API 서버에 접속하거나 정보를 모으는 것을 금지한다. 예외는 셋: 네이버가 미리 허락한 경우, 공식 API를 클라이언트 아이디를 받아 약관대로 쓰는 경우, 개발자 가이드와 robots.txt가 허용한 범위의 접근. 그 밖은 정보통신망법 위반이 될 수 있고 차단과 법적 조치를 할 수 있다고 적혀 있다 |
+| [네이버 이용약관](https://policy.naver.com/rules/service.html)(시행 2026-10-01) | "네이버 서비스 이용과 관련하여 몇 가지 주의사항이 있습니다" | 사전 허락 없이 자동화된 수단으로 가입, 로그인, 게시하거나 서비스에 올라온 회원 아이디와 게시물을 수집하는 것을 금지한다 |
+| 같은 약관 | "타인의 권리를 존중해 주세요" | 남의 콘텐츠를 이용한다고 권리를 갖게 되는 것은 아니다. 저작권법이 허용하는 범위이거나 권리자의 허락이 있어야 한다 |
+| [네이버 게임 커뮤니티 가이드](https://game.naver.com/policy)(치지직에 적용) | "모두의 정당한 권리를 지지하며, 보호합니다" 단락 | 남의 저작물을 마음대로 별도 파일로 만들거나 인터넷에 올리거나 남에게 넘기면 법적 책임을 질 수 있다. 다시보기를 파일로 받는 일에 가장 가까운 글이다 |
+| [치지직 개발자 센터 이용약관](https://developers.chzzk.naver.com/termsDetail)(공식 Open API) | 제4조, 제7조, 제8조, 제11조 | 공식 API의 종류와 호출 횟수는 회사가 정하고 그대로만 쓴다. 내부 API나 크롤링을 따로 말하는 조항은 없다 |
+
+robots.txt: `chzzk.naver.com`은 모든 로봇에 `Allow: /`. `api.chzzk.naver.com`에는 robots.txt가 없다(404). 법적고지의 셋째 예외가 여기에 닿는지는 해석의 문제라 판단하지 않는다.
+
+### 숲(SOOP)
+
+| 문서 | 어디 | 요점 |
+|---|---|---|
+| [SOOP 이용약관](https://www.sooplive.com/policy/policy1.html)(시행 2026-07-20) | 제12조(이용자의 의무) ⑧항 | 서비스에서 얻은 정보를 회사의 사전 승낙 없이 서비스 이용 밖의 목적으로 복제하거나 출판·방송에 쓰거나 제3자에게 주는 것을 금지한다. 다시보기 정보와 채팅을 저장하는 일에 가장 가까운 조항이다 |
+| 같은 약관 | 제12조 ⑧항 | 회사 승인 없이 다른 이용자의 개인정보를 수집하거나 저장하는 것을 금지한다. 채팅의 아이디와 닉네임이 여기에 닿을 수 있다 |
+| 같은 약관 | 제22조(지식재산권) | 콘텐츠에 영상과 "방송시청 중 채팅자료"가 들어간다. 저작권은 원저작자에게 있다 |
+| [SOOP 운영정책](https://www.sooplive.com/policy/policy6.html) | 규제항목의 저작권 침해, 자체기준 위반 | 방송하는 쪽의 기준이다. 수집이나 내려받기를 다루는 조항은 없다 |
+| [SOOP Developers 이용약관](https://developers.sooplive.com/terms)(공식 Open API, 시행 2026-08-24) | 제11조(회원의 의무) 2항 | 개발자 회원에게 적용된다. 회사가 안내한 방법 말고 다른 방법으로 서비스에 접근하는 것, 이용자 정보를 무단으로 수집하는 것을 금지한다. 비공식 접근을 가장 직접 말하는 조항이다 |
+
+제12조 ⑧항의 호에는 원문에 번호가 찍혀 있지 않다.
+
+robots.txt: `www.sooplive.com`은 `Allow: /`, `vod.sooplive.com`은 `Disallow: /api/`. `api.m`, `api-channel`, `videoimg`에는 robots.txt가 없다(404).
+
+숲 고객센터 공지에는 일부 다시보기를 플레이어 메뉴의 공식 내려받기로 받을 수 있다는 글이 있다고 한다(검색 발췌로만 봤다).
+
+## 확인하지 못한 것
+
+- **로그인한 상태의 응답.** 전부 로그인 없이 봤다. 성인 원고의 `userAdultStatus`·`adult_status`가 로그인하면 무엇으로 바뀌는지, 구독자 전용·유료 원고가 어떻게 오는지 모른다.
+- **라이브 채팅.** 웹소켓이라 녹화에 없다.
+- **숲에서 채팅이 없는 원고.** `show_chat: "N"`일 것으로 짐작만 한다.
+- **치지직 채팅 넘기기의 경계.** 같은 밀리초에 채팅이 여럿일 때 다음 쪽에서 빠지는지.
+- **클립이 어느 다시보기의 어디에서 나왔는지.** 두 플랫폼 모두 응답에서 찾지 못했다.
+- **요청을 얼마나 자주 보내도 되는지.** 1초 간격으로 수십 번 부르는 동안 막히지 않았다는 것만 안다. 한도는 모른다.
+- **치지직 스튜디오 이용약관**(스트리머용, `notice.naver.com/notices/CHZZK/29311`)과 치지직·숲 고객센터의 다시보기 내려받기 안내 원문.
+- 그 밖에 필드마다 "보지 못했다"고 적은 것들.

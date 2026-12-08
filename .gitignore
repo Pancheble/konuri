@@ -9,3 +9,6 @@ node_modules
 __pycache__
 .pytest_cache
 .ruff_cache
+# 원본 HAR에는 쿠키와 토큰이 들어 있다. 지운 것만 커밋한다(docs/platforms/README.md)
+*.har
+!tests/platforms/**/session.har
