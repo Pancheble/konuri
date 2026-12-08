@@ -221,3 +221,38 @@ def test_download_multi_video_joins_in_order(
         assert w.getframerate() == SAMPLE_RATE
         assert w.getnframes() == pytest.approx(3 * 0.5 * SAMPLE_RATE, abs=SAMPLE_RATE * 0.05)
     assert not sample.exists()  # 이어 붙인 뒤 항목 파일은 지운다
+
+
+def _loud_wav(path: Path, seconds: float) -> Path:
+    import wave
+
+    with wave.open(str(path), "wb") as f:
+        f.setnchannels(1)
+        f.setsampwidth(2)
+        f.setframerate(16000)
+        f.writeframes((8000).to_bytes(2, "little", signed=True) * round(16000 * seconds))
+    return path
+
+
+def test_extract_audio_fits_each_file_to_its_duration(tmp_path: Path):
+    import wave
+
+    import numpy as np
+
+    from konuri.materials import SAMPLE_RATE, extract_audio
+
+    short = _loud_wav(tmp_path / "short.wav", 1.0)  # 2초라는데 1초만 왔다 -> 조용한 소리를 채운다
+    long = _loud_wav(tmp_path / "long.wav", 3.0)  # 2초라는데 3초가 왔다 -> 자른다
+    last = _loud_wav(tmp_path / "last.wav", 1.0)
+    out = tmp_path / "o.wav"
+    extract_audio([short, long, last], out, [2.0, 2.0, None])
+    with wave.open(str(out)) as w:
+        pcm = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16)
+    assert len(pcm) == pytest.approx(5 * SAMPLE_RATE, abs=SAMPLE_RATE * 0.05)
+    loud = np.abs(pcm) > 1000
+    # 파일 2의 첫 소리는 앞 파일의 API 길이 합(2초)에 오고, 길이는 5초(2+2+1)다.
+    assert loud[int(2.05 * SAMPLE_RATE)]
+    assert loud[int(0.9 * SAMPLE_RATE)]
+    assert not loud[int(1.5 * SAMPLE_RATE)]  # 채운 조용한 소리
+    assert loud[int(3.9 * SAMPLE_RATE)]
+    assert loud[int(4.1 * SAMPLE_RATE)]
