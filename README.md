@@ -16,7 +16,13 @@ claude mcp add --scope user konuri -- uvx --from git+https://github.com/Panchebl
 claude mcp add --scope user konuri -- uv run --directory /path/to/konuri konuri --workspace ~/konuri
 ```
 
-연결한 뒤 Claude Code에 "이 영상 원고로 넣어 줘: /path/to/video.mp4"처럼 말하면 돼요. 에이전트가 `add_source`로 넣고, `job_status`로 끝날 때까지 기다린 뒤, `read_piece`로 조각을 1번부터 읽어요.
+연결한 뒤 Claude Code에서 정리 만드는 절차(MCP 프롬프트 `make_digest`)를 부르면 돼요.
+
+```text
+/mcp__konuri__make_digest /path/to/video.mp4
+```
+
+에이전트가 원고를 넣고, 조각을 1번부터 끝까지 읽으며 요약 나무를 쌓은 뒤 정리를 써요. 그다음은 말로 이어 가요: "뭐 더 없어?", "이 장면 앞뒤에 뭐라고 했어?", "후원 리액션 웃긴 데 찾아 줘", "이건 빼 줘". 프롬프트를 못 부르는 에이전트도 같은 절차를 서버 안내로 받으니, "이 영상으로 정리 만들어 줘: /path/to/video.mp4"라고 말해도 돼요.
 
 | 옵션 | 기본값 | 하는 일 |
 |---|---|---|
