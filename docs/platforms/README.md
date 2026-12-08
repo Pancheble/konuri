@@ -51,7 +51,7 @@ agent-browser를 고른 이유:
 
 써 보고 안 것:
 
-- 화면을 빨리 넘기면 **응답 본문이 빠진다**(상태와 주소만 남는다). 치지직 55개 중 14개, 숲 24개 중 6개가 그랬다. 화면마다 몇 초 기다리고, 빠진 것은 `curl`로 채운다.
+- 화면을 빨리 넘기면 **응답 본문이 빠진다**(상태와 주소만 남는다). 치지직 55개 중 14개, 숲 24개(추천 목록을 빼기 전) 중 6개가 그랬다. 화면마다 몇 초 기다리고, 빠진 것은 `curl`로 채운다.
 - **웹소켓은 HAR에 담기지 않는다.** 라이브 채팅은 이 방법으로 못 본다.
 - 다시보기는 재생을 눌러야 채팅 요청이 나간다. 앞 광고가 재생 버튼을 덮고 있어서 광고의 SKIP을 먼저 눌러야 한다.
 - HAR 하나가 수십 MB다(치지직 78MB). 쿠키와 서명된 주소가 그대로 들어 있다.
@@ -98,19 +98,23 @@ agent-browser close
 
 ```bash
 # HAR: 남길 주소의 정규식, 버릴 주소의 정규식(시청자 글이 든 것, 통계, 광고)
-uv run python -m konuri_platforms.har har ~/konuri-har/chzzk.har tests/platforms/chzzk/session.har \
+uv run python -m konuri_platforms.har har --keep tests/platforms/streamers.txt ~/konuri-har/chzzk.har tests/platforms/chzzk/session.har \
   '^https://(api\.chzzk\.naver\.com|comm-api\.game\.naver\.com|routing\.chat\.naver\.com|apis\.naver\.com/(nng_main|policy))' \
   '/chats\?|/comments|mcollector|getUserStatus|donation|log-power|/service/t/|watch-event|cheat-key|offerwall|paid-product|badges|banners|skins|access-token'
-uv run python -m konuri_platforms.har har ~/konuri-har/soop.har tests/platforms/soop/session.har \
+uv run python -m konuri_platforms.har har --keep tests/platforms/streamers.txt ~/konuri-har/soop.har tests/platforms/soop/session.har \
   '^https://(api-channel|api-live|api\.m|chapi|stbbs|st|live|sch|vod|item\.m)\.sooplive\.com/(api|v1|station)' \
-  'ChatLoadSplit|bbs_memo|set_.*log|da_block|emoticon|ad-info|myplus|starballoon|gift|eventpopup|banner|editangle|get_private_info'
+  'ChatLoadSplit|bbs_memo|set_.*log|da_block|emoticon|ad-info|myplus|starballoon|gift|eventpopup|banner|editangle|get_private_info|get_vod_list'
 
 # 녹화 응답: curl로 받은 파일들을 한 번에(같은 시청자가 같은 가짜 이름을 받도록)
-uv run python -m konuri_platforms.har responses tests/platforms/chzzk ~/konuri-har/chzzk/*.json
-uv run python -m konuri_platforms.har responses tests/platforms/soop ~/konuri-har/soop/*
+uv run python -m konuri_platforms.har responses --keep tests/platforms/streamers.txt tests/platforms/chzzk ~/konuri-har/chzzk/*.json
+uv run python -m konuri_platforms.har responses --keep tests/platforms/streamers.txt tests/platforms/soop ~/konuri-har/soop/*
 ```
 
-클립 응답 둘(`clip-card.json`, `view-clip.json`)과 `view-no-chat.json`에는 클립을 만들거나 영상을 올린 시청자가 다른 키로 들어 있어서(치지직 `editorId`·`editorName`, 숲 `bj_id`·`writer_id`·`writer_nick`·`station_logo`) `pseudonymize`가 잡지 못한다. 위 명령에 넣기 전에 손으로 가짜로 바꿨다.
+`tests/platforms/streamers.txt`에는 남겨도 되는 사람(녹화한 채널의 스트리머)의 아이디와 닉네임을 한 줄에 하나씩 적는다. 다른 채널을 녹화하면 그 스트리머를 여기에 더한다. 적지 않은 사람은 모두 가짜로 바뀐다.
+
+숲의 `get_vod_list.php`(플레이어 옆 추천 목록)는 HAR에서 뺐다. 시청자가 만든 캐치가 섞여 있고, 만든 사람이 아이디 말고도 방송국 번호와 주소 글자열로 여러 군데 들어 있다.
+
+손으로 바꾼 것: `view-clip.json`과 `view-no-chat.json`은 시청자가 만든 클립과 올린 영상이라 `station_no`와 `bbs_no`가 그 시청자의 방송국 번호다. 숫자라 스크립트가 누구 것인지 가릴 수 없어서 `1`로 바꿨다(`station_logo`의 주소도 손으로 맞췄다). 원고 번호(`title_no`)는 요청에 쓰는 값이라 남겼다. `clip-card.json`에서는 `vod`, `reportUrl`, `mobileEndUrl`을 뺐다.
 
 ## 지우기와 검사
 
@@ -118,14 +122,16 @@ uv run python -m konuri_platforms.har responses tests/platforms/soop ~/konuri-ha
 
 | 하는 일 | 내용 |
 |---|---|
-| 비밀 값 지우기(`scrub`) | 쿠키(요청·응답의 `cookies`, `Cookie`·`Set-Cookie` 헤더), 인증 헤더, 이름에 `token`·`auth`·`secret`·`key`·`session`·`ticket` 등이 든 헤더·쿼리·JSON 키의 값, 서명된 주소의 서명(`hdnts`, `__gda__`, `_lsu_sa_`), JWT, `Bearer` 값, 메일 주소를 `REDACTED`로 바꾼다. 이름은 남긴다(어느 요청이 쿠키를 보냈는지 보려고). 글자열 안에 든 JSON(응답 본문, 채팅의 `extras`)도 들어가서 본다 |
+| 비밀 값과 접속에 묶인 값 지우기(`scrub`) | 쿠키(요청·응답의 `cookies`, `Cookie`·`Set-Cookie` 헤더), 인증 헤더, 이름에 `token`·`auth`·`secret`·`key`·`session`·`ticket` 등이 든 헤더·쿼리·JSON 키의 값, 서명된 주소의 서명(`hdnts`, `__gda__`, `_lsu_sa_`), JWT, `Bearer` 값, 메일 주소를 `REDACTED`로 바꾼다(값이 목록이어도 바꾼다: 치지직 `liveTokenList`). 비밀은 아니어도 **녹화한 브라우저나 그때의 접속에 묶였을 수 있는 값**도 같이 바꾼다: 치지직 `deviceId`·`device_id`, `apigw-uuid`, `dt`, `recId`, `contentLineage`, `session.id`, 숲 `colony_content`, `unique_path_key`, `campaign_flow_id`(요청마다 달라지고 무엇으로 만드는지 모른다. 라이브러리 테스트에는 쓰이지 않는다). 이름은 남긴다(어느 요청이 쿠키를 보냈는지 보려고). 글자열 안에 든 JSON(응답 본문, 채팅의 `extras`)도 들어가서 본다 |
 | 줄이기(`slim`) | 남길 주소만, JSON·XML 응답만, 엔드포인트마다 둘까지, JSON 목록은 앞의 셋까지 |
-| 시청자 가리기(`pseudonymize`) | 녹화 응답에서 시청자의 아이디와 닉네임을 가짜(`viewer7`, `시청자8`)로 바꾼다. 같은 시청자는 같은 가짜를 받는다 |
-| 검사(`leaks`) | `scrub`이 바꿀 곳이 하나라도 남아 있으면 그 경로를 돌려준다 |
+| 시청자 가리기(`pseudonymize`) | **녹화 응답과 HAR 양쪽에서** 사람을 가리키는 키(치지직 `userIdHash`·`nickname`·`profileImageUrl`·`editorId`·`editorName`, 숲 `userId`·`user_id`·`bj_id`·`writer_id`·`…_nick`·`profileImage`, 숲 채팅 XML의 `<u>`·`<n>`, 주소 안의 `user_id=…`)의 값을 가짜(`viewer7`, `시청자8`)로 바꾸고 프로필 그림 주소는 비운다. 같은 사람은 같은 가짜를 받는다. `--keep`에 적힌 스트리머만 남는다(숲은 스트리머와 시청자가 같은 키를 써서 이름으로 가른다) |
+| 검사(`leaks`, `viewers_left`) | `scrub`이나 `pseudonymize`가 바꿀 곳이 하나라도 남아 있으면 돌려준다 |
 
-`tests/test_platforms_har.py`가 `tests/platforms/` 아래의 모든 파일에 `leaks`를 돌린다. 쿠키, 토큰, 인증 헤더가 남은 파일을 넣으면 CI의 `test`가 떨어진다.
+`tests/test_platforms_har.py`가 `tests/platforms/` 아래의 모든 파일에 `leaks`와 `viewers_left`를 돌린다. 쿠키, 토큰, 인증 헤더, 접속에 묶인 값, 가짜로 바뀌지 않은 시청자가 남은 파일을 넣으면 CI의 `test`가 떨어진다.
 
-시청자를 가리는 것은 이슈가 요구한 것은 아니다. 공개 레포에 남의 아이디와 닉네임을 올리지 않으려고 했다(숲 약관 제12조가 다른 이용자의 개인정보 수집·저장을 다룬다). 채팅 **내용**은 그대로다. 내용 안에 누가 다른 사람의 닉네임을 적었다면 그것은 남아 있다.
+검사가 보는 것은 위에 적은 키뿐이다. 새 엔드포인트를 녹화하면 사람이 다른 키나 숫자(방송국 번호)로 들어 있을 수 있으니, 원본에서 사람 값을 모아 커밋할 파일에 남았는지 한 번 견줘 본다(이번에 그렇게 해서 캐치를 만든 사람이 주소 글자열에 남은 것을 찾았다).
+
+시청자를 가리는 것은 이슈가 요구한 것은 아니다. 공개 레포에 남의 아이디와 닉네임을 올리지 않으려고 했다(숲 약관 제12조가 다른 이용자의 개인정보 수집·저장을 다룬다). 열혈팬과 구독 순위, 방송국 게시판에 글을 쓴 사람, 클립과 캐치를 만든 사람, 추천 목록에 나온 다른 스트리머도 가짜로 바뀐다. 채팅과 게시글의 **내용**은 그대로다. 내용 안에 누가 다른 사람의 닉네임을 적었다면 그것은 남아 있다.
 
 ## 녹화 응답
 
@@ -166,7 +172,7 @@ uv run python -m konuri_platforms.har responses tests/platforms/soop ~/konuri-ha
 | (파일 없음) | `…&startTime=18000` | 404 | 채팅이 없는 구간. 본문이 비어 있어 파일로 두지 않았다 |
 | `station.json` | `GET api-channel.sooplive.com/v1.1/channel/ioioiobb/station` | 200 | 채널 정보 |
 | `vods-review.json` | `GET api-channel.sooplive.com/v1.3/channel/ioioiobb/vod/review?…&perPage=20&page=1&…` | 200 | 다시보기 목록 한 쪽 |
-| `session.har` | 브라우저 녹화 | | 지우고 줄인 HAR(요청 24개). 채팅과 댓글은 뺐다 |
+| `session.har` | 브라우저 녹화 | | 지우고 줄인 HAR(요청 22개). 채팅, 댓글, 추천 목록은 뺐다 |
 
 녹화 응답은 받은 그대로에서 비밀 값과 시청자 이름만 바꾼 것이다. JSON은 다시 써서 공백이 원본과 다르다. `inKey`와 `extraToken` 자리에는 `REDACTED`가 들어 있다.
 

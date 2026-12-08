@@ -1,4 +1,4 @@
-"""커밋된 HAR과 녹화 응답에 쿠키, 토큰, 인증 헤더가 남아 있으면 떨어진다."""
+"""커밋된 HAR과 녹화 응답에 쿠키, 토큰, 인증 헤더나 시청자가 남아 있으면 떨어진다."""
 
 import json
 from pathlib import Path
@@ -6,9 +6,11 @@ from typing import Any
 
 import pytest
 
-from konuri_platforms.har import REDACTED, leaks, pseudonymize, scrub, slim
+from konuri_platforms.har import REDACTED, leaks, pseudonymize, scrub, slim, viewers_left
 
 RECORDED = Path(__file__).parent / "platforms"
+# 남겨도 되는 사람: 녹화한 채널의 스트리머
+STREAMERS = frozenset((RECORDED / "streamers.txt").read_text().splitlines())
 JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.c2lnbmF0dXJl"
 
 
@@ -119,7 +121,83 @@ def test_pseudonymize_replaces_viewers_consistently() -> None:
     assert out.count("<u>viewer4</u>") == 2 and "밥 하" in out and "hihi" in out and "15.3" in out
 
 
+def test_scrub_hides_values_tied_to_the_recording_session() -> None:
+    body = {
+        "colony_content": ".A32.abc",
+        "unique_path_key": "0123abcd_214664709_1796705514",
+        "campaign_flow_id": "6475fd98",
+        "liveTokenList": ["TX9ZKRJk", "XsKZ6IZx"],
+        "recId": json.dumps({"recommendRecId": "H4sIAAAA"}),
+        "session": {"id": "bc3248b1-fd4b-436f-ab85-01e07bcf1a33", "pageSize": 18},
+        "file_info_key": "20261207_B5AFADFC_299133795_2",
+        "width": 1920,
+    }
+    request = {
+        "url": "https://api.example.com/v3.1/videos/1?dt=1db87",
+        "headers": [{"name": "deviceId", "value": "586d6392-fa8a-462c-8089-ca16e29565a6"}],
+        "postData": {"text": json.dumps({"client": {"device_id": "586d6392", "os_name": "macos"}})},
+    }
+    assert len(leaks({"request": request, "body": body})) == 9
+    clean = scrub({"request": request, "body": body})
+    assert leaks(clean) == []
+    text = json.dumps(clean)
+    for gone in [
+        ".A32",
+        "0123abcd",
+        "6475fd98",
+        "TX9Z",
+        "XsKZ",
+        "H4sI",
+        "bc3248b1",
+        "1db87",
+        "586d",
+    ]:
+        assert gone not in text
+    kept = clean["body"]
+    assert kept["liveTokenList"] == [REDACTED, REDACTED] and kept["session"]["pageSize"] == 18
+    assert kept["file_info_key"] == body["file_info_key"] and kept["width"] == 1920
+    assert "macos" in clean["request"]["postData"]["text"]
+
+
+def test_pseudonymize_keeps_streamers_and_replaces_everyone_else() -> None:
+    keep = frozenset({"ioioiobb", "정윤종.."})
+    logo = "https://profile.img.sooplive.com/LOGO"
+    fan = {
+        "userId": "bahal2000",
+        "userNick": "행복동네",
+        "profileImage": f"{logo}/ba/bahal2000/x.jpg",
+    }
+    scheme = "sooplive://player/catch?title_no=1&user_id=madelina&type=CATCH"
+    catch = {"bj_id": "madelina", "writer_nick": "박카스_", "scheme": scheme}
+    owner = {
+        "userId": "ioioiobb",
+        "userNick": "정윤종..",
+        "profileImage": f"{logo}/io/ioioiobb/x.jpg",
+    }
+    owner_url = "https://adballoon.sooplive.com/support.php?bj_id=ioioiobb&mode=send"
+    clip = {"editorId": "a" * 32, "editorName": "모쿵"}
+    body = {"topfans": [fan], "list": [catch], "station": owner, "url": owner_url, "channel": clip}
+    # HAR처럼 본문이 글자열로 든 것
+    har = json.dumps(
+        {"content": {"text": json.dumps(body, ensure_ascii=False)}}, ensure_ascii=False
+    )
+    assert len(viewers_left(har, keep)) == 8
+    assert len(viewers_left(har)) == 12  # 남길 사람을 주지 않으면 스트리머도 걸린다
+    out = pseudonymize(har, {}, keep)
+    assert viewers_left(out, keep) == []
+    for gone in ["bahal2000", "행복동네", "madelina", "박카스_", "a" * 32, "모쿵"]:
+        assert gone not in out
+    inner = json.loads(json.loads(out)["content"]["text"])
+    assert inner["station"] == owner and inner["url"] == owner_url
+    assert inner["topfans"][0] == {"userId": "viewer1", "userNick": "시청자2", "profileImage": ""}
+    assert (
+        inner["list"][0]["bj_id"] == "viewer4" and "user_id=viewer4&" in inner["list"][0]["scheme"]
+    )
+    assert pseudonymize(out, {}, keep) == out  # 이미 가짜인 것은 다시 바꾸지 않는다
+
+
 @pytest.mark.parametrize("path", sorted(RECORDED.rglob("*.*")), ids=lambda p: p.name)
 def test_recorded_files_have_no_secrets(path: Path) -> None:
     text = path.read_text()
     assert leaks(json.loads(text) if path.suffix in {".har", ".json"} else text) == []
+    assert viewers_left(text, STREAMERS) == []
