@@ -8,6 +8,78 @@
       {
        "Representation": [
         {
+         "BaseURL": [
+          "https://b01-kr-naver-vod.pstatic.net/glive/c/read/v2/VOD_ALPHA/glive/590621A7B0F81E08FFFE33A14280BD357DB7/pd/1796626021496/9f2f2e7b-f20a-11f1-9e6f-a0369ffabf9c.mp4?_lsu_sa_=REDACTED"
+         ],
+         "@id": "PD_1080P_1920_8000_192",
+         "@bandwidth": "8188000",
+         "@width": "1920",
+         "@height": "1080",
+         "@frameRate": "60",
+         "@mimeType": "video/mp4",
+         "@codecs": "avc1.64002a,mp4a.40.2"
+        },
+        {
+         "BaseURL": [
+          "https://b01-kr-naver-vod.pstatic.net/glive/c/read/v2/VOD_ALPHA/glive/590621A7B0F81E08FFFE33A14280BD357DB7/pd/1796626021496/9f2fa3ac-f20a-11f1-9e6f-a0369ffabf9c.mp4?_lsu_sa_=REDACTED"
+         ],
+         "@id": "PD_144P_256_128_64",
+         "@bandwidth": "166000",
+         "@width": "256",
+         "@height": "144",
+         "@frameRate": "30",
+         "@mimeType": "video/mp4",
+         "@codecs": "avc1.4dc00c,mp4a.40.2"
+        },
+        {
+         "BaseURL": [
+          "https://b01-kr-naver-vod.pstatic.net/glive/c/read/v2/VOD_ALPHA/glive/590621A7B0F81E08FFFE33A14280BD357DB7/pd/1796626021496/9f2eb94a-f20a-11f1-9e6f-a0369ffabf9c.mp4?_lsu_sa_=REDACTED"
+         ],
+         "@id": "PD_720P_1280_4000_192",
+         "@bandwidth": "3193000",
+         "@width": "1280",
+         "@height": "720",
+         "@frameRate": "60",
+         "@mimeType": "video/mp4",
+         "@codecs": "avc1.4d4020,mp4a.40.2"
+        }
+       ],
+       "@mimeType": "video/mp4",
+       "Role": [
+        {
+         "nvod:LoudnessNormalize": [
+          {
+           "nvod:Property": [
+            {
+             "@name": "targetLoudness",
+             "#text": "-16.0"
+            },
+            {
+             "@name": "mode",
+             "#text": "youtube-like"
+            }
+           ],
+           "nvod:Source": [
+            {
+             "@type": "string",
+             "#text": "AQAAAAEAIT8BPQEAvwYbMwAgnzQbM74PUOsSDQHZAQLZBgO2CgTeDAXHEAmoThDjqAEV6DEg3jRAsEeAAbIfgALPCYEE7wEBAAAAAQAABgHkz___D_____8="
+            }
+           ],
+           "@enable": "true",
+           "@version": "1.1.4",
+           "@contentType": "application/octet-stream",
+           "@contentEncoding": "BASE64_SAFE"
+          }
+         ],
+         "@schemeIdUri": "urn:naver:vod:loudnessnormalize:2019-0"
+        }
+       ],
+       "@maxWidth": "1920",
+       "@maxHeight": "1080"
+      },
+      {
+       "Representation": [
+        {
          "@id": "f1616525-f20b-11f1-a0fb-a0369ffddc0c",
          "@bandwidth": "64000",
          "@audioSamplingRate": "48000",

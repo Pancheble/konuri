@@ -217,7 +217,9 @@ konuri가 쓰는 것은 [원고 정보](#원고-정보)와 [다시보기 채팅]
 - 영상+소리 `AdaptationSet`(`video/mp2t`)에는 화질마다 `nvod:m3u`가 있다.
 - 성인 원고를 로그인 없이 부르면 원고 정보의 `videoId`와 `inKey`가 `null`이라 못 받는다.
 
-응답에 서명 값이 가득해서 HAR에서도 뺐다. 녹화 응답 `playback.json`은 소리 `AdaptationSet`만 남기고 서명 값과 `inKey`를 `REDACTED`로 가린 것이다.
+응답에 서명 값이 가득해서 HAR에서도 뺐다. 녹화 응답 `playback.json`은 소리와 영상(`video/mp4`) `AdaptationSet`만 남기고 서명 값과 `inKey`를 `REDACTED`로 가린 것이다.
+
+`video/mp4` `AdaptationSet`의 `Representation`(`PD_144P…`, `PD_720P…`, `PD_1080P…`)은 `BaseURL`이 mp4 파일 하나(소리 포함, 서명된 주소)다. HTTP 범위 요청이 돼서 PyAV(ffmpeg 계열)가 중간으로 건너뛰어 그 구간만 읽는다(2026-12-08 4.5시간짜리 720p에서 20분 지점부터 30초를 5초에 읽었다. ffmpeg 실행 파일은 필요 없다). 라이브러리는 `Chzzk.video_url`로 높이 480 이상 중 가장 낮은 화질의 주소를 꺼낸다. `video/mp2t`(`nvod:m3u`, HLS)도 있지만 조각 주소에 서명이 안 붙는 점은 소리와 같아서 쓰지 않는다.
 
 ## 자막(받아쓴 말)
 

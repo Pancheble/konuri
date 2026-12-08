@@ -23,7 +23,6 @@ from konuri.contract import (
     Job,
     JobState,
     LineRange,
-    NotYetImplemented,
     Piece,
     SearchResult,
     Source,
@@ -33,7 +32,13 @@ from konuri.contract import (
     Topic,
     TranscriptLine,
 )
-from konuri.contract.plugins import ClipFetcher, MaterialExtractor, ReferenceSource, SourceFetcher
+from konuri.contract.plugins import (
+    LocatedVideo,
+    MaterialExtractor,
+    ReferenceSource,
+    SourceFetcher,
+    VideoLocator,
+)
 from konuri.contract.workspace import (
     AUDIO_FILE,
     CAPTURES_DIR,
@@ -184,8 +189,8 @@ class Runtime:
     def capture(self, source_id: str, lines: LineRange) -> Capture:
         """화면 캡처 꺼내기: 장면(받아쓰기 줄 범위)에서 화면이 바뀐 곳을 뽑아 한 장에 모은다.
 
-        캡처마다 원고의 시각이 times로 붙는다. 장수는 capture_limit까지다. 주소 원고는 그 구간의
-        영상만 받는다. 같은 장면은 다시 뽑지 않는다.
+        캡처마다 원고의 시각이 times로 붙는다. 장수는 capture_limit까지다. 주소 원고는 영상을 내려받지 않고
+        그 구간만 스트림에서 읽는다. 같은 장면은 다시 뽑지 않는다.
         """
         all_lines = self._transcript(source_id)
         if lines.first > len(all_lines):
@@ -199,31 +204,28 @@ class Runtime:
             return Capture(image, _read_json(info))
         source = self.read_source(source_id)
         if source.kind is SourceKind.FILE:
-            media = source.location
+            video = LocatedVideo(source.location)
         else:
-            clipper = next(
+            locator = next(
                 (
                     f
                     for f in self.fetchers
-                    if f.can_fetch(source.location) and isinstance(f, ClipFetcher)
+                    if f.can_fetch(source.location) and isinstance(f, VideoLocator)
                 ),
                 None,
             )
-            if clipper is None:
+            if locator is None:
                 raise ValueError(
-                    "이 주소는 영상 구간을 받을 수 없어서 화면 캡처가 없어요. "
+                    "이 주소는 영상을 찾을 수 없어서 화면 캡처가 없어요. "
                     "영상 파일을 직접 받아 파일로 넘기면 캡처를 볼 수 있어요."
                 )
             try:
-                media = str(clipper.fetch_clip(source, folder / CAPTURES_DIR / "clips", start, end))
+                video = locator.locate_video(source, start)
             except Exception as e:
                 raise ValueError(str(e)) from e
-        # 받은 구간 영상은 0초부터 시작하니, 영상 전체를 보지 않고 거기서 원고의 시각으로 되돌린다.
-        if source.kind is SourceKind.FILE:
-            shots, offset = scene_changes(media, start, end, self.capture_limit), 0.0
-        else:
-            shots = scene_changes(media, 0.0, math.inf, self.capture_limit)
-            offset = start
+        # 영상은 내려받지 않고 그 구간만 읽는다. 영상의 0초가 원고의 offset초라서 시각을 되돌린다.
+        offset = video.offset
+        shots = scene_changes(video.media, start - offset, end - offset, self.capture_limit)
         if not shots:
             raise ValueError(f"그 장면({start:.0f}~{end:.0f}초)에서 화면을 뽑지 못했어요")
         times = [round(t + offset, 1) for t, _ in shots]

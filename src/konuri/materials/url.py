@@ -6,7 +6,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from konuri.contract import ChatMessage, Source
-from konuri.contract.plugins import Fetched
+from konuri.contract.plugins import Fetched, LocatedVideo
 from konuri_platforms.chzzk import Chzzk
 from konuri_platforms.chzzk import video_no as chzzk_no
 from konuri_platforms.errors import ChatUnavailable, LoginRequired, PlatformError, VideoNotFound
@@ -19,8 +19,8 @@ ALTERNATIVE = "영상 파일을 직접 받아 파일로 넘겨 주세요."
 
 # (주소, 받을 폴더) -> 받은 파일. 테스트는 이것을 바꿔 끼운다.
 Download = Callable[[str, Path], Path]
-# (주소, 받을 폴더, 시작 초, 끝 초) -> 받은 영상 구간
-Clip = Callable[[str, Path, float, float], Path]
+# (주소, 원고의 시작 초) -> 영상. 테스트는 이것을 바꿔 끼운다.
+Locate = Callable[[str, float], LocatedVideo]
 
 
 class FetchFailed(Exception):
@@ -55,42 +55,44 @@ def _host(location: str) -> str:
     return (parts.hostname or "") if parts.scheme in ("http", "https") else ""
 
 
-def ytdlp_clip(url: str, folder: Path, start: float, end: float) -> Path:
-    """start~end초의 영상만 받는다(화질은 480p 안쪽). 영상 전체를 받지 않는다."""
+def ytdlp_locate(url: str, start: float) -> LocatedVideo:
+    """영상 주소를 찾는다(내려받지 않는다). 480p 안쪽 화질. 여러 파일로 쪼개진 원고는 start가 든 파일이다."""
     import yt_dlp  # pyright: ignore[reportMissingTypeStubs]
-    from yt_dlp.utils import download_range_func  # pyright: ignore[reportMissingTypeStubs]
 
-    folder.mkdir(parents=True, exist_ok=True)
     options: Any = {
-        "format": "best[height<=480]/bestvideo[height<=480]/worst",
-        "outtmpl": str(folder / f"clip-{int(start)}-{int(end)}.%(ext)s"),
-        "download_ranges": download_range_func([], [(int(start), int(end) + 1)]),
-        "force_keyframes_at_cuts": True,
-        "noplaylist": True,
+        "format": "best[height<=480]/best[height<=720]/worst",
         "quiet": True,
         "noprogress": True,
     }
     try:
         with yt_dlp.YoutubeDL(options) as ydl:  # pyright: ignore[reportUnknownVariableType]
-            info: Any = ydl.extract_info(url, download=True)  # pyright: ignore[reportUnknownMemberType]
-        return Path(info["requested_downloads"][0]["filepath"])
-    except Exception as e:
-        raise FetchFailed(f"yt-dlp가 영상 구간을 받지 못했어요: {str(e).strip()[:300]}") from e
+            info: Any = ydl.extract_info(url, download=False)  # pyright: ignore[reportUnknownMemberType]
+        offset = 0.0
+        parts = info.get("entries") or [info]
+        for n, part in enumerate(parts):
+            duration = float(part.get("duration") or 0)
+            if start < offset + duration or n == len(parts) - 1:
+                return LocatedVideo(part["url"], offset)
+            offset += duration
+    except Exception as e:  # yt-dlp는 사이트마다 다른 예외를 낸다
+        raise FetchFailed(f"yt-dlp가 영상 주소를 찾지 못했어요: {str(e).strip()[:300]}") from e
+    raise FetchFailed("영상 주소를 찾지 못했어요.")
+    raise FetchFailed("영상 주소를 찾지 못했어요.")
 
 
 class UrlFetcher:
     """어댑터가 없는 사이트: yt-dlp가 받는 만큼 받고 채팅 없이 처리한다."""
 
-    def __init__(self, download: Download = ytdlp_download, clip: Clip = ytdlp_clip) -> None:
+    def __init__(self, download: Download = ytdlp_download, locate: Locate = ytdlp_locate) -> None:
         self._download = download
-        self._clip = clip
+        self._locate = locate
 
     def _media_url(self, location: str) -> str:
         """yt-dlp에 넘길 주소. 기본은 원고 주소 그대로."""
         return location
 
-    def fetch_clip(self, source: Source, folder: Path, start: float, end: float) -> Path:
-        return self._clip(self._media_url(source.location), folder, start, end)
+    def locate_video(self, source: Source, start: float) -> LocatedVideo:
+        return self._locate(self._media_url(source.location), start)
 
     def can_fetch(self, location: str) -> bool:
         return bool(_host(location))
@@ -170,14 +172,19 @@ class ChzzkFetcher(_PlatformFetcher):
         self,
         download: Download = ytdlp_download,
         client: Chzzk | None = None,
-        clip: Clip = ytdlp_clip,
+        locate: Locate = ytdlp_locate,
     ) -> None:
-        super().__init__(download, clip)
+        super().__init__(download, locate)
         self._client = client or Chzzk()
 
-    def fetch_clip(self, source: Source, folder: Path, start: float, end: float) -> Path:
-        # 치지직은 yt-dlp가 막혀 있고 영상 주소를 아직 못 꺼낸다(소리 주소만 꺼낸다).
-        raise FetchFailed("치지직 원고는 아직 영상 구간을 받지 못해서 화면 캡처가 없어요.")
+    def locate_video(self, source: Source, start: float) -> LocatedVideo:
+        # yt-dlp의 치지직 추출기가 막혀 있어서 재생 목록에서 영상 mp4 주소를 직접 꺼낸다.
+        try:
+            return LocatedVideo(self._client.video_url(source.location))
+        except LoginRequired:
+            raise FetchFailed("치지직 원고가 로그인해야 볼 수 있어요.") from None
+        except PlatformError as e:
+            raise FetchFailed(f"치지직 영상 주소를 찾지 못했어요: {e}") from e
 
     def _no(self, location: str) -> str:
         return chzzk_no(location)
@@ -201,9 +208,9 @@ class SoopFetcher(_PlatformFetcher):
         self,
         download: Download = ytdlp_download,
         client: Soop | None = None,
-        clip: Clip = ytdlp_clip,
+        locate: Locate = ytdlp_locate,
     ) -> None:
-        super().__init__(download, clip)
+        super().__init__(download, locate)
         self._client = client or Soop()
 
     def _no(self, location: str) -> str:

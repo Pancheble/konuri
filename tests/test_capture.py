@@ -8,7 +8,7 @@ from mcp.client import Client
 from mcp.types import ImageContent, TextContent
 
 from konuri.contract import LineRange
-from konuri.contract.plugins import Fetched
+from konuri.contract.plugins import Fetched, LocatedVideo
 from konuri.materials import FileFetcher
 from konuri.materials.capture import scene_changes
 from konuri.mcp import build_server
@@ -81,12 +81,12 @@ def test_runtime_capture_returns_one_sheet_with_times(tmp_path: Path) -> None:
         rt.capture(sid, LineRange(99, 99))
 
 
-class ClipUrl:
-    """주소 원고 가짜: 받아쓰기용 소리는 파일로, 영상은 구간만 받아 0초부터 시작하는 파일로 준다."""
+class LocateUrl:
+    """주소 원고 가짜: 받아쓰기용 소리는 파일로 주고, 영상은 원고의 offset초에서 시작하는 것으로 알려 준다."""
 
-    def __init__(self, audio: Path, video: Path) -> None:
-        self.audio, self.video = audio, video
-        self.clips: list[tuple[float, float]] = []
+    def __init__(self, audio: Path, video: Path, offset: float) -> None:
+        self.audio, self.video, self.offset = audio, video, offset
+        self.asked: list[float] = []
 
     def can_fetch(self, location: str) -> bool:
         return location.startswith("https://")
@@ -94,22 +94,23 @@ class ClipUrl:
     def fetch(self, source: Any, folder: Path) -> Fetched:
         return Fetched(media=self.audio)
 
-    def fetch_clip(self, source: Any, folder: Path, start: float, end: float) -> Path:
-        self.clips.append((start, end))
-        return self.video
+    def locate_video(self, source: Any, start: float) -> LocatedVideo:
+        self.asked.append(start)
+        return LocatedVideo(str(self.video), self.offset)
 
 
-def test_url_source_gets_only_the_clip(tmp_path: Path, sample: Path) -> None:
-    clip = make_video(tmp_path / "clip.mkv", [GREEN, BLUE], seconds_each=2)
-    fetcher = ClipUrl(sample, clip)
+def test_url_source_reads_only_its_part_of_the_stream(tmp_path: Path, sample: Path) -> None:
+    # 영상의 0초가 원고의 4초: 영상 0~4초(초록)는 원고 4~8초, 4~8초(파랑)는 원고 8~12초.
+    stream = make_video(tmp_path / "stream.mkv", [GREEN, BLUE])
+    fetcher = LocateUrl(sample, stream, offset=4.0)
     rt = Runtime(tmp_path / "ws", fetchers=[fetcher], extractor=FakeEngine(8))
     sid = wait_done(rt, rt.add_source("https://example.com/v").id).source_id
-    got = rt.capture(sid, LineRange(4, 6))
-    assert fetcher.clips == [(6.0, 11.5)]
-    assert [round(t) for t in got.times] == [6, 8]  # 구간 영상의 0, 2초 + 구간 시작 6초
+    got = rt.capture(sid, LineRange(4, 6))  # 원고 6~11.5초
+    assert fetcher.asked == [6.0]
+    assert [round(t) for t in got.times] == [6, 8]
 
 
-def test_url_without_clip_support_says_why(tmp_path: Path, sample: Path) -> None:
+def test_url_without_video_support_says_why(tmp_path: Path, sample: Path) -> None:
     class Plain:
         def can_fetch(self, location: str) -> bool:
             return True
@@ -142,9 +143,12 @@ def test_mcp_capture_returns_image_and_times(tmp_path: Path) -> None:
     asyncio.run(go())
 
 
-def test_chzzk_has_no_clip_yet_and_says_so(tmp_path: Path) -> None:
+def test_chzzk_locates_the_video_file_from_the_playback_list() -> None:
     from konuri.contract import Source, SourceKind
-    from konuri.materials.url import ChzzkFetcher, FetchFailed
+    from test_materials_url import chzzk
 
-    with pytest.raises(FetchFailed, match="치지직.*화면 캡처가 없어요.*파일로"):
-        ChzzkFetcher().fetch_clip(Source("x", SourceKind.URL, "u"), tmp_path, 0, 1)
+    located = chzzk().locate_video(
+        Source("x", SourceKind.URL, "https://chzzk.naver.com/video/16549826"), 0
+    )
+    assert located.offset == 0
+    assert "/pd/" in located.media and located.media.endswith("_lsu_sa_=REDACTED")
