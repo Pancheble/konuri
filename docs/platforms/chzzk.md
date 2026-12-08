@@ -146,9 +146,28 @@ konuri가 쓰는 것은 [원고 정보](#원고-정보)와 [다시보기 채팅]
 | `GET /service/v1/clips/{clipUID}/detail?optionalProperties=OWNER_CHANNEL` | 클립 하나. `clipUID`, `videoId`, `clipTitle`, `duration`(초), `createdDate`, `adult`, `vodStatus`, `optionalProperty.ownerChannel`. `optionalProperties`는 `COMMENT`, `PRIVATE_USER_BLOCK`, `PENALTY`, `MAKER_CHANNEL`, `OWNER_CHANNEL`을 되풀이해 넣는다 |
 | `POST /service/v1/clips/detail-bulk` | 여러 클립을 한 번에(본문은 녹화되지 않았다) |
 | `GET /service/v1/home/recommended/clips?filterType=WITHIN_1_DAY&orderType=RECOMMEND&next=` | 인기 클립 |
-| `creatorhub-api.naver.com/api/v9.0/clipviewer/card…` | 클립 플레이어(네이버 숏폼 뷰어)가 쓴다. 따로 정리하지 않았다 |
+| `GET https://creatorhub-api.naver.com/api/v9.0/clipviewer/card?serviceType=CHZZK&seedMediaId={videoId}` | 클립 플레이어(네이버 숏폼 뷰어)의 카드. **클립이 나온 다시보기와 초가 여기에 있다.** 아래(녹화 응답 `clip-card.json`) |
 
-클립 주소는 `chzzk.naver.com/clips/{clipUID}`다. 클립이 어느 다시보기의 몇 초에서 나왔는지는 응답에서 찾지 못했다.
+클립 주소는 `chzzk.naver.com/clips/{clipUID}`다.
+
+### 클립이 나온 다시보기와 초
+
+`/service/v1/clips/…`와 `/service/v1/play-info/clip/{clipUID}`에는 없다. 클립 플레이어가 부르는 카드에 있다(확인했다).
+
+1. 클립 목록이나 `detail`에서 `videoId`(재생 키, 36자)를 얻는다.
+2. `GET https://creatorhub-api.naver.com/api/v9.0/clipviewer/card?serviceType=CHZZK&seedMediaId={videoId}`. 로그인도 User-Agent도 필요 없다. `serviceType`을 빼면 500이 온다. 웹은 `mediaType=SHORT_FORM&panelType=sdk_chzzk` 등을 더 보내지만 없어도 같다.
+3. `body.card.content.extraLinks`에서 `type`이 `"TEXT"`인 것의 `link`가 `https://chzzk.naver.com/video/{videoNo}?currentTime={초}`다. 화면의 "원본 영상 보기"가 가는 곳이다. `title`은 그 다시보기의 제목이다.
+
+| 경우 | `extraLinks`의 `TEXT` 링크 |
+|---|---|
+| 다시보기가 있는 클립 | `…/video/11276041?currentTime=11583`. `currentTime`은 **초**이고 다시보기 처음부터 센다 |
+| 방송이 아직 끝나지 않은 클립(다시보기가 아직 없다) | `…/live/{channelId}`. 번호도 초도 없다 |
+| 없는 `seedMediaId` | HTTP 200에 `header.code: 0`인데 `body.card.content.mediaId`가 넣은 것과 다르다(추천 카드가 온다). `mediaId`가 같은지 봐야 한다 |
+
+- `currentTime`은 클립이 시작하는 곳으로 보인다. 클립 여섯 개 중 다섯에서 `(클립의 createdDate − 다시보기의 liveOpenDate) − currentTime`이 늘 클립 길이보다 컸다(106~270초). 화면을 나란히 놓고 견줘 보지는 않았다.
+- 나머지 하나는 방송이 끝나고 15시간쯤 뒤에 만든 클립이었는데 같은 모양으로 왔다.
+- 카드에는 클립을 만든 사람(`channel.editorId`, `channel.editorName`)과 재생 목록(`vod.playback`, 서명된 주소)도 들어 있다. 녹화 응답에서는 만든 사람을 가짜로 바꾸고 `vod`, `reportUrl`, `mobileEndUrl`을 뺐다.
+- 응답의 겉이 치지직과 다르다: `{header: {code, message}, body}`.
 
 ## 라이브
 

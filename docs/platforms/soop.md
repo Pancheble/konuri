@@ -185,11 +185,28 @@ konuri가 쓰는 것은 [원고 정보](#원고-정보)와 [다시보기 채팅]
 
 | 엔드포인트 | 내용 |
 |---|---|
-| 원고 정보와 같은 `view` | 클립도 주소가 `vod.sooplive.com/player/{title_no}`이고 같은 API로 받는다. `file_type: "CLIP"`, 파일은 하나. `files[0].chat`이 `ChatLoadSplit.php`가 아니라 `vod-normal-kr-cdn-z01.sooplive.com/clip/…_c.xml?type=clip`(통째로 든 XML)이다. `original_vod`는 본 클립에서 `null`이어서, 클립이 어느 다시보기에서 나왔는지는 찾지 못했다 |
+| 원고 정보와 같은 `view` | 클립도 주소가 `vod.sooplive.com/player/{title_no}`이고 같은 API로 받는다. `file_type: "CLIP"`, 파일은 하나. `files[0].chat`이 `ChatLoadSplit.php`가 아니라 `vod-normal-kr-cdn-z01.sooplive.com/clip/…_c.xml?type=clip`(통째로 든 XML)이다. **클립이 나온 다시보기와 초가 같은 응답에 있다.** 아래(녹화 응답 `view-clip.json`) |
 | `GET stbbs.sooplive.com/api/chapter/Controllers/ChapterListController.php?nTitleNo={title_no}&szFileType=REVIEW` | 챕터. `data`는 방송 제목이 바뀐 시각(`{title, time_sec, time_stamp}`), `data_ai`는 숲이 AI로 뽑은 주제 목록. konuri의 주제 찾기에 참고가 될 수 있다 |
 | `POST stbbs.sooplive.com/api/get_vod_list.php` | 플레이어 옆 목록(`title_playlist`, `title_recommend`) |
 | `POST stbbs.sooplive.com/api/bbs_memo_action.php` | 다시보기 댓글(시청자 닉네임이 들어 있다) |
 | `POST item.m.sooplive.com/api/vod/starballoon/a/top` | 별풍선 순위 |
+
+### 클립이 나온 다시보기와 초
+
+클립의 원고 정보(`view`)에 있다(확인했다). 화면의 "Full 영상" 버튼이 `vod.sooplive.com/player/{original_vod}?change_second={clip_seek_time}`으로 간다.
+
+| 필드 | 예 | 뜻 |
+|---|---|---|
+| `original_vod` | `214382727` | 클립이 나온 다시보기의 `title_no`(숫자). 다시보기가 아직 없으면 `null` |
+| `clip_seek_time` | `27761` | 그 다시보기에서의 **초**. 파일 하나가 아니라 **원고 전체**에서 센다(예의 값은 첫 파일 17,998초를 넘어 둘째 파일 안이다). 없으면 `null` |
+| `original_clip_scheme` | `"sooplive://player/video?title_no=214382727&…&changeSecond=27761"` | 앱용 링크. 같은 번호와 초가 들어 있다 |
+| `clip_type` | `"live_user"` | 시청자가 방송 중에 만든 클립. 다른 값은 보지 못했다 |
+| `copyright_id`, `copyright_nickname` | `"ioioiobb"` | 스트리머. 클립에서는 `bj_id`, `writer_id`, `writer_nick`이 **클립을 만든 시청자**다 |
+| `files[0].file_start`, `write_tm` | `"2026-12-04 15:39:34"` | 클립을 **만든** 시각. 클립이 시작한 시각이 아니다 |
+
+- 그날 만든 클립 셋(다시보기가 아직 없다)은 `original_vod`, `clip_seek_time`, `original_clip_scheme`이 모두 `null`이었다. 며칠 지난 클립 여섯은 모두 채워져 있었다.
+- `clip_seek_time`은 클립이 시작하는 곳으로 보인다. 클립 여섯 개에서 `file_start`를 원본 다시보기의 시간으로 옮긴 값에서 `clip_seek_time`을 빼면 늘 클립 길이보다 컸다(길이 122초에 142초, 100초에 109초, 300초에 602초). 화면을 나란히 놓고 견줘 보지는 않았다.
+- `vod_seek_time`은 이것이 아니다(늘 0이었다). `POST api.m.sooplive.com/station/video/a/originalVodInfo`(`nTitleNo`)도 플레이어가 부르지만 클립에서는 `original_vod: null`이 왔다(`catch_seek_time`은 캐치용이다).
 | `GET sch.sooplive.com/api.php?m=vodSearch&v=1.0&szOrder=score&szKeyword=…&nPageNo=1&nListCnt=20&szFileType=REVIEW` | 다시보기 검색. `curl`로 확인했다. 항목에 `ai_chapters`가 들어 있다 |
 
 ## 라이브

@@ -32,6 +32,8 @@ konuri의 말로 "원고"인 것을 라이브러리는 `Video`라고 부른다. 
 | `login_required` | `bool` | 지금 로그인 상태로는 재생할 수 없음 | `userAdultStatus == "NOT_LOGIN_USER"` | `adult_status == "notLogin"` |
 | `has_chat` | `bool` | 다시보기 채팅이 있음 | `videoChatEnabled` | `show_chat == "Y"`(`"N"`인 경우는 보지 못했다) |
 | `parts` | `list[VideoPart]` | 영상을 이루는 파일들, 순서대로 | 항상 하나 | `files` |
+| `clipped_from` | `str`, 없으면 `None` | 클립이 나온 다시보기의 `id`. 클립이 아니거나 다시보기가 아직 없으면 `None` | 클립 카드 `extraLinks`의 `…/video/{videoNo}` | `original_vod` |
+| `clipped_at` | `float` 초, 없으면 `None` | 그 다시보기의 처음부터 센, 클립이 시작하는 곳 | 같은 링크의 `currentTime` | `clip_seek_time` |
 
 ### `VideoPart`: 영상을 이루는 파일 하나
 
@@ -74,6 +76,10 @@ konuri의 말로 "원고"인 것을 라이브러리는 `Video`라고 부른다. 
 | `duration` | 치지직 원고 정보·목록·클립 | 초 |
 | | 숲 `files[].duration`, `total_file_duration`, `totalFileDuration` | 밀리초 |
 | | 숲 검색(`sch`)의 `duration` | `"2:49:36"` 같은 글자열 |
+| `file_start` | 숲 다시보기의 `files[]` | 그 파일이 시작한 시각 |
+| | 숲 클립의 `files[0]` | 클립을 만든 시각(클립이 시작한 시각이 아니다) |
+| `bj_id`, `writer_id` | 숲 다시보기 | 스트리머 |
+| | 숲 클립 | 클립을 만든 시청자. 스트리머는 `copyright_id` |
 | `title` | 숲 원고 정보 | 제목 |
 | | 숲 `title_no`, `titleNo`, `nTitleNo`의 "title" | 제목이 아니라 영상(게시물) 번호 |
 | `videoId` / `videoNo` | 치지직 | `videoNo`가 주소의 번호, `videoId`는 재생 키. "아이디"라는 이름인데 API 경로에 쓰는 것은 `videoNo`다 |
@@ -116,6 +122,8 @@ konuri의 말로 "원고"인 것을 라이브러리는 `Video`라고 부른다. 
 | 성인 제한 | `adult: true` | `grade: 19`, `broad_grade: "19"` |
 | 로그인이 없어 못 봄 | `userAdultStatus: "NOT_LOGIN_USER"` | `adult_status: "notLogin"` |
 | 썸네일 | `thumbnailImageUrl` | `thumb`, `ucc.thumb`, `thumbnail_path` |
+| 클립이 나온 다시보기 | 클립 카드 `extraLinks[].link`의 `/video/{videoNo}` | `original_vod` |
+| 그 다시보기에서의 초 | 같은 링크의 `currentTime`(초) | `clip_seek_time`(초, 원고 전체 기준), 주소에서는 `change_second` |
 | 시청자 닉네임 | `nickname`, 후원 순위에서는 `nickName` | `<n>`, `<sn>`, `user_nick`(댓글) |
 | 쪽 크기 | `size` | `perPage`(`api-channel`), `per_page`(`chapi`), `nListCnt`(`sch`) |
 | 전체 쪽 수 | `totalPages` | `meta.totalPages`(`api-channel`), `meta.last_page`(`chapi`) |

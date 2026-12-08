@@ -97,6 +97,8 @@ uv run python -m konuri_platforms.har responses tests/platforms/chzzk ~/konuri-h
 uv run python -m konuri_platforms.har responses tests/platforms/soop ~/konuri-har/soop/*
 ```
 
+클립 응답 둘(`clip-card.json`, `view-clip.json`)에는 클립을 만든 시청자가 다른 키로 들어 있어서(치지직 `editorId`·`editorName`, 숲 `bj_id`·`writer_id`·`writer_nick`·`station_logo`) `pseudonymize`가 잡지 못한다. 위 명령에 넣기 전에 손으로 가짜로 바꿨다.
+
 ## 지우기와 검사
 
 `src/konuri_platforms/har.py`가 한다.
@@ -131,6 +133,7 @@ uv run python -m konuri_platforms.har responses tests/platforms/soop ~/konuri-ha
 | `chats-out-of-range.json` | `…/16549826/chats?playerMessageTime=99999999` | 400 | 원고 길이를 넘긴 시각 |
 | `channel.json` | `GET /service/v1/channels/8a59b34b46271960c1bf172bb0fac758` | 200 | 채널 정보 |
 | `videos.json` | `GET /service/v1/channels/…/videos?sortType=LATEST&pagingType=PAGE&page=0&size=5` | 200 | 다시보기 목록 한 쪽 |
+| `clip-card.json` | `GET creatorhub-api.naver.com/api/v9.0/clipviewer/card?serviceType=CHZZK&seedMediaId={videoId}`(클립 `gY6rr1queB`) | 200 | 클립 카드. 클립이 나온 다시보기와 초(`extraLinks`). 만든 사람은 가짜로 바꾸고 `vod`, `reportUrl`, `mobileEndUrl`은 뺐다 |
 | `session.har` | 브라우저 녹화 | | 지우고 줄인 HAR(요청 55개). 채팅과 댓글은 뺐다 |
 
 ### `tests/platforms/soop/`
@@ -140,6 +143,7 @@ uv run python -m konuri_platforms.har responses tests/platforms/soop ~/konuri-ha
 | `view.json` | `POST api.m.sooplive.com/station/video/a/view`(`nTitleNo=214664709&nApiLevel=11&nPlaylistIdx=0`) | 200 | 원고 정보(10시간 51분, 파일 5개) |
 | `view-adult-logged-out.json` | 같은 요청, `nTitleNo=214625573` | 200 | 성인 원고, 로그인 없이 |
 | `view-missing.json` | 같은 요청, `nTitleNo=999999999` | 200 | 없는 원고(`result: -1`) |
+| `view-clip.json` | 같은 요청, `nTitleNo=214373437` | 200 | 클립. 클립이 나온 다시보기와 초(`original_vod`, `clip_seek_time`). 만든 시청자는 가짜로 바꿨다 |
 | `chat-1-0.xml` | `GET videoimg.sooplive.com/php/ChatLoadSplit.php?rowKey=20261207_68A80B8E_299133795_1_c&startTime=0` | 200 | 파일 1(72초)의 채팅 |
 | `chat-2-0.xml` | `…?rowKey=20261207_B5AFADFC_299133795_2_c&startTime=0` | 200 | 파일 2의 0~300초 |
 | `chat-2-300.xml` | `…&startTime=300` | 200 | 파일 2의 300~600초 |
@@ -196,7 +200,7 @@ robots.txt: `www.sooplive.com`은 `Allow: /`, `vod.sooplive.com`은 `Disallow: /
 - **라이브 채팅.** 웹소켓이라 녹화에 없다.
 - **숲에서 채팅이 없는 원고.** `show_chat: "N"`일 것으로 짐작만 한다.
 - **치지직 채팅 넘기기의 경계.** 같은 밀리초에 채팅이 여럿일 때 다음 쪽에서 빠지는지.
-- **클립이 어느 다시보기의 어디에서 나왔는지.** 두 플랫폼 모두 응답에서 찾지 못했다.
+- **클립의 초가 정확히 클립의 시작인지.** 클립이 나온 다시보기와 초는 찾았다(치지직은 클립 카드, 숲은 클립의 원고 정보). 만든 시각과 견주면 시작으로 보이지만 화면을 나란히 놓고 보지는 않았다. 방송이 끝나기 전의 클립에는 둘 다 없다.
 - **요청을 얼마나 자주 보내도 되는지.** 1초 간격으로 수십 번 부르는 동안 막히지 않았다는 것만 안다. 한도는 모른다.
 - **치지직 스튜디오 이용약관**(스트리머용, `notice.naver.com/notices/CHZZK/29311`)과 치지직·숲 고객센터의 다시보기 내려받기 안내 원문.
 - 그 밖에 필드마다 "보지 못했다"고 적은 것들.
