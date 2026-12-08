@@ -16,6 +16,7 @@ from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from konuri.contract import (
+    Capture,
     ChatMessage,
     CondensedChat,
     Digest,
@@ -33,9 +34,10 @@ from konuri.contract import (
     Topic,
     TranscriptLine,
 )
-from konuri.contract.plugins import MaterialExtractor, ReferenceSource, SourceFetcher
+from konuri.contract.plugins import ClipFetcher, MaterialExtractor, ReferenceSource, SourceFetcher
 from konuri.contract.workspace import (
     AUDIO_FILE,
+    CAPTURES_DIR,
     CHAT_FILE,
     DIGEST_FILE,
     DIGEST_SEEN,
@@ -48,9 +50,12 @@ from konuri.contract.workspace import (
     source_id,
 )
 from konuri.materials import extract_audio
+from konuri.materials.capture import montage, scene_changes, write_png
 
 PIECE_TOKENS = 8000
 """조각 하나에 넣는 받아쓰기 토큰 수의 기본값."""
+CAPTURE_LIMIT = 12
+"""한 번에 돌려주는 화면 캡처 장수의 기본값."""
 
 
 class Runtime:
@@ -61,12 +66,14 @@ class Runtime:
         extractor: MaterialExtractor | None = None,
         references: Sequence[ReferenceSource] = (),
         piece_tokens: int = PIECE_TOKENS,
+        capture_limit: int = CAPTURE_LIMIT,
     ) -> None:
         self.workspace = Workspace(workspace)
         self.fetchers = list(fetchers)
         self.extractor = extractor
         self.references = list(references)
         self.piece_tokens = piece_tokens
+        self.capture_limit = capture_limit
         self._threads: dict[str, threading.Thread] = {}
 
     # 원고와 작업
@@ -169,9 +176,56 @@ class Runtime:
             chat = [ChatMessage(**json.loads(row)) for row in f]
         return [m for m in chat if start <= m.time <= end]
 
-    def capture(self, source_id: str, lines: LineRange) -> Path:
-        """화면 캡처 꺼내기: 장면의 캡처를 한 장에 모은 이미지 파일."""
-        raise NotYetImplemented("화면 캡처 꺼내기")
+    def capture(self, source_id: str, lines: LineRange) -> Capture:
+        """화면 캡처 꺼내기: 장면(받아쓰기 줄 범위)에서 화면이 바뀐 곳을 뽑아 한 장에 모은다.
+
+        캡처마다 원고의 시각이 times로 붙는다. 장수는 capture_limit까지다. 주소 원고는 그 구간의
+        영상만 받는다. 같은 장면은 다시 뽑지 않는다.
+        """
+        all_lines = self._transcript(source_id)
+        if lines.first > len(all_lines):
+            raise ValueError(f"줄은 1~{len(all_lines)}번까지 있어요: {lines.first}")
+        start = all_lines[lines.first - 1].start
+        end = all_lines[min(lines.last, len(all_lines)) - 1].end
+        folder = self.workspace.source_dir(source_id)
+        name = f"{lines.first}-{lines.last}-{self.capture_limit}"
+        image, info = folder / CAPTURES_DIR / f"{name}.png", folder / CAPTURES_DIR / f"{name}.json"
+        if image.exists() and info.exists():
+            return Capture(image, _read_json(info))
+        data = _read_json(folder / SOURCE_FILE)
+        source = Source(**{**data, "kind": SourceKind(data["kind"])})
+        if source.kind is SourceKind.FILE:
+            media = source.location
+        else:
+            clipper = next(
+                (
+                    f
+                    for f in self.fetchers
+                    if f.can_fetch(source.location) and isinstance(f, ClipFetcher)
+                ),
+                None,
+            )
+            if clipper is None:
+                raise ValueError(
+                    "이 주소는 영상 구간을 받을 수 없어서 화면 캡처가 없어요. "
+                    "영상 파일을 직접 받아 파일로 넘기면 캡처를 볼 수 있어요."
+                )
+            try:
+                media = str(clipper.fetch_clip(source, folder / CAPTURES_DIR / "clips", start, end))
+            except Exception as e:
+                raise ValueError(str(e)) from e
+        # 받은 구간 영상은 0초부터 시작하니, 영상 전체를 보지 않고 거기서 원고의 시각으로 되돌린다.
+        if source.kind is SourceKind.FILE:
+            shots, offset = scene_changes(media, start, end, self.capture_limit), 0.0
+        else:
+            shots = scene_changes(media, 0.0, math.inf, self.capture_limit)
+            offset = start
+        if not shots:
+            raise ValueError(f"그 장면({start:.0f}~{end:.0f}초)에서 화면을 뽑지 못했어요")
+        times = [round(t + offset, 1) for t, _ in shots]
+        write_png(image, montage([m for _, m in shots]))
+        _write_json(info, times)
+        return Capture(image, times)
 
     # 요약 나무
 

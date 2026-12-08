@@ -58,6 +58,7 @@ def test_unbuilt_actions_say_not_yet(tmp_path: Path) -> None:
         "read_lines",
         "search",
         "read_chat",
+        "capture",
         "write_node",
         "read_node",
         "descend",

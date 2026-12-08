@@ -19,6 +19,8 @@ ALTERNATIVE = "영상 파일을 직접 받아 파일로 넘겨 주세요."
 
 # (주소, 받을 폴더) -> 받은 파일. 테스트는 이것을 바꿔 끼운다.
 Download = Callable[[str, Path], Path]
+# (주소, 받을 폴더, 시작 초, 끝 초) -> 받은 영상 구간
+Clip = Callable[[str, Path, float, float], Path]
 
 
 class FetchFailed(Exception):
@@ -53,11 +55,42 @@ def _host(location: str) -> str:
     return (parts.hostname or "") if parts.scheme in ("http", "https") else ""
 
 
+def ytdlp_clip(url: str, folder: Path, start: float, end: float) -> Path:
+    """start~end초의 영상만 받는다(화질은 480p 안쪽). 영상 전체를 받지 않는다."""
+    import yt_dlp  # pyright: ignore[reportMissingTypeStubs]
+    from yt_dlp.utils import download_range_func  # pyright: ignore[reportMissingTypeStubs]
+
+    folder.mkdir(parents=True, exist_ok=True)
+    options: Any = {
+        "format": "best[height<=480]/bestvideo[height<=480]/worst",
+        "outtmpl": str(folder / f"clip-{int(start)}-{int(end)}.%(ext)s"),
+        "download_ranges": download_range_func([], [(int(start), int(end) + 1)]),
+        "force_keyframes_at_cuts": True,
+        "noplaylist": True,
+        "quiet": True,
+        "noprogress": True,
+    }
+    try:
+        with yt_dlp.YoutubeDL(options) as ydl:  # pyright: ignore[reportUnknownVariableType]
+            info: Any = ydl.extract_info(url, download=True)  # pyright: ignore[reportUnknownMemberType]
+        return Path(info["requested_downloads"][0]["filepath"])
+    except Exception as e:
+        raise FetchFailed(f"yt-dlp가 영상 구간을 받지 못했어요: {str(e).strip()[:300]}") from e
+
+
 class UrlFetcher:
     """어댑터가 없는 사이트: yt-dlp가 받는 만큼 받고 채팅 없이 처리한다."""
 
-    def __init__(self, download: Download = ytdlp_download) -> None:
+    def __init__(self, download: Download = ytdlp_download, clip: Clip = ytdlp_clip) -> None:
         self._download = download
+        self._clip = clip
+
+    def _media_url(self, location: str) -> str:
+        """yt-dlp에 넘길 주소. 기본은 원고 주소 그대로."""
+        return location
+
+    def fetch_clip(self, source: Source, folder: Path, start: float, end: float) -> Path:
+        return self._clip(self._media_url(source.location), folder, start, end)
 
     def can_fetch(self, location: str) -> bool:
         return bool(_host(location))
@@ -90,10 +123,6 @@ class _PlatformFetcher(UrlFetcher):
 
     def _chats(self, location: str) -> list[PlatformChat]:
         raise NotImplementedError
-
-    def _media_url(self, location: str) -> str:
-        """yt-dlp에 넘길 주소. 기본은 원고 주소 그대로."""
-        return location
 
     def fetch(self, source: Source, folder: Path) -> Fetched:
         try:
@@ -137,9 +166,18 @@ class ChzzkFetcher(_PlatformFetcher):
     hosts = ("chzzk.naver.com",)
     name = "치지직"
 
-    def __init__(self, download: Download = ytdlp_download, client: Chzzk | None = None) -> None:
-        super().__init__(download)
+    def __init__(
+        self,
+        download: Download = ytdlp_download,
+        client: Chzzk | None = None,
+        clip: Clip = ytdlp_clip,
+    ) -> None:
+        super().__init__(download, clip)
         self._client = client or Chzzk()
+
+    def fetch_clip(self, source: Source, folder: Path, start: float, end: float) -> Path:
+        # 치지직은 yt-dlp가 막혀 있고 영상 주소를 아직 못 꺼낸다(소리 주소만 꺼낸다).
+        raise FetchFailed("치지직 원고는 아직 영상 구간을 받지 못해서 화면 캡처가 없어요.")
 
     def _no(self, location: str) -> str:
         return chzzk_no(location)
@@ -159,8 +197,13 @@ class SoopFetcher(_PlatformFetcher):
     hosts = ("vod.sooplive.com", "vod.sooplive.co.kr", "vod.afreecatv.com")
     name = "숲"
 
-    def __init__(self, download: Download = ytdlp_download, client: Soop | None = None) -> None:
-        super().__init__(download)
+    def __init__(
+        self,
+        download: Download = ytdlp_download,
+        client: Soop | None = None,
+        clip: Clip = ytdlp_clip,
+    ) -> None:
+        super().__init__(download, clip)
         self._client = client or Soop()
 
     def _no(self, location: str) -> str:

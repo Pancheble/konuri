@@ -6,7 +6,7 @@
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 from konuri.contract import ChatMessage, Source, TranscriptLine
 
@@ -34,6 +34,15 @@ class SourceFetcher(Protocol):
 
     def fetch(self, source: Source, folder: Path) -> Fetched:
         """원고를 folder(원고 폴더의 media/)에 받는다. 막히면 이유와 대안을 담은 오류를 낸다."""
+        ...
+
+
+@runtime_checkable
+class ClipFetcher(Protocol):
+    """영상 구간 받기. 주소 원고는 소리만 받아 둬서, 화면 캡처 때 그 구간의 영상만 따로 받는다."""
+
+    def fetch_clip(self, source: Source, folder: Path, start: float, end: float) -> Path:
+        """start~end초의 영상을 folder에 받는다. 막히면 이유와 대안을 담은 오류를 낸다."""
         ...
 
 

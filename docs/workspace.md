@@ -14,7 +14,7 @@
       transcript.jsonl    받아쓰기 줄, 한 줄에 하나
       chat.jsonl          채팅, 한 줄에 하나(원고의 재생 시각이 붙는다. 채팅이 없는 원고는 없다)
       summary/            요약 나무 마디, 마디마다 <마디 id>.json
-      captures/           화면 캡처
+      captures/           화면 캡처 모음(<첫 줄>-<끝 줄>-<장수 상한>.png와 시각 .json). 주소 원고는 clips/에 그 구간 영상만 받는다
       digest.md           정리
       digest.seen         런타임이 마지막으로 쓰거나 읽은 정리의 sha256(직접 고친 것을 덮어쓰지 않으려고)
   streamers/

@@ -159,6 +159,7 @@ def test_mcp_tools_are_wired(tmp_path: Path, sample: Path) -> None:
                 "read_lines",
                 "search",
                 "read_chat",
+                "capture",
                 "write_node",
                 "read_node",
                 "descend",
@@ -217,7 +218,7 @@ def test_mcp_procedure_prompt(tmp_path: Path) -> None:
             assert text.startswith(PROCEDURE) and "/a.mp4" in text and "곰" in text
             # 절차는 붙은 도구를 모두 말하고, 붙지 않은 도구는 "있으면 쓴다"는 것만 말한다.
             tools = {t.name for t in (await client.list_tools()).tools}
-            named = set(re.findall(r"[a-z]+(?:_[a-z]+)+|search|descend", PROCEDURE))
+            named = set(re.findall(r"[a-z]+(?:_[a-z]+)+|search|descend|capture", PROCEDURE))
             assert tools <= named and named - tools <= set(NOT_YET)
 
     asyncio.run(go())
