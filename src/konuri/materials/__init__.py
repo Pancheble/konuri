@@ -24,20 +24,23 @@ class FileFetcher:
         return Fetched(media=Path(source.location))
 
 
-def extract_audio(media: Path, out: Path) -> None:
-    """소리 뽑기: 영상이나 소리 파일을 16kHz 모노 wav로. 다 쓴 뒤에야 out이 생긴다."""
+def extract_audio(media: Path | Sequence[Path], out: Path) -> None:
+    """소리 뽑기: 영상이나 소리 파일을 16kHz 모노 wav로. 여러 파일이면 순서대로 이어 붙인다. 다 쓴 뒤에야 out이 생긴다."""
+    files = [media] if isinstance(media, Path) else list(media)
     out.parent.mkdir(parents=True, exist_ok=True)
     part = out.with_name(out.name + ".part")
     resampler = av.AudioResampler(format="s16", layout="mono", rate=SAMPLE_RATE)
-    with av.open(str(media)) as src, wave.open(str(part), "wb") as dst:
-        if not src.streams.audio:
-            raise ValueError(f"소리가 없는 파일이에요: {media}")
+    with wave.open(str(part), "wb") as dst:
         dst.setnchannels(1)
         dst.setsampwidth(2)
         dst.setframerate(SAMPLE_RATE)
-        for frame in src.decode(audio=0):
-            for chunk in resampler.resample(frame):
-                dst.writeframes(chunk.to_ndarray().tobytes())
+        for file in files:
+            with av.open(str(file)) as src:
+                if not src.streams.audio:
+                    raise ValueError(f"소리가 없는 파일이에요: {file}")
+                for frame in src.decode(audio=0):
+                    for chunk in resampler.resample(frame):
+                        dst.writeframes(chunk.to_ndarray().tobytes())
         for chunk in resampler.resample(None):
             dst.writeframes(chunk.to_ndarray().tobytes())
     part.replace(out)
