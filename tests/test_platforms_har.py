@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from konuri_platforms.har import REDACTED, keep_hosts, leaks, scrub
+from konuri_platforms.har import REDACTED, leaks, pseudonymize, scrub, slim
 
 RECORDED = Path(__file__).parent / "platforms"
 JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.c2lnbmF0dXJl"
@@ -80,9 +80,43 @@ def test_leaks_finds_every_secret_and_scrub_removes_them() -> None:
     assert clean["log"]["entries"][0]["request"]["cookies"] == [{"name": "NNB", "value": REDACTED}]
 
 
-def test_keep_hosts_drops_other_hosts() -> None:
-    kept = keep_hosts(dirty(), ["example.com"])
-    assert [e["request"]["url"][:23] for e in kept["log"]["entries"]] == ["https://api.example.com"]
+def test_slim_keeps_two_json_responses_per_endpoint() -> None:
+    def entry(url: str, text: str, method: str = "GET") -> Any:
+        return {"request": {"method": method, "url": url}, "response": {"content": {"text": text}}}
+
+    api = "https://api.example.com/v1/videos"
+    har = {
+        "log": {
+            "entries": [
+                entry(f"{api}/1?page=0", json.dumps({"data": [1, 2, 3, 4, 5]})),
+                entry(f"{api}/2?page=1", "{}"),
+                entry(f"{api}/3?page=2", "{}"),
+                entry(f"{api}/1/chats", "{}"),
+                entry(f"{api}/1", "{}", "OPTIONS"),
+                entry("https://api.example.com/app.js", "let a = 1"),
+                entry("https://ads.example.net/pixel", "{}"),
+            ]
+        }
+    }
+    kept = slim(har, r"//api\.example\.com/", "/chats")["log"]["entries"]
+    assert [e["request"]["url"][-8:] for e in kept] == ["1?page=0", "2?page=1"]
+    assert kept[0]["response"]["content"]["text"] == '{"data": [1, 2, 3]}'
+
+
+def test_pseudonymize_replaces_viewers_consistently() -> None:
+    viewers: dict[str, int] = {}
+    viewer = {"userIdHash": "a" * 32, "nickname": "모쿵", "profileImageUrl": "https://x/y"}
+    profile = json.dumps(viewer, ensure_ascii=False)
+    rank = "[{'userIdHash': '" + "a" * 32 + "', 'nickName': '모쿵', 'ranking': 1}]"
+    extras = json.dumps({"weeklyRankList": rank}, ensure_ascii=False)
+    chat = {"userIdHash": "a" * 32, "content": "밥 하", "profile": profile, "extras": extras}
+    chzzk = json.dumps(chat, ensure_ascii=False)
+    soop = "<chat><m><![CDATA[hihi]]></m><u>abc123</u><n><![CDATA[초심이다]]></n><t>15.3</t></chat>"
+    out = pseudonymize(chzzk, viewers) + pseudonymize(soop + soop, viewers)
+    for gone in ["a" * 32, "모쿵", "https://x/y", "abc123", "초심이다"]:
+        assert gone not in out
+    assert out.count("c4ca4238a0b923820dcc509a6f75849b") == 3  # 같은 시청자는 같은 가짜
+    assert out.count("<u>viewer4</u>") == 2 and "밥 하" in out and "hihi" in out and "15.3" in out
 
 
 @pytest.mark.parametrize("path", sorted(RECORDED.rglob("*.*")), ids=lambda p: p.name)
