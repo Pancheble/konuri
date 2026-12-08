@@ -38,7 +38,8 @@ def ytdlp_download(url: str, folder: Path) -> Path:
 
     folder.mkdir(parents=True, exist_ok=True)
     options: Any = {
-        "format": "bestaudio/best",
+        "format": "bestaudio/worst",  # 소리만 든 형식이 없으면(숲) 가장 작은 영상
+        "noplaylist": True,
         "outtmpl": str(folder / "source.%(id)s.%(ext)s"),
         "quiet": True,
         "noprogress": True,
@@ -57,6 +58,8 @@ def ytdlp_download(url: str, folder: Path) -> Path:
         # ponytail: 파일 길이를 그대로 이어서 채팅 시각(API가 준 파일 길이 합)과 조금 어긋날 수 있다. 어긋남이 보이면 파일마다 길이를 맞춘다.
         joined = folder / "source.wav"
         extract_audio(parts, joined)
+        for part in parts:  # 이어 붙인 뒤에는 항목 파일(수 GB)이 필요 없다
+            part.unlink(missing_ok=True)
         return joined
     except Exception as e:  # yt-dlp는 사이트마다 다른 예외를 낸다
         raise FetchFailed(f"yt-dlp가 받지 못했어요: {str(e).strip()[:300]}") from e

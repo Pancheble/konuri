@@ -178,6 +178,7 @@ def _fake_ytdlp(monkeypatch: pytest.MonkeyPatch, info_of: Callable[[Path], Any])
 
     class YDL:
         def __init__(self, options: dict[str, Any]) -> None:
+            assert options["noplaylist"] and options["format"] == "bestaudio/worst"
             assert "%(id)s" in options["outtmpl"]  # 파일마다 이름이 달라야 서로 덮어쓰지 않는다
             self.folder = Path(options["outtmpl"]).parent
 
@@ -219,3 +220,4 @@ def test_download_multi_video_joins_in_order(
     with wave.open(str(joined)) as w:
         assert w.getframerate() == SAMPLE_RATE
         assert w.getnframes() == pytest.approx(3 * 0.5 * SAMPLE_RATE, abs=SAMPLE_RATE * 0.05)
+    assert not sample.exists()  # 이어 붙인 뒤 항목 파일은 지운다
