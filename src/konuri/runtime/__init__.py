@@ -368,13 +368,14 @@ class Runtime:
                 if (
                     fetched.platform
                 ):  # 파일 원고는 알아낼 것이 없다(add_source와 같은 파일을 안 건드린다)
-                    found = dataclasses.replace(
-                        source,
+                    # 작업 도중 add_source가 스트리머를 바꿨을 수 있어서 지금 파일을 읽어 그 위에 더한다.
+                    now = _read_json(folder / SOURCE_FILE)
+                    now.update(
                         platform=fetched.platform,
                         channel=fetched.channel,
                         channel_name=fetched.channel_name,
                     )
-                    _write_json(folder / SOURCE_FILE, dataclasses.asdict(found))
+                    _write_json(folder / SOURCE_FILE, now)
                 extract_audio(fetched.media, audio)
 
             last = ""

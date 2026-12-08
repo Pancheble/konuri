@@ -1,0 +1,43 @@
+{
+ "$version": "3.0.0",
+ "MPD": [
+  {
+   "Period": [
+    {
+     "AdaptationSet": [
+      {
+       "Representation": [
+        {
+         "@id": "f1616525-f20b-11f1-a0fb-a0369ffddc0c",
+         "@bandwidth": "64000",
+         "@audioSamplingRate": "48000",
+         "@mimeType": "audio/mp4",
+         "@codecs": "mp4a.40.2",
+         "@nvod:m3u": "https://b01-kr-naver-vod.pstatic.net/glive/c/read/v2/VOD_ALPHA/glive/590621A7B0F81E08FFFE33A14280BD357DB7/cmaf/1796626021496/f1616525-f20b-11f1-a0fb-a0369ffddc0c/low.m3u8?_lsu_sa_=REDACTED",
+         "@nvod:mpd": "https://b01-kr-naver-vod.pstatic.net/glive/c/read/v2/VOD_ALPHA/glive/590621A7B0F81E08FFFE33A14280BD357DB7/cmaf/1796626021496/f1616525-f20b-11f1-a0fb-a0369ffddc0c/manifest.mpd?_lsu_sa_=REDACTED",
+         "BaseURL": [
+          "https://b01-kr-naver-vod.pstatic.net/glive/c/read/v2/VOD_ALPHA/glive/590621A7B0F81E08FFFE33A14280BD357DB7/cmaf/1796626021496/f1616525-f20b-11f1-a0fb-a0369ffddc0c/low.m4a?_lsu_sa_=REDACTED"
+         ]
+        },
+        {
+         "@id": "f1616525-f20b-11f1-a0fb-a0369ffddc0c",
+         "@bandwidth": "128000",
+         "@audioSamplingRate": "48000",
+         "@mimeType": "audio/mp4",
+         "@codecs": "mp4a.40.2",
+         "@nvod:m3u": "https://b01-kr-naver-vod.pstatic.net/glive/c/read/v2/VOD_ALPHA/glive/590621A7B0F81E08FFFE33A14280BD357DB7/cmaf/1796626021496/f1616525-f20b-11f1-a0fb-a0369ffddc0c/media.m3u8?_lsu_sa_=REDACTED",
+         "@nvod:mpd": "https://b01-kr-naver-vod.pstatic.net/glive/c/read/v2/VOD_ALPHA/glive/590621A7B0F81E08FFFE33A14280BD357DB7/cmaf/1796626021496/f1616525-f20b-11f1-a0fb-a0369ffddc0c/manifest.mpd?_lsu_sa_=REDACTED",
+         "BaseURL": [
+          "https://b01-kr-naver-vod.pstatic.net/glive/c/read/v2/VOD_ALPHA/glive/590621A7B0F81E08FFFE33A14280BD357DB7/cmaf/1796626021496/f1616525-f20b-11f1-a0fb-a0369ffddc0c/f1616525-f20b-11f1-a0fb-a0369ffddc0c.m4a?_lsu_sa_=REDACTED"
+         ]
+        }
+       ],
+       "@subsegmentAlignment": "true",
+       "@mimeType": "audio/mp4"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

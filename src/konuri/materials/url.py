@@ -91,6 +91,10 @@ class _PlatformFetcher(UrlFetcher):
     def _chats(self, location: str) -> list[PlatformChat]:
         raise NotImplementedError
 
+    def _media_url(self, location: str) -> str:
+        """yt-dlp에 넘길 주소. 기본은 원고 주소 그대로."""
+        return location
+
     def fetch(self, source: Source, folder: Path) -> Fetched:
         try:
             video = self._video(source.location)
@@ -100,7 +104,13 @@ class _PlatformFetcher(UrlFetcher):
             raise FetchFailed(f"{self.name}에 없는 원고예요.") from None
         except PlatformError as e:
             raise FetchFailed(f"{self.name} 원고 정보를 받지 못했어요: {e}") from e
-        media = self._download(source.location, folder)
+        try:
+            url = self._media_url(source.location)
+        except LoginRequired:
+            raise FetchFailed(f"{self.name} 원고가 로그인해야 볼 수 있어요.") from None
+        except PlatformError as e:
+            raise FetchFailed(f"{self.name} 소리 주소를 찾지 못했어요: {e}") from e
+        media = self._download(url, folder)
         chat: list[ChatMessage] | None = None
         if video.has_chat:
             try:
@@ -139,6 +149,10 @@ class ChzzkFetcher(_PlatformFetcher):
 
     def _chats(self, location: str) -> list[PlatformChat]:
         return list(self._client.chats(location))
+
+    def _media_url(self, location: str) -> str:
+        # yt-dlp의 치지직 추출기가 막혀 있어서 소리만 든 HLS 주소를 직접 꺼내 넘긴다.
+        return self._client.audio_url(location)
 
 
 class SoopFetcher(_PlatformFetcher):

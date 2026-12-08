@@ -26,23 +26,29 @@ def _nowhere(url: str, folder: Path) -> Path:
     return Path("/dev/null")
 
 
-def chzzk(video: str = "video.json") -> ChzzkFetcher:
+def chzzk(video: str = "video.json", downloaded: list[str] | None = None) -> ChzzkFetcher:
     nxt = json.loads(rec("chzzk/chats-0.json"))["content"]["nextPlayerMessageTime"]
     routes = {
-        "v3/videos/16549826": rec(f"chzzk/{video}"),
-        "v1/videos/16549826/chats?playerMessageTime=0": rec("chzzk/chats-0.json"),
-        f"v1/videos/16549826/chats?playerMessageTime={nxt}": rec("chzzk/chats-last.json"),
-    }
-    return ChzzkFetcher(
-        download=_nowhere,
-        client=Chzzk(
-            interval=0,
-            fetch=lambda url: (
-                404 if "missing" in video else 200,
-                routes[url.split("service/")[1]],
-            ),
+        "api.chzzk.naver.com/service/v3/videos/16549826": rec(f"chzzk/{video}"),
+        "api.chzzk.naver.com/service/v1/videos/16549826/chats?playerMessageTime=0": rec(
+            "chzzk/chats-0.json"
         ),
-    )
+        f"api.chzzk.naver.com/service/v1/videos/16549826/chats?playerMessageTime={nxt}": rec(
+            "chzzk/chats-last.json"
+        ),
+    }
+
+    def fetch(url: str) -> tuple[int, str]:
+        key = url.removeprefix("https://")
+        body = rec("chzzk/playback.json") if key.startswith("play.vod") else routes[key]
+        return (404 if "missing" in video else 200), body
+
+    def download(url: str, folder: Path) -> Path:
+        if downloaded is not None:
+            downloaded.append(url)
+        return Path("/dev/null")
+
+    return ChzzkFetcher(download=download, client=Chzzk(interval=0, fetch=fetch))
 
 
 def soop(view: str = "view.json") -> SoopFetcher:
@@ -150,3 +156,14 @@ def test_readding_keeps_platform_and_channel(tmp_path: Path, sample: Path) -> No
     rt.add_source(CHZZK)
     saved = json.loads((tmp_path / "ws" / "sources" / job.source_id / SOURCE_FILE).read_text())
     assert saved["platform"] == "chzzk" and saved["channel"]
+
+
+def test_chzzk_hands_yt_dlp_the_audio_only_file() -> None:
+    seen: list[str] = []
+    chzzk(downloaded=seen).fetch(source(CHZZK), Path("."))
+    assert len(seen) == 1 and seen[0].endswith(".m4a?_lsu_sa_=REDACTED")  # 128kbps, 64가 아니라
+
+
+def test_chzzk_without_play_key_fails_with_reason() -> None:
+    with pytest.raises(FetchFailed, match="로그인.*파일로 넘겨"):
+        chzzk("video-adult-logged-out.json").fetch(source(CHZZK), Path("."))

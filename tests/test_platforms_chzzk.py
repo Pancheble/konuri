@@ -132,3 +132,24 @@ def test_interval_between_requests() -> None:
     http.interval = 0  # 설정으로 바꿀 수 있다
     http.get("x")
     assert slept == [2.0, 2.0]
+
+
+def test_audio_url_picks_the_best_audio_only_stream() -> None:
+    play = (
+        "https://play.vod.naver.com/v3/playback/590621A7B0F81E08FFFE33A14280BD357DB7?key=REDACTED"
+    )
+    calls: list[str] = []
+
+    def fetch(url: str) -> tuple[int, str]:
+        calls.append(url)
+        return (200, rec("playback.json")) if url == play else (200, rec("video.json"))
+
+    url = Chzzk(interval=0, fetch=fetch).audio_url(NO)
+    assert url.endswith("a0369ffddc0c.m4a?_lsu_sa_=REDACTED")  # 64kbps가 아니라 128kbps
+    assert len(calls) == 2
+
+
+def test_audio_url_needs_login_for_adult() -> None:
+    client, _ = make({f"v3/videos/{ADULT}": (200, rec("video-adult-logged-out.json"))})
+    with pytest.raises(LoginRequired):
+        client.audio_url(ADULT)
