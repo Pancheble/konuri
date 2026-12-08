@@ -10,7 +10,7 @@ import json
 import math
 import re
 import threading
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -18,7 +18,6 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from konuri.contract import (
     Capture,
     ChatMessage,
-    CondensedChat,
     Digest,
     Highlight,
     Job,
@@ -51,6 +50,7 @@ from konuri.contract.workspace import (
 )
 from konuri.materials import extract_audio
 from konuri.materials.capture import montage, scene_changes, write_png
+from konuri.materials.signals import SIGNALS, Analysis, split_pieces
 
 PIECE_TOKENS = 8000
 """조각 하나에 넣는 받아쓰기 토큰 수의 기본값."""
@@ -67,13 +67,18 @@ class Runtime:
         references: Sequence[ReferenceSource] = (),
         piece_tokens: int = PIECE_TOKENS,
         capture_limit: int = CAPTURE_LIMIT,
+        signals: Collection[str] = SIGNALS,
     ) -> None:
+        """signals: 조각 머리말에 붙일 신호(`konuri.materials.signals.SIGNALS`에서 고른다)."""
+        Analysis([], [], signals)  # 없는 신호 이름은 여기서 알린다
         self.workspace = Workspace(workspace)
         self.fetchers = list(fetchers)
         self.extractor = extractor
         self.references = list(references)
         self.piece_tokens = piece_tokens
         self.capture_limit = capture_limit
+        self.signals = tuple(signals)
+        self._analyses: dict[str, tuple[tuple[int, int | None], Analysis]] = {}
         self._threads: dict[str, threading.Thread] = {}
 
     # 원고와 작업
@@ -139,14 +144,14 @@ class Runtime:
         pieces = self._pieces(source_id)
         if not 1 <= number <= len(pieces):
             raise ValueError(f"조각은 1~{len(pieces)}번까지 있어요: {number}")
-        return Piece(number, pieces[number - 1], CondensedChat())
+        return self._piece(source_id, number, pieces[number - 1])
 
     def read_lines(self, source_id: str, lines: LineRange) -> Piece:
         """조각 읽기(줄 범위로). 돌려준 조각의 번호는 0이다. 끝 줄이 넘치면 마지막 줄까지 준다."""
         all_lines = self._transcript(source_id)
         if lines.first > len(all_lines):
             raise ValueError(f"줄은 1~{len(all_lines)}번까지 있어요: {lines.first}")
-        return Piece(0, all_lines[lines.first - 1 : lines.last], CondensedChat())
+        return self._piece(source_id, 0, all_lines[lines.first - 1 : lines.last])
 
     def search(self, source_id: str, query: str) -> SearchResult:
         """재료 검색: 받아쓰기와 채팅에서 낱말 찾기. 띄어쓰기와 대소문자는 가리지 않는다.
@@ -192,8 +197,7 @@ class Runtime:
         image, info = folder / CAPTURES_DIR / f"{name}.png", folder / CAPTURES_DIR / f"{name}.json"
         if image.exists() and info.exists():
             return Capture(image, _read_json(info))
-        data = _read_json(folder / SOURCE_FILE)
-        source = Source(**{**data, "kind": SourceKind(data["kind"])})
+        source = self.read_source(source_id)
         if source.kind is SourceKind.FILE:
             media = source.location
         else:
@@ -315,8 +319,7 @@ class Runtime:
         """
         lines = self._transcript(source_id)
         folder = self.workspace.source_dir(source_id)
-        data = _read_json(folder / SOURCE_FILE)
-        source = Source(**{**data, "kind": SourceKind(data["kind"])})
+        source = self.read_source(source_id)
         errors: list[str] = []
 
         def resolve(h: Highlight, where: str) -> Highlight:
@@ -370,12 +373,95 @@ class Runtime:
         return path
 
     def read_memo(self, streamer: str) -> StreamerMemo:
-        """스트리머 메모 읽기. 없으면 빈 메모."""
-        raise NotYetImplemented("스트리머 메모 읽기")
+        """스트리머 메모 읽기. 없으면 빈 메모. 읽었으니 이 위에 써도 된다."""
+        path = self.workspace.memo_path(streamer)
+        seen = _seen_path(path)
+        if not path.exists():
+            seen.unlink(missing_ok=True)
+            return StreamerMemo(streamer, "")
+        text = path.read_text(encoding="utf-8")
+        _write_text(seen, _sha(text))
+        return StreamerMemo(streamer, text)
 
     def write_memo(self, memo: StreamerMemo) -> Path:
-        """스트리머 메모 쓰기."""
-        raise NotYetImplemented("스트리머 메모 쓰기")
+        """스트리머 메모 쓰기: 메모 전체를 바꾼다. 고치려면 read_memo로 읽은 글을 바꿔 쓴다.
+
+        편집자가 메모를 직접 고치거나 지웠으면 덮어쓰지 않는다. read_memo로 다시 읽은 뒤 쓴다.
+        """
+        path = self.workspace.memo_path(memo.streamer)
+        seen = _seen_path(path)
+        known = seen.read_text() if seen.exists() else None
+        current = _sha(path.read_text(encoding="utf-8")) if path.exists() else None
+        if current != known:
+            what = "지웠어요" if current is None else "직접 고쳤어요"
+            raise ValueError(
+                f"편집자가 스트리머 메모를 {what}. 덮어쓰지 않으려고 멈췄어요. "
+                "read_memo로 다시 읽고 그 위에 고쳐 써 주세요."
+            )
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _write_text(path, memo.text)
+        _write_text(seen, _sha(memo.text))
+        return path
+
+    def mark_used(self, source_id: str, lines: list[LineRange]) -> Digest:
+        """편집자가 최종 편집에 쓴 하이라이트를 알리기. 줄 범위가 정리의 하이라이트와 같아야 한다.
+
+        정리에 "최종 편집에 씀"을 표시하고, 스트리머가 있으면 메모의 "쓴 장면"에 적는다.
+        메모는 이어 붙이기만 해서 편집자가 고친 글을 건드리지 않는다.
+        """
+        digest = self.read_digest(source_id)
+        every = [h for t in digest.topics for h in t.highlights] + digest.extras
+        missing = [_span(r) for r in lines if not any(h.lines == r for h in every)]
+        if missing:
+            raise ValueError(
+                f"정리에 없는 하이라이트예요(줄 범위가 같아야 해요): {', '.join(missing)}"
+            )
+        picked = [h for h in every if h.lines in lines]
+
+        def mark(h: Highlight) -> Highlight:
+            return dataclasses.replace(h, used=True) if h in picked else h
+
+        digest = Digest(
+            [Topic(t.title, [mark(h) for h in t.highlights]) for t in digest.topics],
+            [mark(h) for h in digest.extras],
+        )
+        # write_digest가 줄 번호에서 시각과 링크를 다시 채우니, 파일에서 읽은 값과 같다.
+        self.write_digest(source_id, digest)
+        streamer = self.read_source(source_id).streamer
+        if streamer:
+            self._append_used(streamer, source_id, picked)
+        return digest
+
+    def _append_used(self, streamer: str, source_id: str, picked: list[Highlight]) -> None:
+        path = self.workspace.memo_path(streamer)
+        seen = _seen_path(path)
+        text = path.read_text(encoding="utf-8") if path.exists() else ""
+        known = seen.read_text() if seen.exists() else None
+        in_step = _sha(text) == known if path.exists() else known is None
+        rows = [
+            f"- {_clock(h.start or 0)} {h.description} ({h.reason}) [원고 {source_id}]"
+            for h in picked
+        ]
+        rows = [r for r in rows if r not in text.splitlines()]
+        if not rows:
+            return
+        if _USED_HEADING not in text.splitlines():
+            text = text.rstrip("\n") + ("\n\n" if text.strip() else "") + _USED_HEADING + "\n"
+        elif not text.endswith("\n"):
+            text += "\n"
+        text += "\n".join(rows) + "\n"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _write_text(path, text)
+        if in_step:  # 편집자가 고친 글을 에이전트가 읽은 것으로 치지 않는다.
+            _write_text(seen, _sha(text))
+
+    def read_source(self, source_id: str) -> Source:
+        """원고 정보 읽기: 스트리머(주소 원고는 가져온 뒤 채널에서 알아낸다), 플랫폼, 채널."""
+        path = self.workspace.source_dir(source_id) / SOURCE_FILE
+        if not path.exists():
+            raise ValueError(f"없는 원고예요: {source_id}")
+        data = _read_json(path)
+        return Source(**{**data, "kind": SourceKind(data["kind"])})
 
     # 작업 돌리기
 
@@ -429,6 +515,11 @@ class Runtime:
                         channel=fetched.channel,
                         channel_name=fetched.channel_name,
                     )
+                    # 편집자가 스트리머를 말하지 않았으면 채널에서 알아낸 이름으로 메모를 잇는다.
+                    # ponytail: 채널 이름이 바뀌면 새 메모가 생긴다. 필요해지면 채널 id로 잇는다.
+                    now["streamer"] = (
+                        now.get("streamer") or fetched.streamer or fetched.channel_name
+                    )
                     _write_json(folder / SOURCE_FILE, now)
                 extract_audio(fetched.media, audio)
 
@@ -475,17 +566,38 @@ class Runtime:
             return [TranscriptLine(**json.loads(row)) for row in f]
 
     def _pieces(self, source_id: str) -> list[list[TranscriptLine]]:
-        pieces: list[list[TranscriptLine]] = []
-        size = self.piece_tokens
-        for line in self._transcript(source_id):
-            # ponytail: 글자 수로 토큰을 어림한다(번호와 시각 몫 10). 측정대가 틀렸다고 하면 토크나이저로.
-            tokens = len(line.text) + 10
-            if size + tokens > self.piece_tokens:
-                pieces.append([])
-                size = 0
-            pieces[-1].append(line)
-            size += tokens
-        return pieces
+        return split_pieces(self._transcript(source_id), self.piece_tokens)
+
+    def _piece(self, source_id: str, number: int, lines: list[TranscriptLine]) -> Piece:
+        """받아쓰기 줄에 줄인 채팅과 신호 머리말을 붙인다."""
+        found = self._analysis(source_id)
+        first, last = lines[0].number, lines[-1].number
+        return Piece(number, lines, found.condensed(first, last), found.header(first, last))
+
+    def _analysis(self, source_id: str) -> Analysis:
+        """원고 전체의 신호. 받아쓰기나 채팅 파일이 바뀌지 않으면 한 번 계산한 것을 다시 쓴다."""
+        folder = self.workspace.source_dir(source_id)
+        chat = folder / CHAT_FILE
+        key = (
+            (folder / TRANSCRIPT_FILE).stat().st_mtime_ns,
+            chat.stat().st_mtime_ns if chat.exists() else None,
+        )
+        cached = self._analyses.get(source_id)
+        if cached is None or cached[0] != key:
+            found = Analysis(
+                self._transcript(source_id),
+                self.read_chat(source_id, -math.inf, math.inf),
+                self.signals,
+            )
+            cached = self._analyses[source_id] = (key, found)
+        return cached[1]
+
+
+_USED_HEADING = "## 쓴 장면"
+
+
+def _seen_path(memo: Path) -> Path:
+    return memo.with_name(memo.name + ".seen")
 
 
 def _squash(text: str) -> str:
