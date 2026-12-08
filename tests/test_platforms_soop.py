@@ -58,9 +58,23 @@ def test_parts_offsets_are_summed() -> None:
 
 
 def test_bad_ref() -> None:
-    for ref in ("https://example.com/player/1", "https://chzzk.naver.com/video/1", "abc"):
+    for ref in (
+        "https://example.com/player/1",
+        "https://chzzk.naver.com/video/1",
+        "https://www.youtube.com/watch?v=123",
+        "https://chzzk.naver.com/live/8a59b34b46271960c1bf172bb0fac758",
+        "abc",
+    ):
         with pytest.raises(ValueError):
             video_no(ref)
+
+
+def test_old_domains_are_accepted() -> None:
+    for ref in (
+        "vod.sooplive.co.kr/player/1",
+        "https://vod.afreecatv.com/player/1",
+    ):
+        assert video_no(ref) == "1"
 
 
 def test_missing_video() -> None:

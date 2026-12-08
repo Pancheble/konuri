@@ -12,13 +12,13 @@ from konuri_platforms.types import Channel, ChatKind, ChatMessage, Video, VideoP
 
 API = "https://api.chzzk.naver.com/service"
 KST = timezone(timedelta(hours=9))
-_REF = re.compile(r"(?:chzzk\.naver\.com/video/)?(\d+)(?:[/?#].*)?$")
+_REF = re.compile(r"(?:(?:https?://)?chzzk\.naver\.com/video/)?(\d+)(?:[/?#].*)?")
 _KINDS: dict[int, ChatKind] = {1: "chat", 10: "donation", 11: "subscription"}
 
 
 def video_no(ref: str) -> str:
     """다시보기 주소나 번호에서 번호를 꺼낸다."""
-    match = _REF.search(ref.strip())
+    match = _REF.fullmatch(ref.strip())
     if not match:
         raise ValueError(f"치지직 다시보기 주소나 번호가 아니다: {ref}")
     return match.group(1)
@@ -30,7 +30,10 @@ def _kst(text: str) -> datetime:
 
 def parse_video(content: dict[str, Any]) -> Video:
     duration = float(content["duration"])
-    started = _kst(content["liveOpenDate"])
+    published = datetime.fromtimestamp(content["publishDateAt"] / 1000, KST)
+    # 올린 영상은 liveOpenDate가 null이다(docs/platforms/chzzk.md). 그러면 올린 시각으로 채운다(soop과 같다)
+    live_open = content.get("liveOpenDate")
+    started = _kst(live_open) if live_open else None
     channel = content["channel"]
     return Video(
         platform="chzzk",
@@ -41,8 +44,8 @@ def parse_video(content: dict[str, Any]) -> Video:
             channel["channelId"], channel["channelName"], channel.get("channelImageUrl")
         ),
         duration=duration,
-        started_at=started,
-        published_at=datetime.fromtimestamp(content["publishDateAt"] / 1000, KST),
+        started_at=started or published,
+        published_at=published,
         category=content.get("videoCategoryValue"),
         thumbnail_url=content.get("thumbnailImageUrl"),
         adult=content["adult"],
