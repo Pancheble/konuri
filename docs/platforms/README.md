@@ -28,7 +28,7 @@
 | 1. 웹 코드 | 녹화에 담긴 `.js`(본문이 빠진 것은 주소로 다시 받는다)에서 API 경로와 값의 목록을 뽑아 문서와 견준다. 치지직은 `` .get(`/videos/${…}`) `` 꼴, 숲은 `concat(…,"/station/video/a/…")` 꼴이다 | 숲 자막 요청(`/subtitle/vod`), `originalVodInfo`, 치지직 `sortType`·`videoType`·`userAdultStatus`·`messageStatusType`의 값 목록, 숲 `file_type`·`adult_status`·`orderBy`의 값 목록 |
 | 2. 응답의 필드 | 녹화 응답의 모든 키를 꺼내 문서에 이름이 없는 것을 본다 | 숲 `is_subtitle`·`subtitle_lang`·`clip_seek_time`·`catch_story_idx`, 치지직 `aiCaptionActive`·`membershipBenefitType`·`watchTimeline` |
 | 3. 화면의 버튼 | 화면마다 누를 수 있는 것의 이름을 모두 뽑고, 하나씩 "이것의 자료는 어느 응답인가"를 댄다. 대지 못하면 눌러서 가는 주소와 나가는 요청을 본다 | 숲 "Full 영상"(클립 → 다시보기의 초), "CC"(자막), "스토리"(캐치 묶음). 치지직 "원본 영상 보기"는 주인이 알려 줬다 |
-| 4. 값이 하나뿐인 필드 | "다른 값은 보지 못했다"고 적은 필드마다 다른 종류의 표본을 일부러 찾는다: 목록의 종류를 바꿔 가며 여러 영상을 부르고, 채팅을 수십 쪽 넘기며 값을 센다 | 치지직 `CBOTBLIND`(가려진 채팅), 숲 `show_chat: "N"`과 `file_type`의 다른 값 |
+| 4. 값이 하나뿐인 필드 | "다른 값은 보지 못했다"고 적은 필드마다 다른 종류의 표본을 일부러 찾는다: 목록의 종류를 바꿔 가며 여러 영상을 부르고, 채팅을 수십 쪽 넘기며 값을 센다 | 치지직 `CBOTBLIND`(가려진 채팅), 숲 `show_chat: "N"`과 `file_type`의 다른 값, 치지직 `aiCaptionActive: true`(EWC 다시보기의 자막. 웹 코드의 안내 글에서 EWC를 보고 그 채널을 찾았다) |
 
 4의 `CBOTBLIND`는 이미 커밋한 녹화 응답에도 들어 있었는데 문서에는 "보지 못했다"고 적혀 있었다. 받은 자료를 세어 보지 않고 앞의 몇 개만 보고 적은 탓이다.
 
@@ -147,6 +147,7 @@ uv run python -m konuri_platforms.har responses tests/platforms/soop ~/konuri-ha
 | `channel.json` | `GET /service/v1/channels/8a59b34b46271960c1bf172bb0fac758` | 200 | 채널 정보 |
 | `videos.json` | `GET /service/v1/channels/…/videos?sortType=LATEST&pagingType=PAGE&page=0&size=5` | 200 | 다시보기 목록 한 쪽 |
 | `clip-card.json` | `GET creatorhub-api.naver.com/api/v9.0/clipviewer/card?serviceType=CHZZK&seedMediaId={videoId}`(클립 `gY6rr1queB`) | 200 | 클립 카드. 클립이 나온 다시보기와 초(`extraLinks`). 만든 사람은 가짜로 바꾸고 `vod`, `reportUrl`, `mobileEndUrl`은 뺐다 |
+| `subtitle-ko.vtt` | 원고 14849725의 재생 정보(`play.vod.naver.com/v3/playback/{videoId}?key={inKey}`) 속 `nvod:Subtitle lang="ko-KR"`의 주소 | 200 | 자막 파일(WebVTT)의 앞 41줄. 영어 중계를 번역한 한국어 자막이다 |
 | `session.har` | 브라우저 녹화 | | 지우고 줄인 HAR(요청 55개). 채팅과 댓글은 뺐다 |
 
 ### `tests/platforms/soop/`
@@ -213,8 +214,8 @@ robots.txt: `www.sooplive.com`은 `Allow: /`, `vod.sooplive.com`은 `Disallow: /
 
 - **로그인한 상태의 응답.** 전부 로그인 없이 봤다. 성인 원고의 `userAdultStatus`·`adult_status`가 로그인하면 무엇으로 바뀌는지, 구독자 전용·유료 원고가 어떻게 오는지 모른다.
 - **라이브 채팅.** 웹소켓이라 녹화에 없다.
-- **치지직의 자막.** 원고 정보에 `aiCaptionActive`가 있지만 참인 원고를 보지 못했고, 자막을 주는 요청도 찾지 못했다. 숲은 찾았다(`soop.md`의 "자막").
-- **치지직의 올린 영상(`UPLOAD`)과 구독자 전용 원고.** 표본을 찾지 못했다.
+- **한국어 방송의 치지직 자막.** 자막은 EWC 공식 채널의 영어 중계 다시보기에서만 봤다(`chzzk.md`의 "자막"). 한국어 방송에 자막이 붙으면 어떻게 오는지, 스트리머 채널에도 열리는지는 모른다.
+- **치지직의 올린 영상(`UPLOAD`)과 구독자 전용 원고.** 올린 영상은 홈과 검색에 나오지만(`aiCaptionActive`만 봤다) 채팅과 그 밖의 필드는 보지 않았다. 구독자 전용 원고는 표본을 찾지 못했다.
 - **숲에서 가려진 채팅.** 채팅 XML에서 가려졌다는 표시를 찾지 못했다. 치지직은 `messageStatusType`으로 온다.
 - **숲 캐치 묶음(스토리)의 목록 응답.** 다시보기에서 나온 캐치들을 한 번에 받는 요청은 보지 않았다.
 - **치지직 채팅 넘기기의 경계.** 같은 밀리초에 채팅이 여럿일 때 다음 쪽에서 빠지는지.

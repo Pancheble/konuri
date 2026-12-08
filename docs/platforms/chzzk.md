@@ -67,7 +67,7 @@ konuri가 쓰는 것은 [원고 정보](#원고-정보)와 [다시보기 채팅]
 | 필드 | 본 값 | 뜻 |
 |---|---|---|
 | `userAdultStatus` | `null`, `"NOT_LOGIN_USER"` | 코드의 목록: `ADULT`, `NOT_LOGIN_USER`, `NOT_REAL_NAME_AUTH`, `AGE_RESTRICTION`, `GROUP_ID` |
-| `aiCaptionActive` | `false` | AI 자막. 참이면 플레이어가 자막 기능을 켠다. 참인 원고와 자막을 주는 요청은 찾지 못했다 |
+| `aiCaptionActive` | `false`, `true` | AI 자막이 있는지. 참은 EWC 공식 채널의 다시보기에서만 봤다. 아래 "자막" |
 | `membershipBenefitType` | `"NONE"` | 코드에 `MEMBER_ONLY`가 있다(구독자 전용으로 보인다. 보지 못했다) |
 | `playbackType`, `liveRewindPlaybackJson` | `"VOD"`, `null` | 방송 중 되감기용. `GET /service/v1/videos/{videoNo}/live-rewind/auto-play-info`가 코드에 있다(부르지 않았다) |
 | `watchTimeline` | `null` | 목록에서 "어디까지 봤는지"를 그리는 데 쓴다. 로그인해야 채워질 것이다 |
@@ -211,6 +211,28 @@ konuri가 쓰는 것은 [원고 정보](#원고-정보)와 [다시보기 채팅]
 ## 재생(yt-dlp가 하는 일)
 
 `GET https://play.vod.naver.com/v3/playback/{videoId}?key={inKey}&sid=2099&…`가 DASH 목록(XML)을 준다. 화질마다 서명된 HLS 주소(`…m3u8?_lsu_sa_=…`)가 들어 있고 하루쯤 뒤에 만료된다. 영상과 소리는 yt-dlp에 맡기므로(ADR-0004) 라이브러리는 이것을 부르지 않는다. 응답에 서명 값이 가득해서 HAR에서도 뺐다.
+
+## 자막(받아쓴 말)
+
+원고 정보의 `aiCaptionActive`가 참인 원고에는 자막 파일이 있다. **재생 정보 안에 주소가 들어 있고**, 따로 자막을 주는 API는 없다. 플레이어 코드(`player-vendor-*.js`의 `_createTextTrack`)에서 찾아 직접 받아 확인했다. 로그인 없이 온다.
+
+1. `GET https://play.vod.naver.com/v3/playback/{videoId}?key={inKey}`(원고 정보의 `videoId`, `inKey`. `key`만 넣어도 온다. 빼면 400)
+2. 응답(XML)의 `nvod:SubtitleSet`에서 주소를 꺼낸다:
+
+```xml
+<nvod:SubtitleSet type="text/vtt">
+  <nvod:Subtitle lang="en-US"><nvod:Creator type="stt"/><nvod:Source type="string">https://resources-rmcnmv.pstatic.net/glive/c/read/v2/VOD_ALPHA/{날짜}/{…}_en_US_stt.vtt</nvod:Source></nvod:Subtitle>
+  <nvod:Subtitle lang="ko-KR"><nvod:Creator type="stt"/><nvod:Source type="string">…_ko_KR_stt.vtt</nvod:Source></nvod:Subtitle>
+</nvod:SubtitleSet>
+```
+
+3. 그 주소를 `GET`하면 WebVTT 파일 하나가 온다(녹화 응답 `subtitle-ko.vtt`는 앞 41줄만 자른 것). 주소에 서명 값이 없고 User-Agent 없이도 온다.
+
+- 원고 전체가 **파일 하나**다(숲처럼 30분씩 나뉘지 않는다). 시각은 `00:38:19.865 --> 00:38:21.995` 꼴이고 영상의 재생 시각이다. 1시간 24분 원고에 570줄쯤, 한 줄이 1~4초이고, 읽어 본 구간에서는 숲과 달리 이웃한 줄끼리 겹치지 않았다. 첫 줄은 0초의 빈 줄이다.
+- `nvod:Creator`의 `type`은 본 것 모두 `stt`(플레이어가 "자동 생성"으로 보여 준다)였다. 코드에는 `auto`(자동 번역), `fan`(팬 자막)도 있다.
+- **본 것은 EWC 공식 채널 다섯 곳의 다시보기 25개뿐이다**(제목에 `[EN/SUB]`). 영어 중계라 `en-US`가 받아쓴 원문이고 `ko-KR`은 번역이다(둘 다 `type`은 `stt`). 셋을 받아 봤고 셋 다 두 언어가 있었다. 웹의 안내 글도 "치지직 AI 자막은 일부 경기에 한해 제공"이라고 한다.
+- 홈과 검색으로 모은 다른 원고는 416번 봐서(다시보기 262, 올린 영상 154. 두 번에 나눠 모아 겹친 것이 있을 수 있다) 모두 `aiCaptionActive: false`였고, 그런 원고의 재생 정보에는 `nvod:SubtitleSet`이 없다(하나를 받아 봤다). **스트리머의 보통 다시보기에는 자막이 없다고 봐야 한다.**
+- `aiCaptionActive`는 목록 응답에 없다. 원고 정보를 불러야 안다.
 
 ## 그 밖에 본 것
 
