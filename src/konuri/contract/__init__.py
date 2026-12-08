@@ -102,7 +102,11 @@ class RepeatedChat:
 
 @dataclass(frozen=True)
 class CondensedChat:
-    """조각에 넣는 줄인 채팅. 원문 채팅은 `Runtime.read_chat`으로 꺼낸다."""
+    """조각에 넣는 줄인 채팅. 원문 채팅은 `Runtime.read_chat`으로 꺼낸다.
+
+    채팅은 장면보다 늦으니 채팅 시각에서 25초 당긴 장면 시각으로 조각에 붙인다.
+    samples의 time은 당기지 않은 원문 채팅 시각이다.
+    """
 
     repeats: list[RepeatedChat] = field(default_factory=list[RepeatedChat])
     samples: list[ChatMessage] = field(default_factory=list[ChatMessage])
