@@ -16,7 +16,11 @@ JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.c2lnbmF0dXJl"
 
 def dirty() -> Any:
     body = {
-        "content": {"accessToken": "abc123", "rowKey": "20261208_AB12CD34_1_c", "author": "글쓴이"}
+        "content": {
+            "accessToken": "someone1",
+            "rowKey": "20261208_AB12CD34_1_c",
+            "author": "글쓴이",
+        }
     }
     return {
         "log": {
@@ -62,7 +66,7 @@ def test_leaks_finds_every_secret_and_scrub_removes_them() -> None:
         "ddd",
         "zzz",
         "sig123",
-        "abc123",
+        "someone1",
         "hunter2",
         "abcdefgh12345",
         JWT,
@@ -107,15 +111,17 @@ def test_slim_keeps_two_json_responses_per_endpoint() -> None:
 
 def test_pseudonymize_replaces_viewers_consistently() -> None:
     viewers: dict[str, int] = {}
-    viewer = {"userIdHash": "a" * 32, "nickname": "모쿵", "profileImageUrl": "https://x/y"}
+    viewer = {"userIdHash": "a" * 32, "nickname": "지어낸닉", "profileImageUrl": "https://x/y"}
     profile = json.dumps(viewer, ensure_ascii=False)
-    rank = "[{'userIdHash': '" + "a" * 32 + "', 'nickName': '모쿵', 'ranking': 1}]"
+    rank = "[{'userIdHash': '" + "a" * 32 + "', 'nickName': '지어낸닉', 'ranking': 1}]"
     extras = json.dumps({"weeklyRankList": rank}, ensure_ascii=False)
     chat = {"userIdHash": "a" * 32, "content": "밥 하", "profile": profile, "extras": extras}
     chzzk = json.dumps(chat, ensure_ascii=False)
-    soop = "<chat><m><![CDATA[hihi]]></m><u>abc123</u><n><![CDATA[초심이다]]></n><t>15.3</t></chat>"
+    soop = (
+        "<chat><m><![CDATA[hihi]]></m><u>someone1</u><n><![CDATA[꾸며낸닉]]></n><t>15.3</t></chat>"
+    )
     out = pseudonymize(chzzk, viewers) + pseudonymize(soop + soop, viewers)
-    for gone in ["a" * 32, "모쿵", "https://x/y", "abc123", "초심이다"]:
+    for gone in ["a" * 32, "지어낸닉", "https://x/y", "someone1", "꾸며낸닉"]:
         assert gone not in out
     assert out.count("c4ca4238a0b923820dcc509a6f75849b") == 3  # 같은 시청자는 같은 가짜
     assert out.count("<u>viewer4</u>") == 2 and "밥 하" in out and "hihi" in out and "15.3" in out
@@ -163,19 +169,19 @@ def test_pseudonymize_keeps_streamers_and_replaces_everyone_else() -> None:
     keep = frozenset({"ioioiobb", "정윤종.."})
     logo = "https://profile.img.sooplive.com/LOGO"
     fan = {
-        "userId": "bahal2000",
-        "userNick": "행복동네",
-        "profileImage": f"{logo}/ba/bahal2000/x.jpg",
+        "userId": "fan0001",
+        "userNick": "열혈팬닉",
+        "profileImage": f"{logo}/fa/fan0001/x.jpg",
     }
-    scheme = "sooplive://player/catch?title_no=1&user_id=madelina&type=CATCH"
-    catch = {"bj_id": "madelina", "writer_nick": "박카스_", "scheme": scheme}
+    scheme = "sooplive://player/catch?title_no=1&user_id=maker001&type=CATCH"
+    catch = {"bj_id": "maker001", "writer_nick": "캐치만든닉", "scheme": scheme}
     owner = {
         "userId": "ioioiobb",
         "userNick": "정윤종..",
         "profileImage": f"{logo}/io/ioioiobb/x.jpg",
     }
     owner_url = "https://adballoon.sooplive.com/support.php?bj_id=ioioiobb&mode=send"
-    clip = {"editorId": "a" * 32, "editorName": "모쿵"}
+    clip = {"editorId": "a" * 32, "editorName": "지어낸닉"}
     body = {"topfans": [fan], "list": [catch], "station": owner, "url": owner_url, "channel": clip}
     # HAR처럼 본문이 글자열로 든 것
     har = json.dumps(
@@ -185,7 +191,7 @@ def test_pseudonymize_keeps_streamers_and_replaces_everyone_else() -> None:
     assert len(viewers_left(har)) == 12  # 남길 사람을 주지 않으면 스트리머도 걸린다
     out = pseudonymize(har, {}, keep)
     assert viewers_left(out, keep) == []
-    for gone in ["bahal2000", "행복동네", "madelina", "박카스_", "a" * 32, "모쿵"]:
+    for gone in ["fan0001", "열혈팬닉", "maker001", "캐치만든닉", "a" * 32, "지어낸닉"]:
         assert gone not in out
     inner = json.loads(json.loads(out)["content"]["text"])
     assert inner["station"] == owner and inner["url"] == owner_url
