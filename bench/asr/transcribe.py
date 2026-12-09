@@ -114,6 +114,8 @@ def mlx_whisper_engine(a: argparse.Namespace) -> Engine:
     from mlx_whisper.transcribe import ModelHolder
 
     ModelHolder.get_model(a.model, mx.float16)
+    if a.cache_limit:  # mlx는 쓰고 난 메모리를 캐시로 쥐고 있어서, 상한이 없으면 원고가 길수록 는다
+        mx.set_cache_limit(int(a.cache_limit * 2**30))
 
     def run(samples: np.ndarray) -> dict[str, Any]:
         result = mlx_whisper.transcribe(
@@ -157,8 +159,7 @@ def faster_whisper_engine(a: argparse.Namespace) -> Engine:
 
 def qwen_engine(a: argparse.Namespace) -> Engine:
     import mlx.core as mx
-    import mlx_qwen3_asr.generate as generate
-    from mlx_qwen3_asr import Session
+    from mlx_qwen3_asr import Session, generate
 
     # 포트는 자신 없는 정도를 내주지 않는다. 고른 토큰의 로그 확률을 여기서 모아 둔다.
     logprobs: list[float] = []
@@ -231,6 +232,7 @@ def main() -> None:
         "--no-condition", dest="condition", action="store_false", help="앞 문맥을 물려주지 않는다"
     )
     p.add_argument("--silence-threshold", type=float, help="Whisper의 무음 환각 임계값(초)")
+    p.add_argument("--cache-limit", type=float, help="mlx-whisper: 메모리 캐시 상한(GB)")
     p.add_argument("--compute-type", default="int8", help="faster-whisper 계산 방식")
     a = p.parse_args()
     if a.hints_file:

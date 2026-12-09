@@ -2,8 +2,8 @@
 
     uv run python bench/asr/score.py 자료폴더 > 표.md
 
-자료폴더에는 samples/이름.wav, truth/이름.txt, runs/이름.설정.json, nouns.txt(고유명사, 한 줄에 하나)가
-있다. 정답 파일이 비어 있으면 말이 없는 구간으로 보고 지어낸 글자를 센다. 정답 파일이 없는 샘플은 건너뛴다.
+자료폴더에는 samples/이름.wav, truth/이름.txt, runs/이름.설정.json이 있다. nouns.txt(고유명사, 한 줄에
+하나)는 없어도 된다. 정답 파일이 비어 있으면 말이 없는 구간으로 보고 지어낸 글자를 센다. 정답 파일이 없는 샘플은 건너뛴다.
 
 정답 줄은 `[분:초] 글` 또는 `[분:초] 화자: 글`이다. `{가|나}`는 둘 다 맞는 표기(10년/십년)라서
 엔진마다 유리한 쪽으로 견준다.
@@ -36,7 +36,12 @@ EITHER = re.compile(r"\{([^|}]*)\|([^}]*)\}")
 WRONG = 0.3  # 줄의 글자 가운데 이만큼 넘게 어긋나면 틀린 줄로 본다
 
 data = Path(sys.argv[1])
-nouns = [n for n in (data / "nouns.txt").read_text(encoding="utf-8").split("\n") if n.strip()]
+listed = data / "nouns.txt"  # 없으면 고유명사 칸을 비운다
+nouns = (
+    [n for n in listed.read_text(encoding="utf-8").split("\n") if n.strip()]
+    if listed.exists()
+    else []
+)
 
 
 def readings(name: str) -> list[str] | None:
