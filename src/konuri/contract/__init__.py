@@ -206,9 +206,46 @@ class Digest:
     """번외: 어느 주제에도 들지 않는 하이라이트."""
 
 
-@dataclass(frozen=True)
-class StreamerMemo:
-    """스트리머 메모. 스트리머마다 마크다운 파일 하나이고, 편집자가 직접 고칠 수 있다."""
+class MemoryPlace(StrEnum):
+    """메모리의 자리. 스트리머 메모리와 편집자 메모리는 원고의 스트리머마다 따로 있다."""
 
-    streamer: str
-    text: str
+    STREAMER = "streamer"
+    EDITOR = "editor"
+    SOURCE = "source"
+
+
+class MemoryKind(StrEnum):
+    """메모리 문서의 종류. 읽을 때 어떻게 쓰이나로만 나눈다(ADR-0011)."""
+
+    PERSON = "person"
+    TERM = "term"
+    CRITERIA = "criteria"
+    THREAD = "thread"
+
+
+@dataclass(frozen=True)
+class MemoryEntry:
+    """목차 한 줄: 메모리 문서 하나의 이름, 종류, 한 줄 설명."""
+
+    place: MemoryPlace
+    name: str
+    kind: MemoryKind
+    description: str
+
+
+@dataclass(frozen=True)
+class MemoryDoc:
+    """메모리 문서. 문서 하나에 사실 하나이고 마크다운 파일 하나다.
+
+    body는 종류의 템플릿에 있는 칸(`## 칸 이름`)을 다 채운다. 다른 문서는 `[[이름]]`으로 가리킨다.
+    """
+
+    name: str
+    kind: MemoryKind
+    description: str
+    """한 줄 설명."""
+    body: str
+    source: str | None = None
+    """원고 메모리에서 올린 문서면 원래 원고 id."""
+    linked_from: list[MemoryEntry] = field(default_factory=list[MemoryEntry])
+    """이 문서를 `[[이름]]`으로 가리키는 문서들. 읽을 때 런타임이 채우고, 쓸 때는 보지 않는다."""

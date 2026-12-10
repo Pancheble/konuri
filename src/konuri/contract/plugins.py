@@ -23,7 +23,7 @@ class Fetched:
     platform: str | None = None
     """플랫폼 주소면 "chzzk"나 "soop"."""
     channel: str | None = None
-    """플랫폼 채널 id. 스트리머 메모가 이것으로 스트리머를 알아낸다."""
+    """플랫폼 채널 id. 스트리머 메모리가 이것으로 스트리머를 알아낸다."""
     channel_name: str | None = None
 
 
@@ -63,7 +63,7 @@ class MaterialExtractor(Protocol):
         hints: Sequence[str],
         progress: Callable[[float], None] | None = None,
     ) -> list[TranscriptLine]:
-        """hints는 스트리머 메모의 고유명사다. 자신 없는 줄은 uncertain으로 표시한다.
+        """hints는 스트리머 메모리의 고유명사(`term`, `person` 이름)다. 자신 없는 줄은 uncertain으로 표시한다.
 
         progress가 있으면 진행 정도(0~1)를 알려 준다. 줄 번호는 런타임이 다시 매긴다.
         """
