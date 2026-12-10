@@ -5,6 +5,7 @@
   streamers/<스트리머>/   스트리머 메모리(memory/)와 편집자 메모리(editor/)
   templates/memory/       메모리 문서의 종류마다 템플릿 하나
   templates/candidate.md  후보 템플릿
+  templates/digest.md     정리 템플릿
   templates/rubric/       채점 기준(큰 갈래 폴더 아래 항목마다 파일 하나)
 """
 
@@ -30,6 +31,8 @@ CAPTURES_DIR = "captures"
 DIGEST_FILE = "digest.md"
 DIGEST_SEEN = "digest.seen"
 """런타임이 마지막으로 쓰거나 읽은 정리의 sha256. 편집자가 직접 고친 것을 덮어쓰지 않으려고 둔다."""
+CLIPS_FILE = "clips.jsonl"
+"""지난 클립(제목과 그 구간의 채팅). 스트리머 메모리가 비어 있을 때 받아 둔다. 이 원고에서 나온 클립은 없다."""
 MEMORY_DIR = "memory"
 """원고 폴더 안의 원고 메모리, 스트리머 폴더 안의 스트리머 메모리."""
 EDITOR_MEMORY_DIR = "editor"
@@ -75,6 +78,9 @@ class Workspace:
 
     def candidate_template_path(self) -> Path:
         return self.root / "templates" / "candidate.md"
+
+    def digest_template_path(self) -> Path:
+        return self.root / "templates" / "digest.md"
 
     def rubric_dir(self) -> Path:
         return self.root / "templates" / "rubric"

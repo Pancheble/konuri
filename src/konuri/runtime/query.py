@@ -76,8 +76,8 @@ def query(
         _table(
             db,
             "chat",
-            ["time", "kind", "author", "text", "amount"],
-            ([r["time"], r.get("kind"), r["author"], r["text"], r.get("amount")] for r in rows),
+            ["time", "author", "text", "amount"],
+            ([r["time"], r["author"], r["text"], r.get("amount")] for r in rows),
         )
         if measures.exists():  # 잰 숫자 파일은 있을 때만 올린다.
             rows = _jsonl(measures)

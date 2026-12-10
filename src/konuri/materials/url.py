@@ -7,7 +7,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from konuri.contract import ChatMessage, Source, TranscriptLine
-from konuri.contract.plugins import Fetched, LocatedVideo
+from konuri.contract.plugins import Fetched, FetchedClip, LocatedVideo
 from konuri.materials.captions import parse_json3
 from konuri_platforms.chzzk import Chzzk
 from konuri_platforms.chzzk import video_no as chzzk_no
@@ -15,7 +15,7 @@ from konuri_platforms.errors import ChatUnavailable, LoginRequired, PlatformErro
 from konuri_platforms.soop import Soop
 from konuri_platforms.soop import video_no as soop_no
 from konuri_platforms.types import ChatMessage as PlatformChat
-from konuri_platforms.types import Video
+from konuri_platforms.types import Clip, ClipOrder, Video
 
 ALTERNATIVE = "영상 파일을 직접 받아 파일로 넘겨 주세요."
 
@@ -192,6 +192,9 @@ class _PlatformFetcher(UrlFetcher):
     def _chats(self, location: str, video: Video) -> list[PlatformChat]:
         raise NotImplementedError
 
+    def _clips(self) -> Chzzk | Soop:
+        raise NotImplementedError
+
     def fetch(self, source: Source, folder: Path) -> Fetched:
         try:
             video = self._video(source.location)
@@ -234,6 +237,31 @@ class _PlatformFetcher(UrlFetcher):
             channel_name=video.channel.name,
         )
 
+    def past_clips(self, source: Source, popular: int, recent: int) -> list[FetchedClip]:
+        """채널의 지난 클립과 그 구간의 채팅. 이 원고에서 나온 클립은 뺀다(ADR-0009)."""
+        video = self._video(source.location)
+        orders: list[tuple[ClipOrder, int]] = [("popular", popular), ("recent", recent)]
+        found: dict[str, Clip] = {}
+        for order, count in orders:
+            for clip in self._clips().clips(video.channel.id, order, count) if count else ():
+                # 방송 중에 만든 클립은 나온 곳이 며칠 뒤에야 채워진다. 이 방송이 시작한 뒤에 만든 것은 빼 둔다.
+                unknown = clip.clipped_from is None and clip.created_at >= video.started_at
+                if clip.clipped_from != video.id and not unknown:
+                    found.setdefault(clip.id, clip)
+        return [
+            FetchedClip(
+                clip.title,
+                clip.created_at.date().isoformat(),
+                clip.duration,
+                [
+                    ChatMessage(m.time, m.nickname or m.user_id or "", m.text)
+                    for m in self._clips().clip_chats(clip)
+                    if m.text and not m.hidden
+                ],
+            )
+            for clip in found.values()
+        ]
+
 
 class ChzzkFetcher(_PlatformFetcher):
     hosts = ("chzzk.naver.com",)
@@ -266,6 +294,9 @@ class ChzzkFetcher(_PlatformFetcher):
     def _chats(self, location: str, video: Video) -> list[PlatformChat]:
         return list(self._client.chats(location, video))
 
+    def _clips(self) -> Chzzk:
+        return self._client
+
     def _media_url(self, location: str) -> str:
         # yt-dlp의 치지직 추출기가 막혀 있어서 소리만 든 m4a 파일 주소(`BaseURL`)를 직접 꺼내 넘긴다.
         return self._client.audio_url(location)
@@ -292,3 +323,6 @@ class SoopFetcher(_PlatformFetcher):
 
     def _chats(self, location: str, video: Video) -> list[PlatformChat]:
         return list(self._client.chats(location))
+
+    def _clips(self) -> Soop:
+        return self._client

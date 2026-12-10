@@ -4,6 +4,7 @@
 """
 
 import asyncio
+import dataclasses
 import json
 from pathlib import Path
 from typing import Any
@@ -13,8 +14,8 @@ from mcp.client import Client
 from test_memory import person, source
 from test_runtime import FakeEngine, runtime
 
-from konuri.contract import Candidate, LineRange, MemoryPlace, TagCount
-from konuri.contract.workspace import MEASURES_FILE
+from konuri.contract import Candidate, ChatMessage, LineRange, MemoryPlace, TagCount
+from konuri.contract.workspace import CHAT_FILE, MEASURES_FILE
 from konuri.mcp import build_server
 from konuri.runtime import Runtime
 
@@ -111,20 +112,26 @@ def test_template_and_rubric_are_files_the_editor_changes(tmp_path: Path, sample
 def test_list_filters_and_orders(tmp_path: Path, sample: Path) -> None:
     rt = runtime(tmp_path, FakeEngine())
     sid = source(rt, sample)
-    # 잰 숫자: 30초 창마다. 후보 구간과 겹치는 창을 모은다.
-    rows = [
-        {"start": 0, "end": 30, "chatters": 30, "chatters_usual": 10.0, "donations": 1,
-         "donations_usual": 0.0, "donation_amount": 1000, "donation_size_usual": None,
-         "loudness": -10.0, "loudness_usual": -20.0},
-    ]  # fmt: skip
-    (tmp_path / "ws" / "sources" / sid / MEASURES_FILE).write_text(
-        "".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8"
-    )
+    # 잰 숫자: 런타임이 재료에서 30초 창마다 잰 것 가운데 후보 구간과 겹치는 창을 모은다.
+    folder = tmp_path / "ws" / "sources" / sid
+    chat = [ChatMessage(26.0 + i / 10, f"가짜{i}", "ㅋㅋ") for i in range(30)]
+    chat.append(ChatMessage(3.0, "가짜 후원", "받아라", 1000))
+
+    def write_chat(messages: list[ChatMessage]) -> None:
+        rows = "".join(
+            json.dumps(dataclasses.asdict(m), ensure_ascii=False) + "\n" for m in messages
+        )
+        (folder / CHAT_FILE).write_text(rows, encoding="utf-8")
+
+    write_chat(chat)
     a = rt.write_candidate(sid, cand("a", 1, 1, tags=["노래"], scores={"웃김/수위": 2}))
-    assert a.measures == {
-        "chatters": 30, "chat_surge": 3.0, "donations": 1, "donation_amount": 1000,
-        "loudness": -10.0, "loudness_surge": 10.0,
-    }  # fmt: skip
+    assert (a.measures["chatters"], a.measures["donations"]) == (31, 1)
+    assert (a.measures["donation_amount"], a.measures["chat_surge"]) == (1000, 1.0)
+    # 잰 숫자 파일이 지워지거나 채팅이 바뀌면 다시 잰다.
+    (folder / MEASURES_FILE).unlink()
+    assert rt.read_candidate(sid, "a").measures == a.measures
+    write_chat(chat[:10])
+    assert rt.read_candidate(sid, "a").measures["chatters"] == 10
     rt.write_candidate(sid, cand("b", 2, 2, tags=["벌칙"], scores={"케미/합방 티키타카": 3}))
     rt.write_candidate(
         sid, cand("c", 3, 3, tags=["벌칙", "노래"], scores={"웃김/리액션·귀여움": 2})
@@ -141,6 +148,74 @@ def test_list_filters_and_orders(tmp_path: Path, sample: Path) -> None:
     assert names(min_score=3) == ["b"]
     with pytest.raises(ValueError, match="잰 숫자는"):
         rt.list_candidates(sid, by="없음")
+
+
+def test_rank_orders_within_the_same_score(tmp_path: Path, sample: Path) -> None:
+    rt = runtime(tmp_path, FakeEngine())
+    sid = source(rt, sample)
+    for n, name in enumerate("abc", 1):
+        rt.write_candidate(sid, cand(name, n, n, scores={"웃김/수위": 2}))
+    rt.write_candidate(sid, cand("top", 5, 5, scores={"웃김/수위": 3}))
+
+    def names() -> list[str]:
+        return [c.name for c in rt.list_candidates(sid)]
+
+    assert names() == ["top", "a", "b", "c"]
+    rt.rank_candidates(
+        sid, ["c", "top", "a"]
+    )  # 둘씩 견줘 정한 순서. 점수가 먼저고 그 안에서 순서를 따른다.
+    assert names() == ["top", "c", "a", "b"]
+    assert rt.read_candidate(sid, "c").rank == 1
+    assert (
+        rt.write_candidate(sid, cand("c", 3, 3, scores={"웃김/수위": 2})).rank == 1
+    )  # 고쳐도 남는다
+    rt.rank_candidates(sid, ["b"])  # 부를 때마다 통째로 바꾼다
+    assert names() == ["top", "b", "a", "c"]
+    assert rt.read_candidate(sid, "c").rank is None
+    with pytest.raises(ValueError, match="없는 후보: 없음"):
+        rt.rank_candidates(sid, ["a", "없음"])
+    with pytest.raises(ValueError, match="겹친 이름"):
+        rt.rank_candidates(sid, ["a", "a"])
+
+
+def test_temporary_item_for_what_the_editor_only_said(tmp_path: Path, sample: Path) -> None:
+    rt = runtime(tmp_path, FakeEngine())
+    sid = source(rt, sample)
+    # "벌칙 순으로": 채점 기준에 파일이 없어도 임시 항목으로 채점해 다시 줄 세운다.
+    rt.write_candidate(sid, cand("a", 1, 1, scores={"웃김/수위": 3, "임시/벌칙": 1}))
+    b = rt.write_candidate(sid, cand("b", 2, 2, no_match="맞는 항목 없음", scores={"임시/벌칙": 3}))
+    assert b.categories == {}  # 임시 항목은 큰 갈래의 점수(하이라이트인지)에 들지 않는다
+    assert [c.name for c in rt.list_candidates(sid)] == ["a", "b"]
+    assert [c.name for c in rt.list_candidates(sid, item="임시/벌칙")] == ["b", "a"]
+    text = rt.write_digest(sid, item="임시/벌칙").read_text(encoding="utf-8")
+    assert text.index("| 임시 3(벌칙) |") < text.index("| 웃김 3(수위), 임시 1(벌칙) |")
+    with pytest.raises(ValueError, match="채점 기준에 없는 항목"):
+        rt.write_candidate(sid, cand("c", 3, 3, scores={"임시/": 1}))
+
+
+def test_broken_candidate_file_is_skipped_and_told(tmp_path: Path, sample: Path) -> None:
+    rt = runtime(tmp_path, FakeEngine())
+    sid = source(rt, sample)
+    rt.write_candidate(sid, cand("a", tags=["벌칙"]))
+    broken = tmp_path / "ws" / "sources" / sid / "candidates" / "깨진.md"
+    broken.write_text("머리가 없는 파일\n", encoding="utf-8")
+    # 깨진 파일 하나가 다른 후보를 막지 않는다. 어느 파일인지는 알려 준다.
+    assert [c.name for c in rt.list_candidates(sid)] == ["a"]
+    assert [t.tag for t in rt.read_tags(sid)] == ["벌칙"]
+    rt.write_candidate(sid, cand("b", 4, 4))
+    assert rt.read_progress(sid).broken == ["깨진.md"]
+    assert "읽지 못한 후보 파일(머리가 깨졌어요): 깨진.md" in rt.write_digest(sid).read_text()
+    with pytest.raises(ValueError, match="머리.*깨진.md"):
+        rt.read_candidate(sid, "깨진")
+
+
+def test_memory_doc_tells_which_candidates_point_at_it(tmp_path: Path, sample: Path) -> None:
+    rt = runtime(tmp_path, FakeEngine())
+    sid = source(rt, sample)
+    rt.write_candidate(sid, cand("a"))  # 본문이 [[가짜A]]와 [[내기]]를 가리킨다
+    rt.write_candidate(sid, cand("b", 4, 4, body=BODY.replace("[[가짜A]]", "누군가")))
+    rt.write_memory(sid, MemoryPlace.STREAMER, person("가짜A"))
+    assert rt.read_memory(sid, MemoryPlace.STREAMER, "가짜A").candidates == ["a"]
 
 
 def test_tags_count_here_and_past_sources(tmp_path: Path, sample: Path) -> None:

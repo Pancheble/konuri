@@ -1,4 +1,5 @@
 import asyncio
+import dataclasses
 import json
 import threading
 import time
@@ -168,6 +169,7 @@ def test_mcp_tools_are_wired(tmp_path: Path, sample: Path) -> None:
                 "read_digest",
                 "write_digest",
                 "read_source",
+                "read_progress",
                 "mark_used",
                 "read_memory_index",
                 "read_memory",
@@ -179,13 +181,9 @@ def test_mcp_tools_are_wired(tmp_path: Path, sample: Path) -> None:
                 "read_candidate",
                 "delete_candidate",
                 "list_candidates",
+                "rank_candidates",
                 "read_tags",
-                "read_rubric",
-                "write_candidate",
-                "read_candidate",
-                "delete_candidate",
-                "list_candidates",
-                "read_tags",
+                "read_clips",
             }
             added = await client.call_tool("add_source", {"location": str(sample)})
             job_id: str = content(added)["id"]
@@ -201,19 +199,27 @@ def test_mcp_tools_are_wired(tmp_path: Path, sample: Path) -> None:
             content(await client.call_tool("write_node", {"source_id": job_id, "node": node}))
             top = await client.call_tool("descend", {"source_id": job_id})
             assert [n["id"] for n in content(top)["result"]] == ["n1"]
-            digest = {
-                "topics": [
-                    {
-                        "title": "시작",
-                        "highlights": [
-                            {"lines": {"first": 2, "last": 2}, "description": "d", "reason": "r"}
-                        ],
-                    }
-                ]
-            }
-            content(await client.call_tool("write_digest", {"source_id": job_id, "digest": digest}))
-            read = content(await client.call_tool("read_digest", {"source_id": job_id}))
-            assert read["topics"][0]["highlights"][0]["start"] == 2.0
+            # 조각마다 메모리, 후보, 요약 마디를 쓰고, 정리는 런타임이 후보에서 만든다.
+            progress = content(await client.call_tool("read_progress", {"source_id": job_id}))
+            assert (progress["pieces"], progress["next_piece"]) == (1, 1)
+            body = "## 무슨 일\n인사함\n## 왜 재미있나\n모름\n## 근거\n반응 없음\n## 앞뒤\n없음"
+            candidate = {"name": "인사", "lines": {"first": 2, "last": 2}, "body": body}
+            args = {"source_id": job_id, "candidate": candidate}
+            assert content(await client.call_tool("write_candidate", args))["start"] == 2.0
+            node = {"id": "p1", "summary": "전체", "lines": {"first": 1, "last": 5}}
+            content(await client.call_tool("write_node", {"source_id": job_id, "node": node}))
+            progress = content(await client.call_tool("read_progress", {"source_id": job_id}))
+            assert (progress["next_piece"], progress["candidates"]) == (None, 1)
+            assert not (
+                await client.call_tool("rank_candidates", {"source_id": job_id, "names": ["인사"]})
+            ).is_error
+            content(await client.call_tool("write_digest", {"source_id": job_id}))
+            marked = await client.call_tool("mark_used", {"source_id": job_id, "used": ["인사"]})
+            assert not marked.is_error
+            read = content(await client.call_tool("read_digest", {"source_id": job_id}))["result"]
+            assert "| 0:00:02~0:00:04 | 인사함 |" in read and "씀" in read
+            clips = content(await client.call_tool("read_clips", {"source_id": job_id}))
+            assert clips["total"] == 0 and "채널이 없는 원고" in clips["note"]
             found = content(
                 await client.call_tool("search", {"source_id": job_id, "query": "말 3"})
             )
@@ -227,6 +233,7 @@ def test_mcp_procedure_prompt(tmp_path: Path) -> None:
 
     from mcp.types import TextContent
 
+    from konuri import contract
     from konuri.mcp import NOT_YET, PROCEDURE
 
     async def go() -> None:
@@ -238,11 +245,23 @@ def test_mcp_procedure_prompt(tmp_path: Path) -> None:
             text = content.text
             assert text.startswith(PROCEDURE) and "/a.mp4" in text and "곰" in text
             # 절차는 붙은 도구를 모두 말하고, 붙지 않은 도구는 "있으면 쓴다"는 것만 말한다.
-            tools = {t.name for t in (await client.list_tools()).tools}
+            # 도구가 아닌 밑줄 낱말은 도구가 받는 인자나 돌려주는 칸의 이름이어야 한다.
+            listed = (await client.list_tools()).tools
+            tools = {t.name for t in listed}
+            fields = {f for t in listed for f in t.input_schema.get("properties", {})}
+            for cls in vars(contract).values():
+                if dataclasses.is_dataclass(cls):
+                    fields |= {f.name for f in dataclasses.fields(cls)}
             named = set(re.findall(r"[a-z]+(?:_[a-z]+)+|search|descend|capture|query", PROCEDURE))
-            assert tools <= named and named - tools <= set(NOT_YET)
+            assert tools <= named and named - tools - fields <= set(NOT_YET)
 
     asyncio.run(go())
+    # 절차는 기본 템플릿의 칸 이름을 다 말한다. 안 그러면 에이전트가 칸마다 한 번씩 거절당하며 배운다.
+    from konuri.runtime import CANDIDATE_TEMPLATE, MEMORY_TEMPLATES
+
+    for template in (CANDIDATE_TEMPLATE, *MEMORY_TEMPLATES.values()):
+        for line in template.splitlines():
+            assert not line.startswith("## ") or line[3:] in PROCEDURE
 
 
 def test_mcp_tells_agent_what_to_fix(tmp_path: Path, sample: Path) -> None:
@@ -250,15 +269,14 @@ def test_mcp_tells_agent_what_to_fix(tmp_path: Path, sample: Path) -> None:
 
     rt = runtime(tmp_path, FakeEngine())
     sid = wait_done(rt, rt.add_source(str(sample)).id).source_id
-    bad = {"lines": {"first": 9, "last": 9}, "description": "d", "reason": "r"}
+    bad = {"name": "x", "lines": {"first": 9, "last": 9}, "body": ""}
 
     async def go() -> None:
         async with Client(build_server(rt)) as client:
-            got = await client.call_tool(
-                "write_digest", {"source_id": sid, "digest": {"topics": [], "extras": [bad]}}
-            )
+            got = await client.call_tool("write_candidate", {"source_id": sid, "candidate": bad})
             assert got.is_error and isinstance(got.content[0], TextContent)
             assert "줄은 1~5번까지 있어요" in got.content[0].text
+            assert "'## 왜 재미있나' 칸이 빠졌거나" in got.content[0].text
 
     asyncio.run(go())
 
