@@ -114,7 +114,7 @@ uv run python -m konuri_platforms.har responses --keep tests/platforms/streamers
 
 숲의 `get_vod_list.php`(플레이어 옆 추천 목록)는 HAR에서 뺐다. 시청자가 만든 캐치가 섞여 있고, 만든 사람이 아이디 말고도 방송국 번호와 주소 글자열로 여러 군데 들어 있다.
 
-손으로 바꾼 것: `view-clip.json`과 `view-no-chat.json`은 시청자가 만든 클립과 올린 영상이라 `station_no`와 `bbs_no`가 그 시청자의 방송국 번호다. 숫자라 스크립트가 누구 것인지 가릴 수 없어서 `1`로 바꿨다(`station_logo`의 주소도 손으로 맞췄다). 원고 번호(`title_no`)는 요청에 쓰는 값이라 남겼다. `clip-card.json`에서는 `vod`, `reportUrl`, `mobileEndUrl`을 뺐다.
+손으로 바꾼 것: `view-clip.json`과 `view-no-chat.json`은 시청자가 만든 클립과 올린 영상이라 `station_no`와 `bbs_no`가 그 시청자의 방송국 번호다. 숫자라 스크립트가 누구 것인지 가릴 수 없어서 `1`로 바꿨다(`station_logo`의 주소도 손으로 맞췄다). 원고 번호(`title_no`)는 요청에 쓰는 값이라 남겼다. 2026-12-10에 받은 숲 `clip-views/`와 `clips-*.json`도 같다: `station_no`·`bbs_no`·`stationNo`·`bbsNo`는 `1`로, `station_logo`는 가짜 아이디의 주소로 바꿨다. `clip-card.json`에서는 `vod`, `reportUrl`, `mobileEndUrl`을 뺐다.
 
 ## 지우기와 검사
 
@@ -153,6 +153,12 @@ uv run python -m konuri_platforms.har responses --keep tests/platforms/streamers
 | `channel.json` | `GET /service/v1/channels/8a59b34b46271960c1bf172bb0fac758` | 200 | 채널 정보 |
 | `videos.json` | `GET /service/v1/channels/…/videos?sortType=LATEST&pagingType=PAGE&page=0&size=5` | 200 | 다시보기 목록 한 쪽 |
 | `clip-card.json` | `GET creatorhub-api.naver.com/api/v9.0/clipviewer/card?serviceType=CHZZK&seedMediaId={videoId}`(클립 `gY6rr1queB`) | 200 | 클립 카드. 클립이 나온 다시보기와 초(`extraLinks`). 만든 사람은 가짜로 바꾸고 `vod`, `reportUrl`, `mobileEndUrl`은 뺐다 |
+| `clips-recent.json` | `GET /service/v1/channels/{channelId}/clips?filterType=ALL&orderType=RECENT&size=50` | 200 | 채널의 클립 최신순 50개(2026-12-10 받음, 아래도 같다) |
+| `clips-recent-3.json`, `clips-recent-3-next.json` | 같은 요청에 `size=3`, 다음 쪽은 `&clipUID=wLDLCMZghI`(첫 쪽의 `page.next`) | 200 | 넘기기 |
+| `clips-popular.json` | 같은 요청에 `orderType=POPULAR&size=3` | 200 | 인기순 |
+| `clip-cards/{clipUID}.json` | 클립 카드(위 `clip-card.json`과 같은 요청), 클립 17개 | 200 | `clips-recent.json`의 앞 14개와 인기순 3개. 라이브로 가는 카드(`Twvl9EcunP`), `TEXT` 링크가 아예 없는 카드(`bqMgzivPq5`, `wLDLCMZghI`)가 섞여 있다. `clip-card.json`처럼 만든 사람을 가짜로 바꾸고 `vod`, `reportUrl`, `mobileEndUrl`을 뺐다 |
+| `video-16581620.json` | `GET /service/v3/videos/16581620` | 200 | 위 클립들이 나온 다시보기(2026-12-09 11:42:51 시작) |
+| `chats-clip.json` | `GET /service/v1/videos/16581620/chats?playerMessageTime=505000` | 200 | 클립 `8SSq03GeBc`(505초부터 60초) 구간의 채팅. 받은 200개 중 **앞의 30개만** 남겼다(클립 끝을 넘는 채팅이 보이면 멈추는 데 충분하다) |
 | `playback.json` | `GET play.vod.naver.com/v3/playback/{videoId}?key={inKey}`(다시보기 16549826, JSON) | 200 | 재생 목록. 소리와 영상(`video/mp4`) `AdaptationSet`만 남기고 `inKey`와 서명 값(`_lsu_sa_`)은 `REDACTED`, `Representation`은 둘(64kbps는 시험용으로 더했다)로 줄였다 |
 | `subtitle-ko.vtt` | 원고 14849725의 재생 정보(`play.vod.naver.com/v3/playback/{videoId}?key={inKey}`) 속 `nvod:Subtitle lang="ko-KR"`의 주소 | 200 | 자막 파일(WebVTT)의 앞 41줄. 영어 중계를 번역한 한국어 자막이다 |
 | `session.har` | 브라우저 녹화 | | 지우고 줄인 HAR(요청 55개). 채팅과 댓글은 뺐다 |
@@ -167,6 +173,10 @@ uv run python -m konuri_platforms.har responses --keep tests/platforms/streamers
 | `view-no-chat.json` | 같은 요청, `nTitleNo=210583739` | 200 | 채팅이 없는 영상(올린 영상, `show_chat: "N"`, `files[].chat` 없음). 올린 사람은 가짜로 바꿨다 |
 | `subtitle-2-3600.json` | `GET translate-api.sooplive.com/subtitle/vod/214664709?lang=ko_KR&fileInfoKey=20261207_B5AFADFC_299133795_2&startTime=3600` | 200 | 파일 2의 자막(받아쓴 말) 3,600~5,400초, 214줄 |
 | `view-clip.json` | 같은 요청, `nTitleNo=214373437` | 200 | 클립. 클립이 나온 다시보기와 초(`original_vod`, `clip_seek_time`). 만든 시청자는 가짜로 바꿨다 |
+| `clips-recent.json` | `GET api-channel.sooplive.com/v1.3/channel/ioioiobb/vod/clip?…&orderBy=reg_date&perPage=20&page=1`(2026-12-10 받음, 아래도 같다) | 200 | 채널의 클립 최신순 20개 |
+| `clips-popular.json` | 같은 요청에 `orderBy=read_cnt` | 200 | 인기순(조회수) 20개 |
+| `clip-views/{title_no}.json` | 원고 정보(`view`)와 같은 요청, 클립 12개 | 200 | 최신순 앞 10개(214664709 방송 시작 전 클립의 앞까지)와 인기순 2개. `original_vod`가 `null`인 것(214909871), 채팅이 `ChatLoadSplit.php` 꼴인 클립(214737583)이 섞여 있다 |
+| `clip-chat.xml` | 클립 214640645의 `files[0].chat`(`vod-normal-kr-cdn-z01.sooplive.com/clip/…_c.xml?type=clip`) | 200 | 클립이 갖고 있는 채팅. `t`는 클립 처음부터 센 초(0.26~121.7초, 길이 126초) |
 | `chat-1-0.xml` | `GET videoimg.sooplive.com/php/ChatLoadSplit.php?rowKey=20261207_68A80B8E_299133795_1_c&startTime=0` | 200 | 파일 1(72초)의 채팅 |
 | `chat-2-0.xml` | `…?rowKey=20261207_B5AFADFC_299133795_2_c&startTime=0` | 200 | 파일 2의 0~300초 |
 | `chat-2-300.xml` | `…&startTime=300` | 200 | 파일 2의 300~600초 |

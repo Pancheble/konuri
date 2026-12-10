@@ -13,6 +13,7 @@
         audio.wav         뽑은 소리(16kHz 모노)
       transcript.jsonl    받아쓰기 줄, 한 줄에 하나
       chat.jsonl          채팅, 한 줄에 하나(원고의 재생 시각이 붙는다. 채팅이 없는 원고는 없다)
+      measures.jsonl      런타임이 잰 숫자, 구간마다 한 줄(없을 수 있다. `query` 도구가 있으면 `measures` 표로 올린다)
       summary/            요약 나무 마디, 마디마다 <마디 id>.json
       captures/           화면 캡처 모음(<첫 줄>-<끝 줄>-<장수 상한>.png와 시각 .json)
       digest.md           정리

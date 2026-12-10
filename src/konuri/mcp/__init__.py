@@ -65,6 +65,8 @@ PROCEDURE = """# konuri로 정리 만드는 절차
   말만으로 장면이 안 보이면(화면을 가리키는 말, 웃음 뒤 침묵) capture로 그 줄 범위의 화면을 본다.
   장면 전환에서 뽑은 캡처를 한 장에 모아 주고, times가 왼쪽에서 오른쪽, 위에서 아래 순서의 원고 시각이다.
   소리만 있는 원고는 캡처가 없다는 이유가 오니, 그대로 알리고 받아쓰기로 답한다.
+- 반응을 근거로 적기 전에 의심스러우면 query로 직접 센다(그 구간을 올린 사람 수로 다시 세기, 많이 나온 말 뽑기).
+  채널에서만 통하는 것(웃음 이모티콘, 투표 방식)은 write_memory로 스트리머 메모리에 term 문서로 적어 둔다.
 - 문장으로 말한 장면(예: "후원 리액션 웃긴 데"): 요약 나무에서 그런 장면을 찾고, 떠오르는 낱말(예: 후원, 감사)로
   search를 해서 줄 번호를 얻은 뒤 read_lines로 확인해 답한다.
 - 정리 고치기(빼기, 구간 늘리기·줄이기, 번외로 옮기기, 주제 바꾸기): read_digest로 읽고 바꿔서 write_digest로 쓴다.
@@ -108,6 +110,7 @@ def build_server(runtime: Runtime) -> MCPServer:
         runtime.read_lines,
         runtime.search,
         runtime.read_chat,
+        runtime.query,
         runtime.write_node,
         runtime.read_node,
         runtime.descend,

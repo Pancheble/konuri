@@ -8,6 +8,7 @@
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
+from typing import Any
 
 
 class NotYetImplemented(NotImplementedError):
@@ -133,6 +134,16 @@ class SearchResult:
 
     lines: list[TranscriptLine]
     chat: list[ChatMessage]
+
+
+@dataclass(frozen=True)
+class QueryResult:
+    """재료에 읽기 전용 SQL로 물은 결과."""
+
+    columns: list[str]
+    rows: list[list[Any]]
+    truncated: bool
+    """줄 수 상한 때문에 뒤가 잘렸으면 True. 구간을 좁히거나 집계해서 다시 묻는다."""
 
 
 @dataclass(frozen=True)
