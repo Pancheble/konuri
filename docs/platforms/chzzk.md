@@ -175,11 +175,13 @@ konuri가 쓰는 것은 [원고 정보](#원고-정보)와 [다시보기 채팅]
 |---|---|
 | 다시보기가 있는 클립 | `…/video/11276041?currentTime=11583`. `currentTime`은 **초**이고 다시보기 처음부터 센다 |
 | 방송이 아직 끝나지 않은 클립(다시보기가 아직 없다) | `…/live/{channelId}`. 번호도 초도 없다 |
+| 방송 중에 만든 클립 가운데 링크가 아예 없는 것 | `extraLinks`에 `GENRE`만 있다(2026-12-10 `bqMgzivPq5`, `wLDLCMZghI`) |
 | 없는 `seedMediaId` | HTTP 200에 `header.code: 0`인데 `body.card.content.mediaId`가 넣은 것과 다르다(추천 카드가 온다). `mediaId`가 같은지 봐야 한다 |
 
 - `currentTime`은 클립이 시작하는 곳으로 보인다. 클립 여섯 개 중 다섯에서 `(클립의 createdDate − 다시보기의 liveOpenDate) − currentTime`이 늘 클립 길이보다 컸다(106~270초). 화면을 나란히 놓고 견줘 보지는 않았다.
 - 나머지 하나는 방송이 끝나고 15시간쯤 뒤에 만든 클립이었는데 같은 모양으로 왔다.
 - 카드에는 클립을 만든 사람(`channel.editorId`, `channel.editorName`)과 재생 목록(`vod.playback`, 서명된 주소)도 들어 있다. 녹화 응답에서는 만든 사람을 가짜로 바꾸고 `vod`, `reportUrl`, `mobileEndUrl`을 뺐다.
+- 채널의 클립 목록에는 나온 곳이 없다. 클립마다 카드를 불러야 한다. 2026-12-10에 채널 하나의 최근 클립 14개를 보니 다른(옛) 다시보기를 가리키는 클립도 섞여 있었다(다시보기를 보며 만든 것). 그래서 "이 원고의 클립"은 만든 시각만으로는 가를 수 없고 카드의 번호를 본다.
 - 응답의 겉이 치지직과 다르다: `{header: {code, message}, body}`.
 
 ## 라이브

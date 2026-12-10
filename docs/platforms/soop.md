@@ -196,7 +196,7 @@ konuri가 쓰는 것은 [원고 정보](#원고-정보)와 [다시보기 채팅]
 | 파라미터 | 뜻 |
 |---|---|
 | `page` | 쪽 번호, **1부터** |
-| `perPage` | 한 쪽 크기. 20과 60은 되고 3은 `CHA0002` 오류가 났다. 되는 값이 정해져 있는 듯하다 |
+| `perPage` | 한 쪽 크기. 20, 30, 60은 되고 3, 5, 10, 15는 `CHA0002` 오류가 났다(2026-12-10 클립 목록에서). 되는 값이 정해져 있는 듯하다 |
 | `orderBy` | `reg_date`(최신순). 웹 코드의 목록: `reg_date_asc`, `read_cnt`, `comment_cnt`, `like_cnt`, `live_pv`, `vod_add_date`(넣어 보지 않았다) |
 | `startDate`, `endDate`, `keyword`, `field` | 기간과 검색어. 웹은 비워 보낸다 |
 
@@ -234,6 +234,8 @@ konuri가 쓰는 것은 [원고 정보](#원고-정보)와 [다시보기 채팅]
 - 그날 만든 클립 셋(다시보기가 아직 없다)은 `original_vod`, `clip_seek_time`, `original_clip_scheme`이 모두 `null`이었다. 며칠 지난 클립 여섯은 모두 채워져 있었다.
 - `clip_seek_time`은 클립이 시작하는 곳으로 보인다. 클립 여섯 개에서 `file_start`를 원본 다시보기의 시간으로 옮긴 값에서 `clip_seek_time`을 빼면 늘 클립 길이보다 컸다(길이 122초에 142초, 100초에 109초, 300초에 602초). 화면을 나란히 놓고 견줘 보지는 않았다.
 - 캐치(`file_type: "CATCH"`)도 같은 식이다. `view`의 `original_vod`와, `POST api.m.sooplive.com/station/video/a/originalVodInfo`(`nTitleNo`)의 `catch_seek_time`(초)이 캐치가 나온 다시보기와 자리다. 다시보기의 `catch_story_idx`는 그 방송에서 나온 캐치 묶음(`vod.sooplive.com/player/{catch_story_idx}/catchstory`, 화면의 "스토리")으로 보인다. 사람이 이미 골라 놓은 하이라이트라 konuri에 참고가 될 수 있다(묶음의 목록 응답은 보지 않았다).
+- 클립의 채팅 주소는 통째로 든 XML(`…/clip/…_c.xml?type=clip`)이 보통이지만 `ChatLoadSplit.php?rowKey={날짜}_{번호}_1_c`로 오는 클립도 있다(214737583, 2026-12-10). 두 꼴 모두 `t`가 **클립 처음부터** 센 초다(확인했다).
+- 채널의 클립 목록(`vod/clip`)에는 `original_vod`, `clip_seek_time`이 없다. 클립마다 `view`를 불러야 한다. `startDate` 등 빈 파라미터는 빼도 같은 답이 온다(확인했다). 항목의 `userId`, `userNick`, `stationNo`, `bbsNo`, `copyright.userId`, `badge.userId`는 **클립을 만든 시청자**다.
 - `vod_seek_time`은 이것이 아니다(늘 0이었다). `POST api.m.sooplive.com/station/video/a/originalVodInfo`(`nTitleNo`)도 플레이어가 부르지만 클립에서는 `original_vod: null`이 왔다(`catch_seek_time`은 캐치용이다).
 | `GET sch.sooplive.com/api.php?m=vodSearch&v=1.0&szOrder=score&szKeyword=…&nPageNo=1&nListCnt=20&szFileType=REVIEW` | 다시보기 검색. `curl`로 확인했다. 항목에 `ai_chapters`가 들어 있다 |
 
