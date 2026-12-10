@@ -37,7 +37,7 @@ def test_write_and_read_candidate(tmp_path: Path, sample: Path) -> None:
     sid = source(rt, sample)
     rt.write_memory(sid, MemoryPlace.SOURCE, person("가짜A"))
     got = rt.write_candidate(
-        sid, cand(tags=["벌칙"], scores={"웃김/수위": 1, "웃김/리액션": 2}, quote="말 1")
+        sid, cand(tags=["벌칙"], scores={"웃김/수위": 1, "웃김/리액션·귀여움": 2}, quote="말 1")
     )
     assert (got.start, got.end) == (2.0, 5.5)  # 줄 번호를 시각으로 바꾼다
     assert got.categories == {"웃김": 2}  # 큰 갈래는 작은 항목 가운데 가장 높은 것
@@ -45,7 +45,7 @@ def test_write_and_read_candidate(tmp_path: Path, sample: Path) -> None:
     path = tmp_path / "ws" / "sources" / sid / "candidates" / "벌칙 노래.md"
     text = path.read_text(encoding="utf-8")
     assert text.startswith("---\nname: 벌칙 노래\nlines: 2~3\ntime: 0:00:02~0:00:06\n")
-    assert "scores: 웃김/수위=1, 웃김/리액션=2" in text
+    assert "scores: 웃김/수위=1, 웃김/리액션·귀여움=2" in text
     assert rt.read_candidate(sid, "벌칙 노래") == got
     # 다른 후보를 가리키는 것도 연결이다.
     other = rt.write_candidate(sid, cand("내기", 4, 4))
@@ -62,14 +62,14 @@ def test_candidate_is_checked(tmp_path: Path, sample: Path) -> None:
             cand(
                 body="## 무슨 일\n노래\n## 왜 재미있나\n\n## 근거\n채팅",
                 last=9,
-                scores={"웃김/없는 항목": 2, "사건/사고·실수": 4},
+                scores={"웃김/없는 항목": 2, "사건/방송 사고·버그": 4},
             ),
         )
     told = str(e.value)
     assert "'## 왜 재미있나'" in told and "'## 앞뒤'" in told and "'## 무슨 일'" not in told
     assert "줄은 1~5번까지" in told
     assert "채점 기준에 없는 항목이에요: 웃김/없는 항목" in told
-    assert "점수는 0~3이에요: 사건/사고·실수 4" in told
+    assert "점수는 0~3이에요: 사건/방송 사고·버그 4" in told
     with pytest.raises(ValueError, match="인용이 줄 2~3 원문에 없어요: 말 4. 그 말은 줄 5에"):
         rt.write_candidate(sid, cand(quote="말 4"))
     with pytest.raises(ValueError, match="점수를 비워"):
@@ -97,11 +97,14 @@ def test_template_and_rubric_are_files_the_editor_changes(tmp_path: Path, sample
     assert {i.category for i in rubric} == {"웃김", "사건", "케미", "이야기"}
     수위 = (templates / "rubric" / "웃김" / "수위.md").read_text(encoding="utf-8")
     assert all(f"## {n}" in 수위 for n in range(4))
+    # 0~3 단계의 문장은 항목마다 다르다
+    리액션 = (templates / "rubric" / "웃김" / "리액션·귀여움.md").read_text(encoding="utf-8")
+    assert 수위.split("## 2")[1] != 리액션.split("## 2")[1]
     (templates / "rubric" / "웃김" / "벌칙.md").write_text("# 벌칙\n", encoding="utf-8")
-    (templates / "rubric" / "사건" / "방송 사고.md").unlink()
+    (templates / "rubric" / "사건" / "방송 사고·버그.md").unlink()
     rt.write_candidate(sid, cand("y", body="## 한 줄\n노래", scores={"웃김/벌칙": 3}))
     with pytest.raises(ValueError, match="채점 기준에 없는 항목"):
-        rt.write_candidate(sid, cand("z", body="## 한 줄\n노래", scores={"사건/방송 사고": 1}))
+        rt.write_candidate(sid, cand("z", body="## 한 줄\n노래", scores={"사건/방송 사고·버그": 1}))
     assert "웃김/벌칙" in {f"{i.category}/{i.name}" for i in Runtime(tmp_path / "ws").read_rubric()}
 
 
@@ -122,8 +125,10 @@ def test_list_filters_and_orders(tmp_path: Path, sample: Path) -> None:
         "chatters": 30, "chat_surge": 3.0, "donations": 1, "donation_amount": 1000,
         "loudness": -10.0, "loudness_surge": 10.0,
     }  # fmt: skip
-    rt.write_candidate(sid, cand("b", 2, 2, tags=["벌칙"], scores={"케미/후원 리액션": 3}))
-    rt.write_candidate(sid, cand("c", 3, 3, tags=["벌칙", "노래"], scores={"웃김/리액션": 2}))
+    rt.write_candidate(sid, cand("b", 2, 2, tags=["벌칙"], scores={"케미/합방 티키타카": 3}))
+    rt.write_candidate(
+        sid, cand("c", 3, 3, tags=["벌칙", "노래"], scores={"웃김/리액션·귀여움": 2})
+    )
     rt.write_candidate(sid, cand("d", 4, 4, tags=["벌칙"]))  # 까닭 모름
 
     def names(**kw: Any) -> list[str]:
@@ -132,7 +137,7 @@ def test_list_filters_and_orders(tmp_path: Path, sample: Path) -> None:
     assert names() == ["b", "a", "c", "d"]  # 큰 갈래 점수 순, 점수 없는 것은 뒤
     assert names(tag="벌칙") == ["b", "c", "d"]
     assert names(item="웃김") == ["a", "c"]
-    assert names(item="웃김/리액션") == ["c"]
+    assert names(item="웃김/리액션·귀여움") == ["c"]
     assert names(min_score=3) == ["b"]
     with pytest.raises(ValueError, match="잰 숫자는"):
         rt.list_candidates(sid, by="없음")
