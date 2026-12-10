@@ -41,12 +41,12 @@ def test_workspace_layout(tmp_path: Path) -> None:
     sid = source_id("https://chzzk.naver.com/video/1")
     assert sid == source_id(" https://chzzk.naver.com/video/1 ")
     assert ws.source_dir(sid) == tmp_path / "sources" / sid
-    assert ws.memo_path("스트리머") == tmp_path / "streamers" / "스트리머.md"
+    assert ws.streamer_dir("스트리머") == tmp_path / "streamers" / "스트리머"
     for bad in ["..", ".", ""]:
         with pytest.raises(ValueError):
-            ws.memo_path(bad)
-    assert ws.memo_path("a/b").parent == tmp_path / "streamers"  # /는 비슷한 글자로 바꿔 쓴다
-    assert ws.memo_path("a/b") != ws.memo_path("a_b")
+            ws.streamer_dir(bad)
+    assert ws.streamer_dir("a/b").parent == tmp_path / "streamers"  # /는 비슷한 글자로 바꿔 쓴다
+    assert ws.streamer_dir("a/b") != ws.streamer_dir("a_b")
     for bad in ["../x", "a/b", "..", ""]:  # 원고 id와 마디 id는 그대로 막는다
         with pytest.raises(ValueError):
             ws.source_dir(bad)
@@ -55,7 +55,7 @@ def test_workspace_layout(tmp_path: Path) -> None:
 def test_unbuilt_actions_say_not_yet(tmp_path: Path) -> None:
     runtime = Runtime(tmp_path)
     actions = [m for n, m in inspect.getmembers(runtime, inspect.ismethod) if not n.startswith("_")]
-    assert len(actions) == 16
+    assert len(actions) == 19
     built = {
         "add_source",
         "job_status",
@@ -70,9 +70,12 @@ def test_unbuilt_actions_say_not_yet(tmp_path: Path) -> None:
         "read_digest",
         "write_digest",
         "read_source",
-        "read_memo",
-        "write_memo",
         "mark_used",
+        "read_memory_index",
+        "read_memory",
+        "write_memory",
+        "delete_memory",
+        "promote_memory",
     }
     for action in [a for a in actions if a.__name__ not in built]:
         args = [None] * (len(inspect.signature(action).parameters))

@@ -2,7 +2,8 @@
 
 <작업 폴더>/
   sources/<원고 id>/      원고마다 폴더 하나
-  streamers/<스트리머>.md  스트리머마다 메모 하나
+  streamers/<스트리머>/   스트리머 메모리(memory/)와 편집자 메모리(editor/)
+  templates/memory/       메모리 문서의 종류마다 템플릿 하나
 """
 
 import hashlib
@@ -23,6 +24,10 @@ CAPTURES_DIR = "captures"
 DIGEST_FILE = "digest.md"
 DIGEST_SEEN = "digest.seen"
 """런타임이 마지막으로 쓰거나 읽은 정리의 sha256. 편집자가 직접 고친 것을 덮어쓰지 않으려고 둔다."""
+MEMORY_DIR = "memory"
+"""원고 폴더 안의 원고 메모리, 스트리머 폴더 안의 스트리머 메모리."""
+EDITOR_MEMORY_DIR = "editor"
+"""스트리머 폴더 안의 편집자 메모리."""
 
 
 def source_id(location: str) -> str:
@@ -40,10 +45,27 @@ class Workspace:
     def node_path(self, source_id: str, node_id: str) -> Path:
         return self.source_dir(source_id) / SUMMARY_DIR / f"{_safe_name(node_id)}.json"
 
-    def memo_path(self, streamer: str) -> Path:
+    def streamer_dir(self, streamer: str) -> Path:
         # 채널 이름에 /나 \\가 있을 수 있어서, 모양이 비슷한 다른 글자로 바꿔 파일 이름으로 쓴다(서로 다른 이름은 계속 다른 파일).
-        name = streamer.replace("/", "\u2215").replace("\\", "\uff3c")
-        return self.root / "streamers" / f"{_safe_name(name)}.md"
+        return self.root / "streamers" / file_name(streamer)
+
+    def memory_dir(self, place: str, source_id: str, streamer: str | None) -> Path:
+        """자리("streamer", "editor", "source")의 메모리 폴더. 스트리머 자리는 streamer가 있어야 한다."""
+        if place == "source":
+            return self.source_dir(source_id) / MEMORY_DIR
+        if not streamer:
+            raise ValueError("스트리머가 없는 원고라 원고 메모리만 써요")
+        return self.streamer_dir(streamer) / (
+            MEMORY_DIR if place == "streamer" else EDITOR_MEMORY_DIR
+        )
+
+    def template_path(self, kind: str) -> Path:
+        return self.root / "templates" / MEMORY_DIR / f"{_safe_name(kind)}.md"
+
+
+def file_name(name: str) -> str:
+    """이름을 파일 이름으로 바꾼다. /는 ∕(U+2215)로, \\는 ＼(U+FF3C)로 바꾸고 ..와 빈 이름은 받지 않는다."""
+    return _safe_name(name.replace("/", "\u2215").replace("\\", "\uff3c"))
 
 
 def _safe_name(name: str) -> str:

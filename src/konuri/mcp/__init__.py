@@ -27,9 +27,9 @@ PROCEDURE = """# konuri로 정리 만드는 절차
 - add_source로 원고(주소나 파일 경로)를 넣는다. 편집자가 스트리머를 말했으면 streamer도 넘긴다.
 - job_status를 끝날 때까지 물어본다. 실패하면 이유를 편집자에게 그대로 전한다.
 - 끝나면 read_source로 스트리머를 본다(주소 원고는 채널에서 알아낸다). 파일 원고는 편집자가 말한 스트리머이고,
-  말하지 않았으면 누구 방송인지 편집자에게 묻는다. 스트리머가 없다고 하면 메모 없이 간다.
-- 스트리머가 있으면 조각을 읽기 전에 read_memo로 스트리머 메모를 읽고 무엇을 눈여겨볼지 정한다.
-  배경(밈, 고정 시청자, 말버릇)과 지난 원고에서 최종 편집에 쓰인 장면("쓴 장면")을 보고 어떤 장면을 눈여겨볼지 정한다.
+  말하지 않았으면 누구 방송인지 편집자에게 묻는다. 스트리머가 없다고 하면 원고 메모리만 쓴다.
+- 조각을 읽기 전에 read_memory_index로 메모리의 목차를 읽고, 필요한 문서를 read_memory로 읽어
+  무엇을 눈여겨볼지 정한다.
 
 ## 2. 조각을 1번부터 끝까지 순서대로 읽기
 - read_piece로 1번부터 "조각은 1~N번까지 있어요"가 나올 때까지 하나씩 읽는다. 한 조각도 건너뛰지 않는다.
@@ -69,11 +69,13 @@ PROCEDURE = """# konuri로 정리 만드는 절차
   search를 해서 줄 번호를 얻은 뒤 read_lines로 확인해 답한다.
 - 정리 고치기(빼기, 구간 늘리기·줄이기, 번외로 옮기기, 주제 바꾸기): read_digest로 읽고 바꿔서 write_digest로 쓴다.
   편집자가 파일을 직접 고쳤다고 거절되면 read_digest로 다시 읽은 뒤 그 위에 고친다.
-- 편집자가 최종 편집에 쓴 하이라이트를 알려 주면 mark_used로 그 줄 범위를 넘긴다. 정리에 표시되고 메모의 "쓴 장면"에 적힌다.
-- 새로 알게 된 스트리머의 배경(밈, 고정 시청자, 말버릇)은 필요해 보이면 바로 메모에 적는다.
-  read_memo로 읽은 글에 더해 write_memo로 쓰고(메모 전체를 바꾼다), 무엇을 적었는지 편집자에게 알린다.
-  편집자가 메모를 직접 고쳤다고 거절되면 read_memo로 다시 읽은 뒤 그 위에 고친다.
-- 편집자가 "이거 기억해"라고 하면 그 내용을 메모에 더하고 적었다고 알린다.
+- 편집자가 최종 편집에 쓴 하이라이트를 알려 주면 mark_used로 그 줄 범위를 넘긴다. 정리에 표시된다.
+- 새로 알게 된 스트리머의 배경(밈, 고정 시청자, 말버릇)은 필요해 보이면 바로 메모리에 적는다.
+  write_memory로 문서 하나에 사실 하나를 쓰고(있는 문서는 read_memory로 읽어 고친다), 무엇을 적었는지 편집자에게 알린다.
+  편집자가 문서를 직접 고쳤다고 거절되면 read_memory로 다시 읽은 뒤 그 위에 고친다.
+- 편집자가 "이거 기억해"라고 하면 그 내용을 write_memory로 적고 적었다고 알린다.
+- 틀린 문서는 delete_memory로 지운다. 원고를 다 읽으면 원고 메모리에서 다음 방송에도 쓸 것만
+  promote_memory로 스트리머 메모리에 올린다.
 """
 
 
@@ -112,9 +114,12 @@ def build_server(runtime: Runtime) -> MCPServer:
         runtime.read_digest,
         runtime.write_digest,
         runtime.read_source,
-        runtime.read_memo,
-        runtime.write_memo,
         runtime.mark_used,
+        runtime.read_memory_index,
+        runtime.read_memory,
+        runtime.write_memory,
+        runtime.delete_memory,
+        runtime.promote_memory,
     ):
         server.add_tool(_told(action))
 
