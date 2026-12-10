@@ -47,6 +47,7 @@ from konuri.contract.workspace import (
     DIGEST_SEEN,
     JOB_FILE,
     JOB_LOCK,
+    MEASURES_FILE,
     MEDIA_DIR,
     SOURCE_FILE,
     TRANSCRIPT_FILE,
@@ -55,7 +56,7 @@ from konuri.contract.workspace import (
 )
 from konuri.materials import extract_audio
 from konuri.materials.capture import montage, scene_changes, write_png
-from konuri.materials.signals import SIGNALS, Analysis, split_pieces
+from konuri.materials.signals import SIGNALS, Analysis, loudness, split_pieces
 
 PIECE_TOKENS = 8000
 """조각 하나에 넣는 받아쓰기 토큰 수의 기본값."""
@@ -83,7 +84,7 @@ class Runtime:
         self.piece_tokens = piece_tokens
         self.capture_limit = capture_limit
         self.signals = tuple(signals)
-        self._analyses: dict[str, tuple[tuple[int, int | None], Analysis]] = {}
+        self._analyses: dict[str, tuple[tuple[int | None, ...], Analysis]] = {}
         self._threads: dict[str, threading.Thread] = {}
 
     # 원고와 작업
@@ -544,6 +545,7 @@ class Runtime:
             part.replace(transcript)
         lines = self._transcript(job_id)
         pieces = len(self._pieces(job_id))
+        self._analysis(job_id)  # 잰 숫자(measures.jsonl)를 남긴다
         self._save_job(
             Job(job_id, job_id, JobState.DONE, f"끝: 받아쓰기 {len(lines)}줄, 조각 {pieces}개")
         )
@@ -577,12 +579,16 @@ class Runtime:
         return Piece(number, lines, found.condensed(first, last), found.header(first, last))
 
     def _analysis(self, source_id: str) -> Analysis:
-        """원고 전체의 신호. 받아쓰기나 채팅 파일이 바뀌지 않으면 한 번 계산한 것을 다시 쓴다."""
+        """원고 전체의 신호와 잰 숫자. 받아쓰기, 채팅, 소리 파일이 바뀌지 않으면 한 번 계산한 것을 다시 쓴다.
+
+        다시 계산하면 잰 숫자를 원고 폴더의 measures.jsonl에 남긴다.
+        """
         folder = self.workspace.source_dir(source_id)
         chat = folder / CHAT_FILE
-        key = (
-            (folder / TRANSCRIPT_FILE).stat().st_mtime_ns,
-            chat.stat().st_mtime_ns if chat.exists() else None,
+        audio = folder / MEDIA_DIR / AUDIO_FILE
+        key = tuple(
+            p.stat().st_mtime_ns if p.exists() else None
+            for p in (folder / TRANSCRIPT_FILE, chat, audio)
         )
         cached = self._analyses.get(source_id)
         if cached is None or cached[0] != key:
@@ -590,6 +596,11 @@ class Runtime:
                 self._transcript(source_id),
                 self.read_chat(source_id, -math.inf, math.inf),
                 self.signals,
+                loudness(audio) if audio.exists() else (),
+            )
+            _write_text(
+                folder / MEASURES_FILE,
+                "".join(json.dumps(row) + "\n" for row in found.measures),
             )
             cached = self._analyses[source_id] = (key, found)
         return cached[1]

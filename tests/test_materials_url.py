@@ -88,6 +88,7 @@ def test_chzzk_gets_chat_with_play_time_and_channel() -> None:
     assert got.chat and got.chat[0].time == 28.756 and got.chat[0].text == "밥 하"
     assert [m.time for m in got.chat] == sorted(m.time for m in got.chat)
     assert all(m.text for m in got.chat)  # 빈 글과 가려진 채팅은 빼고
+    assert [m.amount for m in got.chat if m.amount][:2] == [6000, 10000]  # 후원은 원으로
 
 
 def test_soop_gets_chat_and_channel() -> None:
