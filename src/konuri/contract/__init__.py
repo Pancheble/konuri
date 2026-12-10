@@ -249,3 +249,58 @@ class MemoryDoc:
     """원고 메모리에서 올린 문서면 원래 원고 id."""
     linked_from: list[MemoryEntry] = field(default_factory=list[MemoryEntry])
     """이 문서를 `[[이름]]`으로 가리키는 문서들. 읽을 때 런타임이 채우고, 쓸 때는 보지 않는다."""
+
+
+@dataclass(frozen=True)
+class Candidate:
+    """후보: 쓸 만할 수 있다고 따로 적어 둔 장면. 하나에 마크다운 파일 하나다(ADR-0012).
+
+    body는 후보 템플릿에 있는 칸(`## 칸 이름`)을 다 채운다. 까닭을 못 대면 그 칸에 "모름"이라고 적는다.
+    에이전트는 줄 번호로 쓰고, start부터 아래는 런타임이 채운다(쓸 때 넘긴 값은 보지 않는다).
+    """
+
+    name: str
+    lines: LineRange
+    body: str
+    tags: list[str] = field(default_factory=list[str])
+    """무엇에 대한 장면인지 적은 짧은 말(벌칙, 노래, 게임 이름). 자유롭게 붙인다."""
+    scores: dict[str, int] = field(default_factory=dict[str, int])
+    """채점 기준 항목("큰 갈래/항목", 예: "웃김/수위")마다 0~3. 해당하는 항목만 적는다. 까닭 모름이면 비운다."""
+    no_match: str | None = None
+    """맞는 항목이 없을 때 그 말. 있으면 scores는 비운다."""
+    quote: str | None = None
+    """인용한 말. 런타임이 줄 범위의 원문에 있는지 맞춰 본다."""
+    start: float | None = None
+    end: float | None = None
+    link: str | None = None
+    """원고의 그 시각으로 가는 링크(플랫폼 주소일 때)."""
+    categories: dict[str, int] = field(default_factory=dict[str, int])
+    """큰 갈래의 점수: 그 갈래의 작은 항목 가운데 가장 높은 것."""
+    measures: dict[str, float | None] = field(default_factory=dict[str, float | None])
+    """런타임이 구간에서 잰 숫자. 점수와 합치지 않는다. 재료에 없는 것은 None.
+
+    chatters(30초 창에서 채팅을 올린 사람 수의 최대), chat_surge(그 사람 수가 근처 평소의 몇 배인지, 최대),
+    donations(후원 건수의 합), donation_amount(후원 크기의 합), loudness(가장 큰 1초의 크기, dBFS),
+    loudness_surge(소리가 근처 평소보다 몇 dB 큰지, 최대).
+    """
+    missing_links: list[str] = field(default_factory=list[str])
+    """`[[이름]]`으로 가리켰지만 아직 없는 메모리 문서나 후보. 받아 두지만 나중에 적을 것이다."""
+
+
+@dataclass(frozen=True)
+class RubricItem:
+    """채점 기준의 작은 항목 하나. 큰 갈래 폴더 아래 파일 하나다(예: 웃김/수위.md)."""
+
+    category: str
+    name: str
+    text: str
+    """항목의 뜻과 0~3 단계마다 한 문장. 파일 그대로. 후보의 scores에는 "큰 갈래/항목"으로 쓴다."""
+
+
+@dataclass(frozen=True)
+class TagCount:
+    """태그 하나와 그 개수: 이 원고, 같은 스트리머의 지난 원고."""
+
+    tag: str
+    here: int
+    past: int

@@ -36,6 +36,8 @@ PROCEDURE = """# konuri로 정리 만드는 절차
 - 조각의 신호와 줄인 채팅은 눈여겨볼 곳의 힌트일 뿐이다. 신호가 없거나 조용한 조각도 똑같이 읽는다.
 - 조각 하나를 읽을 때마다 write_node로 그 조각의 요약 마디를 쓴다(id 예: p1, 줄 범위는 그 조각의 첫 줄~끝 줄).
   요약에는 무슨 이야기였는지, 하이라이트 후보와 그 줄 번호, 앞 조각에서 이어지는 것을 적는다.
+- 쓸 만할 수 있는 장면은 write_candidate로 후보 파일로도 남긴다. 태그는 read_tags로 이미 쓴 것을 보고 붙이고,
+  점수는 read_rubric의 항목으로만 매긴다. 후보는 read_candidate와 list_candidates로 보고 delete_candidate로 지운다.
 - 조각을 넘어 이어지는 것(복선, 되풀이되는 농담, 나중에 풀리는 이야기)은 다음 조각 마디에 "이어지는 것: ..."으로
   적어 넘긴다. 뒤에서 풀리면 앞의 장면까지 하나의 하이라이트로 묶을지 본다.
 - 다 읽으면 조각 마디를 몇 개씩 묶은 위 마디를 쓰고(children에 자식 id, 자식을 먼저 쓴다),
@@ -123,6 +125,12 @@ def build_server(runtime: Runtime) -> MCPServer:
         runtime.write_memory,
         runtime.delete_memory,
         runtime.promote_memory,
+        runtime.read_rubric,
+        runtime.write_candidate,
+        runtime.read_candidate,
+        runtime.delete_candidate,
+        runtime.list_candidates,
+        runtime.read_tags,
     ):
         server.add_tool(_told(action))
 
