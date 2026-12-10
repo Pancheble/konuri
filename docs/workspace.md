@@ -13,7 +13,7 @@
         audio.wav         뽑은 소리(16kHz 모노)
       transcript.jsonl    받아쓰기 줄, 한 줄에 하나
       chat.jsonl          채팅, 한 줄에 하나(원고의 재생 시각이 붙는다. 채팅이 없는 원고는 없다)
-      measures.jsonl      런타임이 잰 숫자, 구간마다 한 줄(없을 수 있다. `query` 도구가 있으면 `measures` 표로 올린다)
+      measures.jsonl      런타임이 30초마다 잰 숫자, 한 줄에 하나(아래 "잰 숫자". `query` 도구가 있으면 `measures` 표로 올린다)
       summary/            요약 나무 마디, 마디마다 <마디 id>.json
       captures/           화면 캡처 모음(<첫 줄>-<끝 줄>-<장수 상한>.png와 시각 .json)
       digest.md           정리
@@ -41,4 +41,22 @@
 
 - 원고 폴더에 후보가 생긴다. 후보 하나에 마크다운 파일 하나다(#50).
 - 작업 폴더에 템플릿(후보, 정리)과 채점 기준(큰 갈래 폴더 아래 항목마다 파일 하나)이 생긴다. konuri가 기본 파일을 넣어 주고 편집자가 고친다(#50).
-- 런타임이 잰 숫자(채팅, 후원, 소리)가 원고 폴더에 생긴다(#51).
+
+## 채팅의 열
+
+`chat.jsonl` 한 줄은 `time`(원고의 재생 시각, 초), `author`(닉네임, 없으면 시청자 id), `text`, `amount`다. `amount`는 후원 크기이고 후원이 아니면 `null`이다. 단위가 플랫폼마다 달라서 치지직은 원, 숲은 별풍선 개수다(`docs/platforms/names.md`). `amount`가 없는 옛 파일도 그대로 읽는다.
+
+## 잰 숫자
+
+`measures.jsonl`은 런타임이 받아쓰기를 마칠 때와 받아쓰기, 채팅, 소리 파일이 바뀐 뒤 신호를 다시 계산할 때 쓴다(`konuri.materials.signals`). 한 줄이 30초 창 하나다. 평소값은 앞뒤 10분의 움직이는 중앙값이다(ADR-0013).
+
+| 열 | 뜻 |
+|---|---|
+| `start`, `end` | 창의 장면 시각(초). 채팅은 장면보다 늦으니 채팅 시각에서 25초 당겨 센다. 후원은 장면의 원인이라 당기지 않는다 |
+| `chatters`, `chatters_usual` | 채팅을 올린 사람 수(창 안에서 한 사람은 한 번)와 그 평소값 |
+| `donations`, `donations_usual` | 후원 건수와 그 평소값 |
+| `donation_amount` | 창 안 후원 크기의 합. 단위는 `chat.jsonl`의 `amount`와 같다 |
+| `donation_size_usual` | 창 앞뒤 10분 안 후원 하나의 보통 크기(중앙값). 근처에 후원이 없으면 `null` |
+| `loudness`, `loudness_usual` | 창에서 가장 큰 1초의 크기(dBFS, 소리가 없으면 -100)와 그 평소값 |
+
+채팅이 없는 원고는 채팅과 후원 열이 `null`이고, 소리가 끝난 뒤의 창은 소리 열이 `null`이다.

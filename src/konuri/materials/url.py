@@ -157,9 +157,14 @@ class _PlatformFetcher(UrlFetcher):
         if video.has_chat:
             try:
                 chat = [
-                    ChatMessage(m.time, m.nickname or m.user_id or "", m.text)
+                    ChatMessage(
+                        m.time,
+                        m.nickname or m.user_id or "",
+                        m.text,
+                        m.amount if m.kind == "donation" else None,
+                    )
                     for m in self._chats(source.location, video)
-                    if m.text and not m.hidden
+                    if (m.text or m.kind == "donation") and not m.hidden
                 ]
             except ChatUnavailable:
                 pass

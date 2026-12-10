@@ -95,9 +95,11 @@ def test_no_chat_and_measures_only_when_present(tmp_path: Path, sample: Path) ->
     rt = runtime(tmp_path, FakeEngine())
     sid = wait_done(rt, rt.add_source(str(sample)).id).source_id
     assert rt.query(sid, "SELECT count(*) FROM chat").rows == [[0]]
+    folder = tmp_path / "ws" / "sources" / sid
+    assert rt.query(sid, "SELECT count(*) FROM measures").rows[0][0] > 0  # 작업이 끝나면 남는다
+    (folder / MEASURES_FILE).unlink()
     with pytest.raises(ValueError, match="measures"):
         rt.query(sid, "SELECT * FROM measures")
-    folder = tmp_path / "ws" / "sources" / sid
     (folder / MEASURES_FILE).write_text('{"start": 0, "authors": 3}\n{"start": 30, "authors": 1}\n')
     assert rt.query(sid, "SELECT sum(authors) FROM measures").rows == [[4]]
 

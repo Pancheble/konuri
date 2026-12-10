@@ -2,19 +2,32 @@
 
 신호는 말로 적는 힌트다. 조각을 건너뛰거나 순위를 매기지 않고, 점수 하나로 합치지 않는다(ADR-0007).
 문턱값은 모두 조사에서 들은 값이나 감이다. 측정대가 고친다.
+
+채팅 급증, 후원, 소리 크기는 30초 창마다 잰 값을 그 근처의 평소값과 견준다(ADR-0013). 평소값은 앞뒤
+10분의 움직이는 중앙값, 흩어진 정도는 중앙값 절대 편차(MAD)이고, 수정 z 점수가 3.5를 넘으면 튄 곳이다
+(Hampel 식별자, Iglewicz·Hoaglin). 잰 숫자는 `measures`로 꺼내 원고 폴더에 남긴다.
 """
 
 import bisect
 import math
 import re
+import wave
 from collections import Counter, defaultdict
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
+from pathlib import Path
+from statistics import median
+
+import numpy as np
 
 from konuri.contract import ChatMessage, CondensedChat, RepeatedChat, TranscriptLine
 
 SURGE = "surge"
-"""채팅 급증: 그 원고의 평소 속도 대비 채팅 수."""
+"""채팅 급증: 근처의 평소 대비 채팅을 올린 사람 수(30초 안에 한 사람은 한 번)."""
+DONATION = "donation"
+"""후원: 근처의 평소 대비 후원의 수와 크기."""
+LOUDNESS = "loudness"
+"""소리 크기: 근처의 평소 대비 크게 튄 곳과 갑자기 조용해진 곳."""
 REACTION = "reaction"
 """반응 종류: 웃음(ㅋ), 놀람(ㄷㄷ), 슬픔(ㅠ), 물음(?)의 비율."""
 BURST = "burst"
@@ -25,12 +38,18 @@ READBACK = "readback"
 """되읽기·호명: 스트리머가 채팅을 읽거나 닉네임을 부른 곳."""
 STRUCTURE = "structure"
 """말 구조: 긴 침묵, 쉬지 않고 길게 말한 구간."""
-SIGNALS = (SURGE, REACTION, BURST, COHESION, READBACK, STRUCTURE)
+SIGNALS = (SURGE, DONATION, LOUDNESS, REACTION, BURST, COHESION, READBACK, STRUCTURE)
 
 LAG = 25.0
 """채팅 꼭대기는 장면보다 20~27초 늦다(Lightor). 장면에 붙이는 신호는 채팅 시각에서 이만큼 뺀다."""
 WINDOW = 30.0
-"""급증, 반응 종류, 응집도를 세는 창(초)."""
+"""급증, 후원, 소리 크기, 반응 종류, 응집도를 재는 창(초)."""
+NEARBY = 600.0
+"""평소값을 재는 앞뒤 범위(초). 원고 전체의 평균이 아니라 근처의 움직이는 중앙값이다."""
+Z = 3.5
+"""튄 곳의 문턱: 수정 z 점수(Iglewicz·Hoaglin이 권하는 값)."""
+SILENT_DB = -100.0
+"""소리가 없을 때의 크기(dBFS). log(0)을 피한다."""
 BURST_WINDOW = 60.0
 SAMPLE_WINDOW = 120.0
 """대표 채팅을 고르는 구간(초)."""
@@ -54,6 +73,8 @@ _REACTIONS = {"웃음": "ㅋㅋ", "놀람": "ㄷㄷ", "슬픔": "ㅠㅠ", "물�
 _REACTION = re.compile(r"(?P<웃음>ㅋ+|ㅎ{2,})|(?P<놀람>ㄷ{2,})|(?P<슬픔>[ㅠㅜ]+)|(?P<물음>\?+)")
 _NAMES = {
     SURGE: "채팅 급증",
+    DONATION: "후원",
+    LOUDNESS: "소리 크기",
     REACTION: "반응 종류",
     BURST: "낱말 버스트",
     COHESION: "채팅 응집도",
@@ -103,6 +124,23 @@ def _tokens(line: TranscriptLine) -> int:
     return len(line.text) + 10
 
 
+def loudness(path: Path) -> list[float]:
+    """뽑은 소리(16비트 wav)에서 30초 창마다 가장 큰 1초의 크기(dBFS). 모델을 쓰지 않는다.
+
+    창의 평균이 아니라 가장 큰 1초를 쓴다: 몇 초짜리 웃음이나 고함이 30초 평균에 묻히지 않고,
+    가장 큰 1초마저 작으면 그 30초가 통째로 조용했다는 뜻이다.
+    """
+    out: list[float] = []
+    with wave.open(str(path)) as f:
+        rate, channels = f.getframerate(), f.getnchannels()
+        while chunk := f.readframes(int(rate * WINDOW)):
+            x = np.frombuffer(chunk, dtype="<i2").reshape(-1, channels).mean(axis=1) / 32768
+            seconds = np.array_split(x, math.ceil(len(x) / rate))
+            rms = max(float(np.sqrt(np.mean(np.square(s)))) for s in seconds)
+            out.append(max(SILENT_DB, 20 * math.log10(rms)) if rms else SILENT_DB)
+    return out
+
+
 @dataclass(frozen=True)
 class Event:
     """신호 하나가 짚은 곳. text는 머리말에 그대로 들어가는 말이다."""
@@ -118,7 +156,8 @@ class _Msg:
 
     def __init__(self, raw: ChatMessage, line: int) -> None:
         self.raw = raw
-        self.time = raw.time - LAG  # 장면 시각. 원고 처음보다 앞이면 줄 1에 붙는다
+        # 장면 시각. 원고 처음보다 앞이면 줄 1에 붙는다. 후원은 장면의 반응이 아니라 원인이라 당기지 않는다.
+        self.time = raw.time if raw.amount is not None else raw.time - LAG
         self.line = line
         self.text = normalize(raw.text)
         self.kinds, self.content = split_reactions(self.text)
@@ -134,7 +173,9 @@ class Analysis:
         lines: Sequence[TranscriptLine],
         chat: Sequence[ChatMessage],
         signals: Collection[str] = SIGNALS,
+        loud: Sequence[float] = (),
     ) -> None:
+        """loud: 30초 창마다 소리 크기(`loudness`). 없으면 소리 크기 신호를 내지 않는다."""
         unknown = set(signals) - set(SIGNALS)
         if unknown:
             raise ValueError(f"없는 신호예요: {', '.join(sorted(unknown))}. 있는 것: {SIGNALS}")
@@ -142,7 +183,7 @@ class Analysis:
         self._starts = [x.start for x in self.lines]
         self.events: dict[str, list[Event]] = {s: [] for s in SIGNALS}
         if not self.lines:
-            chat = []
+            chat, loud = [], []
         msgs = [_Msg(m, 0) for m in chat]
         for m in msgs:
             m.line = self._line_at(m.time)
@@ -163,9 +204,13 @@ class Analysis:
                     self._windows[w][word] += 1
         self._background_n = sum(self._background.values())
 
+        self._measure(loud)
+        if LOUDNESS in signals:
+            self._loudness()
         if msgs:
             for name, find in [
                 (SURGE, self._surge),
+                (DONATION, self._donation),
                 (REACTION, self._reaction),
                 (BURST, self._burst),
                 (COHESION, self._cohesion),
@@ -216,14 +261,89 @@ class Analysis:
 
     # 신호 찾기
 
+    def _measure(self, loud: Sequence[float]) -> None:
+        """30초 창마다 사람 수, 후원, 소리 크기를 재고 근처의 평소값과 수정 z 점수를 붙인다."""
+        last = max([self.lines[-1].end if self.lines else 0.0, *(m.time for m in self.msgs)])
+        n = max(int(last // WINDOW) + 1, len(loud)) if self.lines else 0
+        people: list[set[str]] = [set() for _ in range(n)]
+        donations, amounts = [0] * n, [0] * n
+        for m in self.msgs:
+            w = max(0, _window(m.time, WINDOW))
+            people[w].add(m.raw.author)  # 도배해도 한 사람은 한 번
+            if m.raw.amount is not None:
+                donations[w] += 1
+                amounts[w] += m.raw.amount
+
+        # 사람 수와 후원 건수는 셈이라, 흩어진 정도가 0으로 무너지면 푸아송 잡음(√평소값)을 바닥으로 둔다.
+        def poisson(usual: float) -> float:
+            return math.sqrt(max(usual, 1.0))
+
+        self._chatters = _robust([len(p) for p in people], poisson)
+        self._donations = _robust(donations, poisson)
+        # 후원 크기는 창의 합이 아니라 후원 하나하나를 근처(앞뒤 NEARBY)의 다른 후원과 견준다. 후원이 드물면
+        # 창의 평소값이 0이 되어 모든 후원이 크다고 나오기 때문이다. 단위(원, 별풍선)가 달라도 비율로 보도록 log로
+        # 재고, 흩어진 정도의 바닥 0.5는 약 1.6배다. 근처에 후원이 하나둘뿐이면 수정 z가 3.5를 넘을 수 없다.
+        gifts = sorted((m.time, math.log(m.raw.amount)) for m in self.msgs if m.raw.amount)
+        times = [t for t, _ in gifts]
+        self._size_z = [0.0] * n
+        size_usual: list[float | None] = [None] * n
+        for w in range(n):
+            lo = bisect.bisect_left(times, (w + 0.5) * WINDOW - NEARBY)
+            hi = bisect.bisect_right(times, (w + 0.5) * WINDOW + NEARBY)
+            if lo < hi:
+                size_usual[w] = round(math.exp(median(x for _, x in gifts[lo:hi])))
+        for t, x in gifts:
+            lo = bisect.bisect_left(times, t - NEARBY)
+            near = [v for _, v in gifts[lo : bisect.bisect_right(times, t + NEARBY)]]
+            usual = median(near)
+            z = (x - usual) / max(1.4826 * median(abs(v - usual) for v in near), 0.5)
+            w = max(0, _window(t, WINDOW))
+            self._size_z[w] = max(self._size_z[w], z)
+        self._loud_values = list(loud)
+        self._loud = _robust(self._loud_values, lambda b: 1.0)  # 1dB보다 작은 흔들림은 보지 않는다
+        self.measures = [
+            # 원고 폴더의 measures.jsonl 한 줄. 바꾸면 docs/workspace.md도 고친다.
+            {
+                "start": w * WINDOW,
+                "end": (w + 1) * WINDOW,
+                "chatters": len(people[w]) if self.msgs else None,
+                "chatters_usual": self._chatters[w][0] if self.msgs else None,
+                "donations": donations[w] if self.msgs else None,
+                "donations_usual": self._donations[w][0] if self.msgs else None,
+                "donation_amount": amounts[w] if self.msgs else None,
+                "donation_size_usual": size_usual[w],
+                "loudness": round(loud[w], 1) if w < len(loud) else None,
+                "loudness_usual": round(self._loud[w][0], 1) if w < len(loud) else None,
+            }
+            for w in range(n)
+        ]
+        self._people = [len(p) for p in people]
+        self._donation_n = donations
+
     def _surge(self) -> None:
-        counts = Counter(_window(m.time, WINDOW) for m in self.msgs)
-        mean = len(self.msgs) / (max(counts) - min(counts) + 1)
-        hot = [w for w in sorted(counts) if counts[w] >= max(3 * mean, 5)]
+        hot = [w for w, (_, z) in enumerate(self._chatters) if z >= Z]
         for run in _runs(hot):
-            peak = max(counts[w] for w in run) / mean
+            peak = max(self._people[w] / max(self._chatters[w][0], 1.0) for w in run)
             a, b = self._span_of(run, WINDOW)
-            self._add(SURGE, a, b, f"에 채팅이 몰림(평소의 {peak:.0f}배)")
+            self._add(SURGE, a, b, f"에 채팅이 몰림(근처 평소의 {peak:.0f}배 사람)")
+
+    def _donation(self) -> None:
+        many = {w for w, (_, z) in enumerate(self._donations) if z >= Z}
+        big = {w for w, z in enumerate(self._size_z) if z >= Z}
+        for run in _runs(sorted(many | big)):
+            more, bigger = any(w in many for w in run), any(w in big for w in run)
+            what = "많고 큰" if more and bigger else "많은" if more else "큰"
+            count = sum(self._donation_n[w] for w in run)
+            a, b = self._span_of(run, WINDOW)
+            self._add(DONATION, a, b, f"에 근처 평소보다 {what} 후원({count}건)")
+
+    def _loudness(self) -> None:
+        for sign, what in [(1, "커짐"), (-1, "갑자기 작아짐")]:
+            hot = [w for w, (_, z) in enumerate(self._loud) if sign * z >= Z]
+            for run in _runs(hot):
+                gap = max(abs(self._loud_values[w] - self._loud[w][0]) for w in run)
+                a, b = self._span_of(run, WINDOW)
+                self._add(LOUDNESS, a, b, f"에 소리가 {what}(근처 평소보다 {gap:.0f}dB)")
 
     def _reaction(self) -> None:
         total: Counter[int] = Counter()
@@ -378,6 +498,21 @@ class Analysis:
     def _span_of(self, run: list[int], size: float) -> tuple[int, int]:
         a = self._line_at(run[0] * size)
         return a, max(a, self._line_at((run[-1] + 1) * size - 1e-3))
+
+
+def _robust(values: Sequence[float], floor: Callable[[float], float]) -> list[tuple[float, float]]:
+    """값마다 (평소값, 수정 z 점수). 평소값은 앞뒤 NEARBY 안의 중앙값, 흩어진 정도는 1.4826 × MAD.
+
+    흩어진 정도가 floor(평소값)보다 작으면 floor를 쓴다(조용한 곳에서 0으로 나누지 않으려고).
+    """
+    r = int(NEARBY // WINDOW)
+    out: list[tuple[float, float]] = []
+    for i, x in enumerate(values):
+        near = values[max(0, i - r) : i + r + 1]
+        usual = median(near)
+        spread = max(1.4826 * median(abs(v - usual) for v in near), floor(usual))
+        out.append((usual, (x - usual) / spread))
+    return out
 
 
 def _window(t: float, size: float) -> int:

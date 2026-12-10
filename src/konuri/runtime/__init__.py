@@ -61,7 +61,7 @@ from konuri.contract.workspace import (
 )
 from konuri.materials import extract_audio
 from konuri.materials.capture import montage, scene_changes, write_png
-from konuri.materials.signals import SIGNALS, Analysis, split_pieces
+from konuri.materials.signals import SIGNALS, Analysis, loudness, split_pieces
 from konuri.runtime.query import query
 
 PIECE_TOKENS = 8000
@@ -94,7 +94,7 @@ class Runtime:
         self.capture_limit = capture_limit
         self.query_limit = query_limit
         self.signals = tuple(signals)
-        self._analyses: dict[str, tuple[tuple[int, int | None], Analysis]] = {}
+        self._analyses: dict[str, tuple[tuple[int | None, ...], Analysis]] = {}
         self._threads: dict[str, threading.Thread] = {}
         for kind in MemoryKind:  # 편집자가 고칠 수 있게 기본 템플릿을 미리 넣어 둔다.
             self._template(kind)
@@ -206,11 +206,17 @@ class Runtime:
         오류는 그대로 돌려주니 읽고 고쳐 다시 묻는다. 줄 수에 상한이 있고 잘렸으면 truncated가 True다.
 
         표(시각은 모두 원고 처음부터 센 초):
-        - chat: time(재생 시각), kind(종류: chat, donation 등. 채팅 파일에 없으면 NULL),
-          author(올린 사람을 가르는 값), text(글), amount(후원 크기. 없으면 NULL.
+        - chat: time(재생 시각), kind(늘 NULL. 후원은 amount IS NOT NULL로 가른다),
+          author(올린 사람을 가르는 값), text(글), amount(후원 크기. 후원이 아니면 NULL.
           치지직은 원, 숲은 별풍선 개수)
         - transcript: number(줄 번호), start, end, text, speaker(없으면 NULL), uncertain(자신 없는 줄이면 1)
-        - measures: 런타임이 잰 숫자. 잰 숫자 파일이 있는 원고에만 있다.
+        - measures: 런타임이 30초 창마다 잰 숫자. 잰 숫자 파일이 있는 원고에만 있다. *_usual은 앞뒤 10분의
+          중앙값(평소값)이다. start, end(창의 장면 시각. 채팅은 25초 당겨 세고 후원은 당기지 않는다),
+          chatters(채팅을 올린 사람 수, 창 안에서 한 사람은 한 번), chatters_usual,
+          donations(후원 건수), donations_usual, donation_amount(창 안 후원 크기의 합),
+          donation_size_usual(앞뒤 10분 안 후원 하나의 보통 크기, 근처에 후원이 없으면 NULL),
+          loudness(창에서 가장 큰 1초의 크기, dBFS, 소리가 없으면 -100), loudness_usual.
+          채팅이 없는 원고는 채팅·후원 열이, 소리가 끝난 뒤의 창은 소리 열이 NULL이다.
         함수: SQLite 기본 함수에 median(x)를 더했다. 집계로도, 움직이는 창으로도 쓴다.
         움직이는 평균은 avg(x) OVER (ORDER BY ... ROWS BETWEEN 5 PRECEDING AND CURRENT ROW).
         """
@@ -662,6 +668,7 @@ class Runtime:
             part.replace(transcript)
         lines = self._transcript(job_id)
         pieces = len(self._pieces(job_id))
+        self._analysis(job_id)  # 잰 숫자(measures.jsonl)를 남긴다
         self._save_job(
             Job(job_id, job_id, JobState.DONE, f"끝: 받아쓰기 {len(lines)}줄, 조각 {pieces}개")
         )
@@ -695,12 +702,16 @@ class Runtime:
         return Piece(number, lines, found.condensed(first, last), found.header(first, last))
 
     def _analysis(self, source_id: str) -> Analysis:
-        """원고 전체의 신호. 받아쓰기나 채팅 파일이 바뀌지 않으면 한 번 계산한 것을 다시 쓴다."""
+        """원고 전체의 신호와 잰 숫자. 받아쓰기, 채팅, 소리 파일이 바뀌지 않으면 한 번 계산한 것을 다시 쓴다.
+
+        다시 계산하면 잰 숫자를 원고 폴더의 measures.jsonl에 남긴다.
+        """
         folder = self.workspace.source_dir(source_id)
         chat = folder / CHAT_FILE
-        key = (
-            (folder / TRANSCRIPT_FILE).stat().st_mtime_ns,
-            chat.stat().st_mtime_ns if chat.exists() else None,
+        audio = folder / MEDIA_DIR / AUDIO_FILE
+        key = tuple(
+            p.stat().st_mtime_ns if p.exists() else None
+            for p in (folder / TRANSCRIPT_FILE, chat, audio)
         )
         cached = self._analyses.get(source_id)
         if cached is None or cached[0] != key:
@@ -708,6 +719,11 @@ class Runtime:
                 self._transcript(source_id),
                 self.read_chat(source_id, -math.inf, math.inf),
                 self.signals,
+                loudness(audio) if audio.exists() else (),
+            )
+            _write_text(
+                folder / MEASURES_FILE,
+                "".join(json.dumps(row) + "\n" for row in found.measures),
             )
             cached = self._analyses[source_id] = (key, found)
         return cached[1]
