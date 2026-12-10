@@ -30,6 +30,7 @@ class FakeEngine:
         media: Path,
         hints: Sequence[str],
         progress: Callable[[float], None] | None = None,
+        note: Callable[[str], None] | None = None,
     ) -> list[TranscriptLine]:
         assert media.name == AUDIO_FILE
         self.calls += 1

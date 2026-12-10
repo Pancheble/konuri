@@ -28,8 +28,12 @@ claude mcp add --scope user konuri -- uv run --directory /path/to/konuri konuri 
 |---|---|---|
 | `--workspace` | `~/konuri` | 작업 폴더. 재료가 여기에 파일로 남아요(`docs/workspace.md`) |
 | `--piece-tokens` | `8000` | 조각 하나에 넣는 받아쓰기 토큰 수(글자 수로 어림) |
-| `--whisper-model` | `small` | faster-whisper 모델 이름 |
+| `--engine` | 기계에 맞춰 | 받아쓰기 엔진. 애플 실리콘 맥은 `mlx-whisper`, 그 밖은 `faster-whisper` |
+| `--model` | Whisper large-v3-turbo | 받아쓰기 모델 |
+| `--speakers` | 꺼짐 | 화자 분리(pyannote community-1). `konuri[speakers]`로 깔고 Hugging Face에서 약관에 동의한 뒤 로그인해야 해요. 모델을 못 받으면 화자 없이 받아쓰고 작업 상태에 알려 줘요 |
+| `--hints` | 꺼짐 | 스트리머 메모리의 고유명사(`term`, `person` 문서 이름)를 받아쓰기에 힌트로 줘요. 재 보니 없는 말을 지어내서 기본은 꺼 뒀어요(ADR-0008) |
 
-- 처음 받아쓰기할 때 받아쓰기 모델을 내려받아요(`small`은 약 500MB).
+- 처음 받아쓰기할 때 받아쓰기 모델을 내려받아요(약 1.6GB).
+- 받아쓰기는 말이 있는 곳만 30초씩 묶어 돌리고, 끊기면 하던 덩어리부터 이어서 돌아요. 맥에서 5시간 원고에 약 30분, 메모리 약 3.5GB가 들어요(`docs/bench/asr.md`).
 - Claude Code 세션이 끝나면 런타임도 꺼져요. 다시 붙어서 작업 상태를 물으면 끊긴 단계부터 이어서 돌아요.
 - 같은 원고를 다시 넣으면 이미 뽑은 재료를 그대로 써요.

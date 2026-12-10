@@ -86,6 +86,7 @@ class Engine:
         media: Path,
         hints: Sequence[str],
         progress: Callable[[float], None] | None = None,
+        note: Callable[[str], None] | None = None,
     ) -> list[TranscriptLine]:
         return self.lines
 

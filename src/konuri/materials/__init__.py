@@ -1,15 +1,13 @@
 """재료 뽑기: 원고 가져오기, 받아쓰기, 채팅, 신호, 화면 캡처."""
 
 import wave
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from itertools import chain
 from pathlib import Path
-from typing import Any
 
 import av
-import numpy as np
 
-from konuri.contract import Source, TranscriptLine
+from konuri.contract import Source
 from konuri.contract.plugins import Fetched
 
 SAMPLE_RATE = 16000
@@ -59,51 +57,3 @@ def extract_audio(
             if target is not None and written < target:
                 dst.writeframes(bytes(2 * (target - written)))
     part.replace(out)
-
-
-class WhisperEngine:
-    """로컬에서 도는 받아쓰기 엔진(faster-whisper). media는 extract_audio가 뽑은 wav다.
-
-    기본 엔진과 설정은 받아쓰기 엔진 재기 이슈가 정한다. 여기서는 가장 단순하게 쓴다.
-    """
-
-    def __init__(self, model: str = "small") -> None:
-        self.model = model
-        self._loaded: Any = None
-
-    def transcribe(
-        self,
-        media: Path,
-        hints: Sequence[str],
-        progress: Callable[[float], None] | None = None,
-    ) -> list[TranscriptLine]:
-        from faster_whisper import WhisperModel  # pyright: ignore[reportMissingTypeStubs]
-
-        if self._loaded is None:
-            self._loaded = WhisperModel(self.model, device="auto", compute_type="int8")
-        # faster-whisper 1.2의 디코딩은 PyAV 19와 안 맞아서, 뽑아 둔 16kHz wav를 직접 읽어 넘긴다.
-        # ponytail: 소리를 통째로 메모리에 올린다(10시간이면 약 2.3GB). 모자라면 구간으로 나눠 넘긴다.
-        with wave.open(str(media)) as f:
-            pcm = f.readframes(f.getnframes())
-        samples = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768
-        segments, info = self._loaded.transcribe(
-            samples,
-            language="ko",
-            vad_filter=True,
-            initial_prompt=", ".join(hints) or None,
-        )
-        lines: list[TranscriptLine] = []
-        for seg in segments:
-            lines.append(
-                TranscriptLine(
-                    number=len(lines) + 1,
-                    start=float(seg.start),
-                    end=float(seg.end),
-                    text=str(seg.text).strip(),
-                    # ponytail: 문턱값은 감이다. 엔진 재기 이슈에서 다시 정한다.
-                    uncertain=float(seg.avg_logprob) < -1.0,
-                )
-            )
-            if progress and info.duration:
-                progress(min(float(seg.end) / float(info.duration), 1.0))
-        return lines
