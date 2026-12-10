@@ -74,7 +74,8 @@ def test_compare_counts_by_score() -> None:
     assert found.items["가장 높은 점수"] == [(0, 0), (1, 1), (1, 2), (1, 1)]
     assert found.items["이야기"] == [(0, 0), (0, 0), (0, 1), (0, 0)]
     assert not any(key.startswith("임시") for key in found.items)
-    assert found.evidence == {"채팅": (2, 2), "소리": (1, 1), "없음": (1, 3)}
+    # 근거마다 (있는 후보, 없는 후보)의 (클립과 겹친 후보, 후보)
+    assert found.evidence == {"소리": ((1, 1), (2, 4)), "채팅": ((2, 2), (1, 3))}
 
     public = bench.report(found)
     assert "| 2점 이상 | 3 | 2/4 (50%) |" in public
@@ -141,7 +142,7 @@ def test_workspace_is_compared_and_rescored_in_a_copy(tmp_path: Path, sample: Pa
         ("전체", 2, 1),
     ]
     assert [c.name for c in found.only] == ["둘"]
-    assert sum(n for _, n in found.evidence.values()) >= 2  # 후보마다 근거의 종류가 하나는 있다
+    assert not found.evidence  # 두 후보가 같은 30초 창에 있어 잰 숫자가 같다. 위쪽 절반이 없다
 
     # 지난 클립에 이 원고의 클립이 섞였는지는 제목과 길이로 본다.
     past = [{"title": "뒤쪽 클립", "duration": 1.0}, {"title": "다른 날", "duration": 30.0}]

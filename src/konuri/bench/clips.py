@@ -21,6 +21,7 @@ import time
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from statistics import median
 from typing import Any
 
 from konuri.contract import Candidate, TranscriptLine
@@ -28,12 +29,10 @@ from konuri.contract.workspace import (
     CLIPS_FILE,
     DIGEST_FILE,
     DIGEST_SEEN,
-    MEASURES_FILE,
     MEDIA_DIR,
     TRANSCRIPT_FILE,
     Workspace,
 )
-from konuri.materials.signals import DONATION, LOUDNESS, SURGE, Analysis
 from konuri.runtime import TEMPORARY, Runtime
 from konuri_platforms.chzzk import Chzzk
 from konuri_platforms.http import Fetch, Post, urllib_fetch, urllib_post
@@ -165,8 +164,8 @@ class Comparison:
     """정리에만 있는 하이라이트: 2점 이상인데 어느 클립과도 겹치지 않는 후보."""
     items: dict[str, list[tuple[int, int]]]
     """항목마다 점수 0~3의 (클립과 겹친 후보 수, 후보 수). 큰 갈래와 "가장 높은 점수"도 있다."""
-    evidence: dict[str, tuple[int, int]]
-    """근거의 종류마다 (클립과 겹친 후보 수, 후보 수)."""
+    evidence: dict[str, tuple[tuple[int, int], tuple[int, int]]]
+    """근거의 종류마다 그 근거가 있는 후보와 없는 후보의 (클립과 겹친 후보 수, 후보 수)."""
 
 
 def compare(
@@ -194,7 +193,7 @@ def compare(
         max((_top(c) for c in candidates if overlap(_span(c), g) > 0), default=None) for g in groups
     ]
     items: dict[str, list[tuple[int, int]]] = {}
-    kinds: dict[str, tuple[int, int]] = {}
+    kinds = {c.name: set(evidence(c)) for c in candidates}
     for c in candidates:
         scored = {"가장 높은 점수": _top(c)} if c.categories else {}
         for key, score in (scored | c.categories | c.scores).items():
@@ -202,9 +201,6 @@ def compare(
                 continue
             row = items.setdefault(key, [(0, 0)] * 4)
             row[score] = (row[score][0] + hits[c.name], row[score][1] + 1)
-        for kind in set(evidence(c)) or {"없음"}:
-            got = kinds.get(kind, (0, 0))
-            kinds[kind] = (got[0] + hits[c.name], got[1] + 1)
     return Comparison(
         clips=len(clips),
         groups=groups,
@@ -217,8 +213,19 @@ def compare(
             key=lambda c: (-_top(c), c.start or 0.0),
         ),
         items=items,
-        evidence=kinds,
+        evidence={
+            kind: (
+                _count(hits[c.name] for c in candidates if kind in kinds[c.name]),
+                _count(hits[c.name] for c in candidates if kind not in kinds[c.name]),
+            )
+            for kind in sorted(set[str]().union(*kinds.values()))
+        },
     )
+
+
+def _count(hits: Iterable[bool]) -> tuple[int, int]:
+    got = list(hits)
+    return sum(got), len(got)
 
 
 def _ratio(hit: int, total: int) -> str:
@@ -259,10 +266,10 @@ def report(found: Comparison, names: bool = False) -> str:
         "",
         "## 근거의 종류마다 클립을 맞힌 비율",
         "",
-        "| 근거 | 클립과 겹친 후보 |",
-        "|---|---|",
+        "| 근거 | 있는 후보 가운데 클립과 겹친 것 | 없는 후보 가운데 |",
+        "|---|---|---|",
     ]
-    out += [f"| {kind} | {_ratio(*cell)} |" for kind, cell in sorted(found.evidence.items())]
+    out += [f"| {k} | {_ratio(*had)} | {_ratio(*no)} |" for k, (had, no) in found.evidence.items()]
     out += ["", f"## 잡은 클립 ({len(found.caught)}곳)", ""]
     out += [f"- {where(g)}: 가장 높은 후보 {score}점" for g, score in found.caught]
     out += ["", f"## 놓친 클립 ({len(found.missed)}곳)", ""]
@@ -403,26 +410,36 @@ def _lines(workspace: Path, source_id: str) -> list[TranscriptLine]:
 def compare_workspace(
     workspace: Path, source_id: str, clips: Sequence[dict[str, Any]]
 ) -> Comparison:
-    """작업 폴더의 후보를 클립 파일에 대 본다. 근거의 종류는 런타임이 잰 신호와 받아쓰기에서 낸다."""
-    rt = Runtime(workspace)
-    candidates = [c for c in rt.list_candidates(source_id) if c.start is not None]
+    """작업 폴더의 후보를 클립 파일에 대 본다.
+
+    근거의 종류는 에이전트가 적은 말이 아니라 런타임이 후보 구간에서 잰 숫자와 받아쓰기로 가른다. 실제 후보의
+    근거 칸에는 거의 모두 "채팅"이 적혀 있어서 그 말로는 갈리지 않았다. 문턱값을 감으로 정하지 않으려고
+    채팅, 소리, 후원은 이 원고의 후보 가운데 위쪽 절반인지로 본다(후보가 길어서 후원이 하나라도 있는 후보가 거의 전부다).
+    """
+    candidates = [c for c in Runtime(workspace).list_candidates(source_id) if c.start is not None]
     lines = _lines(workspace, source_id)
-    with open(rt.workspace.source_dir(source_id) / MEASURES_FILE, encoding="utf-8") as f:
-        loud = [row["loudness"] for row in map(json.loads, f) if row["loudness"] is not None]
-    kinds = {SURGE: "채팅", DONATION: "후원", LOUDNESS: "소리"}
-    chat = rt.read_chat(source_id, float("-inf"), float("inf"))
-    events = Analysis(lines, chat, tuple(kinds), loud).events
+
+    def above(measure: str) -> set[str]:
+        got = {c.name: v for c in candidates if (v := c.measures.get(measure)) is not None}
+        middle = median(got.values()) if got else 0.0
+        return {name for name, v in got.items() if v > middle}
+
+    chat, loud, gifts = above("chat_surge"), above("loudness_surge"), above("donations")
 
     def evidence(c: Candidate) -> list[str]:
-        first, last = c.lines.first, c.lines.last
-        found = [
-            name
-            for signal, name in kinds.items()
-            if any(e.first <= last and e.last >= first for e in events[signal])
+        return [
+            kind
+            for kind, has in [
+                ("채팅이 몰림(후보 가운데 위쪽 절반)", c.name in chat),
+                ("소리가 커짐(후보 가운데 위쪽 절반)", c.name in loud),
+                ("후원이 많음(후보 가운데 위쪽 절반)", c.name in gifts),
+                (
+                    "스트리머가 짚음(편집자, 클립 같은 말)",
+                    any(POINTED.search(x.text) for x in lines[c.lines.first - 1 : c.lines.last]),
+                ),
+            ]
+            if has
         ]
-        if any(POINTED.search(line.text) for line in lines[first - 1 : last]):
-            found.append("스트리머가 짚음")
-        return found
 
     spans = [Span(c["start"], c["end"], c["title"]) for c in clips]
     return compare(candidates, spans, lines[-1].end if lines else 0.0, evidence)
