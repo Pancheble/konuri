@@ -10,6 +10,7 @@ from typing import Literal
 Platform = Literal["chzzk", "soop"]
 VideoKind = Literal["replay", "upload", "clip"]
 ChatKind = Literal["chat", "donation", "subscription", "emoticon"]
+ClipOrder = Literal["popular", "recent"]
 
 
 @dataclass(frozen=True)
@@ -46,6 +47,19 @@ class Video:
     parts: list[VideoPart]
     clipped_from: str | None = None
     clipped_at: float | None = None
+
+
+@dataclass(frozen=True)
+class Clip:
+    """클립 하나. `clipped_from`과 `clipped_at`은 다시보기가 아직 없거나 연결이 비어 있으면 None."""
+
+    platform: Platform
+    id: str
+    title: str
+    duration: float
+    created_at: datetime
+    clipped_from: str | None
+    clipped_at: float | None
 
 
 @dataclass(frozen=True)

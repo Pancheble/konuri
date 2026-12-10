@@ -2,16 +2,31 @@
 
 import json
 import re
+import urllib.parse
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
+from itertools import islice
 from typing import Any
 
 from konuri_platforms.errors import ChatUnavailable, LoginRequired, PlatformError, VideoNotFound
 from konuri_platforms.http import DEFAULT_INTERVAL, Fetch, Http, urllib_fetch
-from konuri_platforms.types import Channel, ChatKind, ChatMessage, Video, VideoPart
+from konuri_platforms.types import (
+    Channel,
+    ChatKind,
+    ChatMessage,
+    Clip,
+    ClipOrder,
+    Video,
+    VideoPart,
+)
 
 API = "https://api.chzzk.naver.com/service"
 PLAY = "https://play.vod.naver.com/v3/playback"
+CARD = "https://creatorhub-api.naver.com/api/v9.0/clipviewer/card?serviceType=CHZZK&seedMediaId="
+CLIP_PAGE = 50  # 채널의 클립 목록 한 쪽 크기
+_SOURCE = re.compile(r"/video/(\d+)\?(?:.*&)?currentTime=(\d+(?:\.\d+)?)")
+_ORDERS: dict[ClipOrder, str] = {"popular": "POPULAR", "recent": "RECENT"}
 KST = timezone(timedelta(hours=9))
 _REF = re.compile(r"(?:(?:https?://)?chzzk\.naver\.com/video/)?(\d+)(?:[/?#].*)?")
 _KINDS: dict[int, ChatKind] = {1: "chat", 10: "donation", 11: "subscription"}
@@ -74,6 +89,25 @@ def parse_chat(raw: dict[str, Any]) -> ChatMessage | None:
         amount=extras.get("payAmount"),
         hidden=raw.get("messageStatusType") != "NORMAL",
     )
+
+
+def parse_clip_card(body: dict[str, Any], media_id: str) -> tuple[str | None, float | None]:
+    """클립 카드에서 (클립이 나온 다시보기 번호, 그 다시보기에서의 초).
+
+    다시보기가 아직 없으면(링크가 라이브로 가거나 없다) 둘 다 None. 없는 `media_id`를 넣으면
+    추천 카드가 오니 `mediaId`가 같은지 본다(docs/platforms/chzzk.md "클립이 나온 다시보기와 초").
+    """
+    try:
+        content = body["body"]["card"]["content"]
+    except (KeyError, TypeError):
+        return None, None
+    if content.get("mediaId") != media_id:
+        return None, None
+    for link in content.get("extraLinks", []):
+        match = _SOURCE.search(str(link.get("link"))) if link.get("type") == "TEXT" else None
+        if match:
+            return match.group(1), float(match.group(2))
+    return None, None
 
 
 class Chzzk:
@@ -154,9 +188,12 @@ class Chzzk:
         video = video or self.video(ref)
         if not video.has_chat:
             raise ChatUnavailable(f"다시보기 채팅이 없다: {video.id}")
-        cursor = 0
+        yield from self._chat_pages(video.id, 0)
+
+    def _chat_pages(self, no: str, cursor: int) -> Iterator[ChatMessage]:
+        """`cursor`(밀리초) 뒤의 채팅을 끝까지 넘겨 가며 준다."""
         while True:
-            content = self._content(f"{API}/v1/videos/{video.id}/chats?playerMessageTime={cursor}")
+            content = self._content(f"{API}/v1/videos/{no}/chats?playerMessageTime={cursor}")
             for raw in content["videoChats"]:
                 message = parse_chat(raw)
                 if message:
@@ -166,3 +203,68 @@ class Chzzk:
                 return
             # ponytail: 한 밀리초에 쪽 전체가 걸치면 next == cursor라 1ms 건너뛴다. 실제로 본 적 없다
             cursor = max(next_time, cursor + 1)
+
+    def _clip_pages(self, channel_id: str, order: ClipOrder, size: int) -> Iterator[dict[str, Any]]:
+        """채널의 클립 목록 항목을 플랫폼이 주는 순서대로, 끝까지 넘겨 가며 준다."""
+        query = {"filterType": "ALL", "orderType": _ORDERS[order], "size": str(size)}
+        while True:
+            url = f"{API}/v1/channels/{channel_id}/clips?{urllib.parse.urlencode(query)}"
+            content = self._content(url)
+            yield from content["data"]
+            nxt = content["page"]["next"]
+            if not nxt:
+                return
+            query |= {k: str(v) for k, v in nxt.items()}  # 인기순은 readCount도 같이 넣는다
+
+    def _clip(self, raw: dict[str, Any]) -> Clip:
+        status, body = self._http.get(CARD + raw["videoId"])
+        if status != 200:
+            raise PlatformError(f"클립 카드: HTTP {status} ({raw['clipUID']})")
+        clipped_from, clipped_at = parse_clip_card(body, raw["videoId"])
+        return Clip(
+            platform="chzzk",
+            id=raw["clipUID"],
+            title=raw["clipTitle"],
+            duration=float(raw["duration"]),
+            created_at=_kst(raw["createdDate"]),
+            clipped_from=clipped_from,
+            clipped_at=clipped_at,
+        )
+
+    def clips(self, channel_id: str, order: ClipOrder = "popular", count: int = 20) -> list[Clip]:
+        """채널의 클립을 인기순이나 최신순으로 `count`개. 클립마다 카드를 받아 나온 곳을 채운다."""
+        raws = islice(self._clip_pages(channel_id, order, min(count, CLIP_PAGE)), count)
+        return [self._clip(raw) for raw in raws]
+
+    def video_clips(self, ref: str, video: Video | None = None) -> list[Clip]:
+        """그 원고에서 나온 클립, 최신순. 채널의 클립을 최신순으로 넘기다 방송 시작 전에 만든 클립에서 멈춘다.
+
+        다시보기를 보고 나중에 만든 클립도 있어서 방송이 끝난 뒤 만든 것도 카드로 확인한다.
+        """
+        video = video or self.video(ref)
+        found: list[Clip] = []
+        for raw in self._clip_pages(video.channel.id, "recent", CLIP_PAGE):
+            if _kst(raw["createdDate"]) < video.started_at:
+                break
+            clip = self._clip(raw)
+            if clip.clipped_from == video.id:
+                found.append(clip)
+        return found
+
+    def clip_chats(self, clip: Clip) -> list[ChatMessage]:
+        """클립 구간의 채팅. 클립이 가리키는 다시보기에서 받는다. `time`은 클립 처음부터 센 초.
+
+        다시보기와의 연결이 비어 있거나 다시보기가 내려갔으면 빈 목록.
+        """
+        if clip.clipped_from is None or clip.clipped_at is None:
+            return []
+        start, end = clip.clipped_at, clip.clipped_at + clip.duration
+        found: list[ChatMessage] = []
+        try:
+            for message in self._chat_pages(clip.clipped_from, int(start * 1000)):
+                if message.time > end:
+                    break
+                found.append(replace(message, time=message.time - start))
+        except VideoNotFound:
+            return []
+        return found

@@ -24,6 +24,7 @@ from konuri.contract import (
     JobState,
     LineRange,
     Piece,
+    QueryResult,
     SearchResult,
     Source,
     SourceKind,
@@ -57,11 +58,14 @@ from konuri.contract.workspace import (
 from konuri.materials import extract_audio
 from konuri.materials.capture import montage, scene_changes, write_png
 from konuri.materials.signals import SIGNALS, Analysis, loudness, split_pieces
+from konuri.runtime.query import query
 
 PIECE_TOKENS = 8000
 """조각 하나에 넣는 받아쓰기 토큰 수의 기본값."""
 CAPTURE_LIMIT = 12
 """한 번에 돌려주는 화면 캡처 장수의 기본값."""
+QUERY_LIMIT = 200
+"""재료에 묻는 SQL이 한 번에 돌려주는 줄 수의 기본값."""
 
 
 class Runtime:
@@ -73,6 +77,7 @@ class Runtime:
         references: Sequence[ReferenceSource] = (),
         piece_tokens: int = PIECE_TOKENS,
         capture_limit: int = CAPTURE_LIMIT,
+        query_limit: int = QUERY_LIMIT,
         signals: Collection[str] = SIGNALS,
     ) -> None:
         """signals: 조각 머리말에 붙일 신호(`konuri.materials.signals.SIGNALS`에서 고른다)."""
@@ -83,6 +88,7 @@ class Runtime:
         self.references = list(references)
         self.piece_tokens = piece_tokens
         self.capture_limit = capture_limit
+        self.query_limit = query_limit
         self.signals = tuple(signals)
         self._analyses: dict[str, tuple[tuple[int | None, ...], Analysis]] = {}
         self._threads: dict[str, threading.Thread] = {}
@@ -186,6 +192,36 @@ class Runtime:
         with open(path, encoding="utf-8") as f:
             chat = [ChatMessage(**json.loads(row)) for row in f]
         return [m for m in chat if start <= m.time <= end]
+
+    def query(self, source_id: str, sql: str) -> QueryResult:
+        """재료에 읽기 전용 SQL로 묻기: 채팅과 받아쓰기를 직접 세고 뽑는다. SELECT 하나만 된다.
+
+        반응을 근거로 적기 전에 의심스러우면 이걸로 직접 센다(예: 구간의 채팅을 올린 사람 수, 많이 나온 말).
+        오류는 그대로 돌려주니 읽고 고쳐 다시 묻는다. 줄 수에 상한이 있고 잘렸으면 truncated가 True다.
+
+        표(시각은 모두 원고 처음부터 센 초):
+        - chat: time(재생 시각), kind(늘 NULL. 후원은 amount IS NOT NULL로 가른다),
+          author(올린 사람을 가르는 값), text(글), amount(후원 크기. 후원이 아니면 NULL.
+          치지직은 원, 숲은 별풍선 개수)
+        - transcript: number(줄 번호), start, end, text, speaker(없으면 NULL), uncertain(자신 없는 줄이면 1)
+        - measures: 런타임이 30초 창마다 잰 숫자. 잰 숫자 파일이 있는 원고에만 있다. *_usual은 앞뒤 10분의
+          중앙값(평소값)이다. start, end(창의 장면 시각. 채팅은 25초 당겨 세고 후원은 당기지 않는다),
+          chatters(채팅을 올린 사람 수, 창 안에서 한 사람은 한 번), chatters_usual,
+          donations(후원 건수), donations_usual, donation_amount(창 안 후원 크기의 합),
+          donation_size_usual(앞뒤 10분 안 후원 하나의 보통 크기, 근처에 후원이 없으면 NULL),
+          loudness(창에서 가장 큰 1초의 크기, dBFS, 소리가 없으면 -100), loudness_usual.
+          채팅이 없는 원고는 채팅·후원 열이, 소리가 끝난 뒤의 창은 소리 열이 NULL이다.
+        함수: SQLite 기본 함수에 median(x)를 더했다. 집계로도, 움직이는 창으로도 쓴다.
+        움직이는 평균은 avg(x) OVER (ORDER BY ... ROWS BETWEEN 5 PRECEDING AND CURRENT ROW).
+        """
+        folder = self.workspace.source_dir(source_id)
+        return query(
+            self._transcript(source_id),
+            folder / CHAT_FILE,
+            folder / MEASURES_FILE,
+            sql,
+            self.query_limit,
+        )
 
     def capture(self, source_id: str, lines: LineRange) -> Capture:
         """화면 캡처 꺼내기: 장면(받아쓰기 줄 범위)에서 화면이 바뀐 곳을 뽑아 한 장에 모은다.
