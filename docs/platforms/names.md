@@ -57,11 +57,35 @@ konuri의 말로 "원고"인 것을 라이브러리는 `Video`라고 부른다. 
 | `name` | `str` | 스트리머 이름 | `channelName` | `writer_nick`·`user_nick`·`userNick` |
 | `image_url` | `str`, 없으면 `None` | 프로필 그림 | `channelImageUrl` | `profile_image`·`profileImage` |
 
+### `Clip`: 클립 하나
+
+채널의 클립 목록과 "원고에서 나온 클립"이 돌려주는 것. 클립 자체의 정보는 `Video`(숲 `view`)로도 받을 수 있지만, 목록에서 바로 쓰는 것만 추렸다.
+
+| 통일된 이름 | 타입 | 뜻 | 치지직 | 숲 |
+|---|---|---|---|---|
+| `platform` | `"chzzk"`, `"soop"` | 플랫폼 | | |
+| `id` | `str` | 클립 주소에 있는 것 | `clipUID` | `title_no`·`titleNo` |
+| `title` | `str` | 제목 | `clipTitle` | `title` |
+| `duration` | `float` 초 | 클립 길이 | `duration`(초) | `total_file_duration`(밀리초) ÷ 1000 |
+| `created_at` | `datetime` | 클립을 만든 시각 | `createdDate` | 목록의 `regDate` |
+| `clipped_from` | `str`, 없으면 `None` | 클립이 나온 다시보기의 `id`. 다시보기가 아직 없거나 연결이 비어 있으면 `None` | 클립 카드 `extraLinks`의 `TEXT` 링크 `…/video/{videoNo}` | `original_vod` |
+| `clipped_at` | `float` 초, 없으면 `None` | 그 다시보기의 처음부터 센, 클립이 시작하는 곳 | 같은 링크의 `currentTime` | `clip_seek_time` |
+
+정렬(`ClipOrder`): `"popular"`는 치지직 `orderType=POPULAR`, 숲 `orderBy=read_cnt`(조회수). `"recent"`는 치지직 `RECENT`, 숲 `reg_date`. 순서는 플랫폼이 주는 대로 쓴다.
+
+라이브러리가 하는 일:
+
+| 메서드 | 하는 일 |
+|---|---|
+| `clips(채널, order, count)` | 채널의 클립을 `count`개. 목록에 나온 곳이 없어서 클립마다 치지직은 클립 카드, 숲은 원고 정보를 한 번씩 더 받는다 |
+| `video_clips(원고)` | 그 원고에서 나온 클립. 채널의 클립을 최신순으로 넘기다가 `created_at`이 원고의 `started_at`보다 앞인 클립이 나오면 멈추고, `clipped_from`이 그 원고인 것만 남긴다. 다시보기를 보고 나중에 만든 클립도 있어서 방송이 끝난 뒤 만든 것도 확인한다. 없으면 빈 목록 |
+| `clip_chats(클립)` | 클립 구간의 채팅(`ChatMessage`). **`time`은 클립 처음부터 센 초**다. 숲은 클립이 갖고 있는 채팅을 읽는다(`t`가 이미 클립 처음부터다). 치지직은 `clipped_from` 다시보기의 채팅을 `clipped_at`부터 `clipped_at + duration`까지 받아 `clipped_at`을 뺀다. 연결이 비었거나 다시보기가 내려갔거나(HTTP 404) 채팅이 없는 클립은 빈 목록 |
+
 ### `ChatMessage`: 채팅 하나
 
 | 통일된 이름 | 타입 | 뜻 | 치지직 | 숲 |
 |---|---|---|---|---|
-| `time` | `float` 초 | **영상의 재생 시각** | `playerMessageTime`(밀리초) ÷ 1000 | `VideoPart.offset` + `<t>`(초) |
+| `time` | `float` 초 | **영상의 재생 시각**(클립 채팅이면 클립 처음부터) | `playerMessageTime`(밀리초) ÷ 1000 | `VideoPart.offset` + `<t>`(초) |
 | `sent_at` | `datetime`, 없으면 `None` | 실제로 친 시각 | `messageTime`(epoch 밀리초) | 없음. `file_start` + `<t>`로 구할 수 있다 |
 | `kind` | `"chat"`, `"donation"`, `"subscription"`, `"emoticon"` | 종류 | `messageTypeCode` 1, 10, 11 | 태그 `chat`, `balloon`, `ogq` |
 | `text` | `str` | 내용. 없으면 빈 글자열 | `content` | `<m>` |
@@ -147,9 +171,9 @@ konuri의 말로 "원고"인 것을 라이브러리는 `Video`라고 부른다. 
 | 치지직 다시보기 채팅 | 응답의 `nextPlayerMessageTime`을 다음 `playerMessageTime`으로 | `nextPlayerMessageTime`이 `null` |
 | 숲 다시보기 채팅 | 파일마다 `startTime`을 300초(`chat_duration`)씩 올린다 | 그 파일의 `duration`을 넘김. 중간의 404는 빈 구간 |
 | 치지직 다시보기 목록 | `page`를 0부터 올린다 | `page == totalPages - 1` |
-| 치지직 클립·방송 목록 | 응답의 `page.next`를 쿼리에 넣는다 | `page.next`가 `null` |
+| 치지직 클립·방송 목록 | 응답의 `page.next`(`{clipUID}`, 인기순은 `readCount`도)를 키 그대로 쿼리에 넣는다. 다음 쪽은 그 클립 **뒤**부터 온다 | `page.next`가 `null` |
 | 치지직 검색 | `offset`을 `size`만큼 올린다 | 받은 것이 `size`보다 적음 |
-| 숲 다시보기 목록 | `page`를 1부터 올린다 | `currentPage == totalPages` |
+| 숲 다시보기 목록, 클립 목록 | `page`를 1부터 올린다 | `currentPage == totalPages` |
 
 ## 오류
 

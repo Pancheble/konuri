@@ -160,6 +160,7 @@ def test_mcp_tools_are_wired(tmp_path: Path, sample: Path) -> None:
                 "read_lines",
                 "search",
                 "read_chat",
+                "query",
                 "capture",
                 "write_node",
                 "read_node",
@@ -167,9 +168,12 @@ def test_mcp_tools_are_wired(tmp_path: Path, sample: Path) -> None:
                 "read_digest",
                 "write_digest",
                 "read_source",
-                "read_memo",
-                "write_memo",
                 "mark_used",
+                "read_memory_index",
+                "read_memory",
+                "write_memory",
+                "delete_memory",
+                "promote_memory",
             }
             added = await client.call_tool("add_source", {"location": str(sample)})
             job_id: str = content(added)["id"]
@@ -223,7 +227,7 @@ def test_mcp_procedure_prompt(tmp_path: Path) -> None:
             assert text.startswith(PROCEDURE) and "/a.mp4" in text and "곰" in text
             # 절차는 붙은 도구를 모두 말하고, 붙지 않은 도구는 "있으면 쓴다"는 것만 말한다.
             tools = {t.name for t in (await client.list_tools()).tools}
-            named = set(re.findall(r"[a-z]+(?:_[a-z]+)+|search|descend|capture", PROCEDURE))
+            named = set(re.findall(r"[a-z]+(?:_[a-z]+)+|search|descend|capture|query", PROCEDURE))
             assert tools <= named and named - tools <= set(NOT_YET)
 
     asyncio.run(go())

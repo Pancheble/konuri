@@ -7,9 +7,10 @@ from typing import Any
 
 import numpy as np
 import pytest
+from test_memory import person, term
 from test_runtime import wait_done
 
-from konuri.contract import StreamerMemo
+from konuri.contract import MemoryPlace
 from konuri.materials import FileFetcher
 from konuri.materials.asr import RATE, Segment, SpeechEngine, default_engine
 from konuri.runtime import Runtime
@@ -208,25 +209,29 @@ class Recorder:
         return []
 
 
-@pytest.mark.parametrize(("on", "expected"), [(False, []), (True, ["밥 하", "토끼구름", "냥냥"])])
-def test_런타임은_힌트를_켜면_스트리머_메모의_고유명사를_넘긴다(
+@pytest.mark.parametrize(("on", "expected"), [(False, []), (True, ["토끼구름", "밥 하"])])
+def test_런타임은_힌트를_켜면_스트리머_메모리의_고유명사를_넘긴다(
     tmp_path: Path, sample: Path, on: bool, expected: list[str]
 ) -> None:
+    first = Runtime(tmp_path / "ws", fetchers=[FileFetcher()], extractor=Recorder())
+    sid = wait_done(first, first.add_source(str(sample), "곰").id).source_id
+    first.write_memory(sid, MemoryPlace.STREAMER, term())
+    first.write_memory(sid, MemoryPlace.STREAMER, person("토끼구름"))
+    first.write_memory(sid, MemoryPlace.EDITOR, term("편집자만 아는 말"))
+    again = tmp_path / "다른 원고.wav"
+    again.write_bytes(sample.read_bytes())
     recorder = Recorder()
     rt = Runtime(tmp_path / "ws", fetchers=[FileFetcher()], extractor=recorder, hints=on)
-    rt.read_memo("곰")
-    rt.write_memo(
-        StreamerMemo(
-            "곰", "# 곰\n밈: 밥 하\n- 고정 시청자: 토끼구름, 냥냥\n\n## 쓴 장면\n- 0:01 밥"
-        )
-    )
-    job = wait_done(rt, rt.add_source(str(sample), "곰").id)
+    job = wait_done(rt, rt.add_source(str(again), "곰").id)
     assert recorder.hints == [expected]
     assert job.step == "끝: 받아쓰기 0줄, 조각 0개. 화자 분리를 못 했어요"
 
 
-def test_런타임은_메모가_없으면_힌트_없이_돈다(tmp_path: Path, sample: Path) -> None:
+@pytest.mark.parametrize("streamer", [None, "메모리 없는 스트리머"])
+def test_런타임은_메모리가_없으면_힌트_없이_돈다(
+    tmp_path: Path, sample: Path, streamer: str | None
+) -> None:
     recorder = Recorder()
     rt = Runtime(tmp_path / "ws", fetchers=[FileFetcher()], extractor=recorder, hints=True)
-    wait_done(rt, rt.add_source(str(sample), "없는 스트리머").id)
+    wait_done(rt, rt.add_source(str(sample), streamer).id)
     assert recorder.hints == [[]]

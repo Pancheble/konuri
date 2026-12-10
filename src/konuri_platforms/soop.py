@@ -4,13 +4,26 @@ import re
 import xml.etree.ElementTree as ET
 from collections.abc import Iterator
 from datetime import datetime, timedelta, timezone
+from itertools import islice
 from typing import Any
 
 from konuri_platforms.errors import ChatUnavailable, LoginRequired, PlatformError, VideoNotFound
 from konuri_platforms.http import DEFAULT_INTERVAL, Fetch, Http, Post, urllib_fetch, urllib_post
-from konuri_platforms.types import Channel, ChatKind, ChatMessage, Video, VideoKind, VideoPart
+from konuri_platforms.types import (
+    Channel,
+    ChatKind,
+    ChatMessage,
+    Clip,
+    ClipOrder,
+    Video,
+    VideoKind,
+    VideoPart,
+)
 
 VIEW = "https://api.m.sooplive.com/station/video/a/view"
+CLIPS = "https://api-channel.sooplive.com/v1.3/channel/{}/vod/clip"
+CLIP_PAGE = 20  # 되는 값이 정해져 있다(20, 30, 60은 되고 3, 5, 10은 CHA0002)
+_ORDERS: dict[ClipOrder, str] = {"popular": "read_cnt", "recent": "reg_date"}
 KST = timezone(timedelta(hours=9))
 CHAT_SPAN = 300  # 채팅 한 구간의 길이(초). 원고 정보의 chat_duration이 늘 300이었다
 _REF = re.compile(
@@ -145,3 +158,52 @@ class Soop:
         if status != 200:
             raise PlatformError(f"HTTP {status} ({url})")
         yield from parse_chats(body, offset)
+
+    def _clip_pages(self, channel_id: str, order: ClipOrder) -> Iterator[dict[str, Any]]:
+        """채널의 클립 목록 항목을 플랫폼이 주는 순서대로, 끝까지 넘겨 가며 준다."""
+        page = 1
+        while True:
+            url = f"{CLIPS.format(channel_id)}?orderBy={_ORDERS[order]}&perPage={CLIP_PAGE}&page={page}"
+            status, body = self._http.get(url)
+            if status != 200 or "contents" not in body:
+                raise PlatformError(f"HTTP {status}: {body} ({url})")
+            yield from body["contents"]
+            if body["meta"]["currentPage"] >= body["meta"]["totalPages"]:
+                return
+            page += 1
+
+    def _clip(self, raw: dict[str, Any]) -> Clip:
+        """목록에는 나온 곳이 없어서 클립마다 원고 정보(`original_vod`, `clip_seek_time`)를 받는다."""
+        video = self.video(str(raw["titleNo"]))
+        return Clip(
+            platform="soop",
+            id=video.id,
+            title=video.title,
+            duration=video.duration,
+            created_at=_kst(raw["regDate"]),
+            clipped_from=video.clipped_from,
+            clipped_at=video.clipped_at,
+        )
+
+    def clips(self, channel_id: str, order: ClipOrder = "popular", count: int = 20) -> list[Clip]:
+        """채널의 클립을 인기순(조회수)이나 최신순으로 `count`개."""
+        return [self._clip(raw) for raw in islice(self._clip_pages(channel_id, order), count)]
+
+    def video_clips(self, ref: str, video: Video | None = None) -> list[Clip]:
+        """그 원고에서 나온 클립, 최신순. 채널의 클립을 최신순으로 넘기다 방송 시작 전에 만든 클립에서 멈춘다."""
+        video = video or self.video(ref)
+        found: list[Clip] = []
+        for raw in self._clip_pages(video.channel.id, "recent"):
+            if _kst(raw["regDate"]) < video.started_at:
+                break
+            clip = self._clip(raw)
+            if clip.clipped_from == video.id:
+                found.append(clip)
+        return found
+
+    def clip_chats(self, clip: Clip) -> list[ChatMessage]:
+        """클립이 갖고 있는 채팅. `time`은 클립 처음부터 센 초. 채팅이 없는 클립은 빈 목록."""
+        try:
+            return list(self.chats(clip.id))
+        except ChatUnavailable:
+            return []

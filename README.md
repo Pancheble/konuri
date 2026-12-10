@@ -31,7 +31,7 @@ claude mcp add --scope user konuri -- uv run --directory /path/to/konuri konuri 
 | `--engine` | 기계에 맞춰 | 받아쓰기 엔진. 애플 실리콘 맥은 `mlx-whisper`, 그 밖은 `faster-whisper` |
 | `--model` | Whisper large-v3-turbo | 받아쓰기 모델 |
 | `--speakers` | 꺼짐 | 화자 분리(pyannote community-1). `konuri[speakers]`로 깔고 Hugging Face에서 약관에 동의한 뒤 로그인해야 해요. 모델을 못 받으면 화자 없이 받아쓰고 작업 상태에 알려 줘요 |
-| `--hints` | 꺼짐 | 스트리머 메모의 고유명사를 받아쓰기에 힌트로 줘요. 재 보니 없는 말을 지어내서 기본은 꺼 뒀어요(ADR-0008) |
+| `--hints` | 꺼짐 | 스트리머 메모리의 고유명사(`term`, `person` 문서 이름)를 받아쓰기에 힌트로 줘요. 재 보니 없는 말을 지어내서 기본은 꺼 뒀어요(ADR-0008) |
 
 - 처음 받아쓰기할 때 받아쓰기 모델을 내려받아요(약 1.6GB).
 - 받아쓰기는 말이 있는 곳만 30초씩 묶어 돌리고, 끊기면 하던 덩어리부터 이어서 돌아요. 맥에서 5시간 원고에 약 N분, 메모리 약 NGB가 들어요(`docs/bench/asr.md`).

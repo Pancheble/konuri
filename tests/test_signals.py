@@ -3,16 +3,32 @@
 닉네임은 지어낸 것이다.
 """
 
+import json
 import random
 import re
+import wave
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from konuri.contract import ChatMessage, LineRange, Piece, Source, TranscriptLine
 from konuri.contract.plugins import Fetched
-from konuri.materials.signals import SIGNALS, STRUCTURE, normalize, split_reactions
+from konuri.contract.workspace import MEASURES_FILE
+from konuri.materials.signals import (
+    DONATION,
+    LOUDNESS,
+    SIGNALS,
+    SILENT_DB,
+    STRUCTURE,
+    SURGE,
+    Analysis,
+    Event,
+    loudness,
+    normalize,
+    split_reactions,
+)
 from konuri.runtime import Runtime
 from test_runtime import wait_done
 
@@ -167,7 +183,7 @@ def test_signals_can_be_switched(tmp_path: Path, sample: Path) -> None:
     assert piece.signals and all("말이 없음" in s or "말함" in s for s in piece.signals)
     assert piece.chat.repeats  # 줄인 채팅은 신호가 아니라 그대로 붙는다
     with pytest.raises(ValueError, match="없는 신호"):
-        Runtime(tmp_path, signals=["loudness"])
+        Runtime(tmp_path, signals=["volume"])
 
 
 def test_source_without_chat_gets_only_structure(tmp_path: Path, sample: Path) -> None:
@@ -178,3 +194,118 @@ def test_source_without_chat_gets_only_structure(tmp_path: Path, sample: Path) -
         "줄 120~121 사이에 20초 말이 없음",
     ]
     assert piece.chat.repeats == [] and piece.chat.samples == []
+
+
+# 채팅 급증, 후원, 소리 크기: 근처의 평소 대비로 잰다(#51). 30초 창 w의 장면은 채팅 시각 w*30+25부터다.
+
+
+def crowd(windows: Sequence[int], people: Callable[[int], int], tag: str = "") -> list[ChatMessage]:
+    """창마다 people(w)명이 한 번씩 채팅한다(장면 시각 기준 창)."""
+    return [
+        ChatMessage(w * 30 + 25 + i * 25 / max(people(w), 1), f"시청자{tag}{i}", "와 진짜")
+        for w in windows
+        for i in range(people(w))
+    ]
+
+
+WINDOWS = range(240)  # 받아쓰기 2시간
+
+
+def surges(chat: list[ChatMessage]) -> list[Event]:
+    return Analysis(transcript(), chat, [SURGE]).events[SURGE]
+
+
+def at(events: list[Event], w: int) -> bool:
+    line = scene_line(w * 30 + 10)
+    return any(e.first <= line <= e.last for e in events)
+
+
+def test_one_person_spamming_is_not_a_surge() -> None:
+    chat = crowd(WINDOWS, lambda w: 5)
+    chat += [ChatMessage(100 * 30 + 25 + i * 0.4, "도배꾼", f"도배 {i}") for i in range(60)]
+    assert surges(chat) == []
+
+
+def test_slowly_growing_audience_is_not_a_surge() -> None:
+    assert surges(crowd(WINDOWS, lambda w: 3 + w // 4)) == []  # 2시간에 3명에서 62명으로
+
+
+def test_short_reaction_in_quiet_opening_is_caught() -> None:
+    # 처음 20분은 한두 명뿐이고, 그 뒤로 40명. 원고 전체의 평균(30명쯤)으로는 8명이 안 튄다.
+    chat = crowd(WINDOWS, lambda w: (1 + w % 2 if w < 40 else 40) if w != 15 else 8)
+    found = surges(chat)
+    assert at(found, 15) and len(found) == 1
+
+
+def test_reaction_right_after_big_one_is_caught() -> None:
+    big = {100: 200, 101: 200, 104: 70}
+    found = surges(crowd(WINDOWS, lambda w: big.get(w, 20)))
+    assert at(found, 100) and at(found, 104) and len(found) == 2
+
+
+def test_donations_more_or_bigger_than_nearby() -> None:
+    chat = crowd(WINDOWS, lambda w: 5)
+    # 평소: 4분마다 1000원. 장면 창 120에 10만 원 하나, 창 160에 1000원 여덟 개.
+    chat += [ChatMessage(w * 30, "후원자", "", 1000) for w in range(0, 240, 8)]
+    chat += [ChatMessage(121 * 30 + 5, "큰손", "", 100000)]
+    chat += [ChatMessage(161 * 30 + i, f"후원자{i}", "", 1000) for i in range(8)]
+    found = Analysis(transcript(), sorted(chat, key=lambda m: m.time), [DONATION])
+    texts = [e.text for e in found.events[DONATION]]
+    assert len(texts) == 2, texts
+    assert "평소보다 큰 후원(1건)" in texts[0] and at(found.events[DONATION][:1], 121)
+    assert "평소보다 많은 후원(8건)" in texts[1] and at(found.events[DONATION][1:], 161)
+
+
+def test_loudness_spikes_and_sudden_quiet() -> None:
+    loud = [-30.0 + (w % 3) * 0.5 for w in WINDOWS]
+    loud[50], loud[90] = -12.0, -70.0
+    found = Analysis(transcript(), [], [LOUDNESS], loud).events[LOUDNESS]
+    assert [e.text.split("에 ", 1)[1] for e in found] == [
+        "소리가 커짐(근처 평소보다 18dB)",
+        "소리가 갑자기 작아짐(근처 평소보다 40dB)",
+    ]
+    assert at(found[:1], 50) and at(found[1:], 90)
+
+
+def test_loudness_reads_loudest_second_of_each_window(tmp_path: Path) -> None:
+    path = tmp_path / "audio.wav"
+    rate = 16000
+    t = np.arange(rate * 60) / rate
+    x = 0.01 * np.sin(2 * np.pi * 440 * t)
+    x[rate * 40 : rate * 41] *= 10  # 두 번째 창에 1초만 20dB 크다
+    with wave.open(str(path), "wb") as f:
+        f.setnchannels(1)
+        f.setsampwidth(2)
+        f.setframerate(rate)
+        f.writeframes((x * 32767).astype("<i2").tobytes())
+    first, second = loudness(path)
+    assert second - first == pytest.approx(20, abs=0.5)
+
+
+def test_without_chat_only_sound_and_structure_run() -> None:
+    loud = [-30.0] * 240
+    loud[50] = -10.0
+    found = Analysis(transcript(), [], SIGNALS, loud)
+    assert {s for s, events in found.events.items() if events} == {LOUDNESS, STRUCTURE}
+    assert found.measures[0]["chatters"] is None and found.measures[0]["loudness"] == -30.0
+
+
+def test_measures_file_is_left_in_source_folder(tmp_path: Path, sample: Path) -> None:
+    rt, sid = loaded(tmp_path, sample, chat() + [ChatMessage(400, "후원자", "", 5000)])
+    path = rt.workspace.source_dir(sid) / MEASURES_FILE
+    rows = [json.loads(x) for x in path.read_text().splitlines()]
+    assert list(rows[0]) == [
+        "start",
+        "end",
+        "chatters",
+        "chatters_usual",
+        "donations",
+        "donations_usual",
+        "donation_amount",
+        "donation_size_usual",
+        "loudness",
+        "loudness_usual",
+    ]
+    assert rows[1]["start"] == 30 and rows[1]["chatters"] == 15  # 2초마다 한 줄, 글쓴이는 15명
+    assert rows[13]["donation_amount"] == 5000  # 후원은 당기지 않는다(400초 → 창 13)
+    assert rows[0]["loudness"] == SILENT_DB and rows[1]["loudness"] is None  # 샘플 소리는 0.5초

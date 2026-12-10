@@ -24,10 +24,14 @@ from konuri.contract import (
     JobState,
     LineRange,
     Piece,
+    QueryResult,
     SearchResult,
     Source,
     SourceKind,
-    StreamerMemo,
+    MemoryDoc,
+    MemoryEntry,
+    MemoryKind,
+    MemoryPlace,
     SummaryNode,
     Topic,
     TranscriptLine,
@@ -47,20 +51,25 @@ from konuri.contract.workspace import (
     DIGEST_SEEN,
     JOB_FILE,
     JOB_LOCK,
+    MEASURES_FILE,
     MEDIA_DIR,
     SOURCE_FILE,
     TRANSCRIPT_FILE,
     Workspace,
+    file_name,
     source_id,
 )
 from konuri.materials import extract_audio
 from konuri.materials.capture import montage, scene_changes, write_png
-from konuri.materials.signals import SIGNALS, Analysis, split_pieces
+from konuri.materials.signals import SIGNALS, Analysis, loudness, split_pieces
+from konuri.runtime.query import query
 
 PIECE_TOKENS = 8000
 """조각 하나에 넣는 받아쓰기 토큰 수의 기본값."""
 CAPTURE_LIMIT = 12
 """한 번에 돌려주는 화면 캡처 장수의 기본값."""
+QUERY_LIMIT = 200
+"""재료에 묻는 SQL이 한 번에 돌려주는 줄 수의 기본값."""
 
 
 class Runtime:
@@ -72,12 +81,13 @@ class Runtime:
         references: Sequence[ReferenceSource] = (),
         piece_tokens: int = PIECE_TOKENS,
         capture_limit: int = CAPTURE_LIMIT,
+        query_limit: int = QUERY_LIMIT,
         signals: Collection[str] = SIGNALS,
         hints: bool = False,
     ) -> None:
         """signals: 조각 머리말에 붙일 신호(`konuri.materials.signals.SIGNALS`에서 고른다).
 
-        hints: 스트리머 메모의 고유명사를 받아쓰기 엔진에 힌트로 준다. 재 보니 없는 말을 지어내서 기본은 끈다(ADR-0008).
+        hints: 스트리머 메모리의 고유명사(`term`, `person` 이름)를 받아쓰기 엔진에 힌트로 준다. 재 보니 없는 말을 지어내서 기본은 끈다(ADR-0008).
         """
         Analysis([], [], signals)  # 없는 신호 이름은 여기서 알린다
         self.workspace = Workspace(workspace)
@@ -86,10 +96,13 @@ class Runtime:
         self.references = list(references)
         self.piece_tokens = piece_tokens
         self.capture_limit = capture_limit
+        self.query_limit = query_limit
         self.signals = tuple(signals)
         self.hints = hints
-        self._analyses: dict[str, tuple[tuple[int, int | None], Analysis]] = {}
+        self._analyses: dict[str, tuple[tuple[int | None, ...], Analysis]] = {}
         self._threads: dict[str, threading.Thread] = {}
+        for kind in MemoryKind:  # 편집자가 고칠 수 있게 기본 템플릿을 미리 넣어 둔다.
+            self._template(kind)
 
     # 원고와 작업
 
@@ -190,6 +203,36 @@ class Runtime:
         with open(path, encoding="utf-8") as f:
             chat = [ChatMessage(**json.loads(row)) for row in f]
         return [m for m in chat if start <= m.time <= end]
+
+    def query(self, source_id: str, sql: str) -> QueryResult:
+        """재료에 읽기 전용 SQL로 묻기: 채팅과 받아쓰기를 직접 세고 뽑는다. SELECT 하나만 된다.
+
+        반응을 근거로 적기 전에 의심스러우면 이걸로 직접 센다(예: 구간의 채팅을 올린 사람 수, 많이 나온 말).
+        오류는 그대로 돌려주니 읽고 고쳐 다시 묻는다. 줄 수에 상한이 있고 잘렸으면 truncated가 True다.
+
+        표(시각은 모두 원고 처음부터 센 초):
+        - chat: time(재생 시각), kind(늘 NULL. 후원은 amount IS NOT NULL로 가른다),
+          author(올린 사람을 가르는 값), text(글), amount(후원 크기. 후원이 아니면 NULL.
+          치지직은 원, 숲은 별풍선 개수)
+        - transcript: number(줄 번호), start, end, text, speaker(없으면 NULL), uncertain(자신 없는 줄이면 1)
+        - measures: 런타임이 30초 창마다 잰 숫자. 잰 숫자 파일이 있는 원고에만 있다. *_usual은 앞뒤 10분의
+          중앙값(평소값)이다. start, end(창의 장면 시각. 채팅은 25초 당겨 세고 후원은 당기지 않는다),
+          chatters(채팅을 올린 사람 수, 창 안에서 한 사람은 한 번), chatters_usual,
+          donations(후원 건수), donations_usual, donation_amount(창 안 후원 크기의 합),
+          donation_size_usual(앞뒤 10분 안 후원 하나의 보통 크기, 근처에 후원이 없으면 NULL),
+          loudness(창에서 가장 큰 1초의 크기, dBFS, 소리가 없으면 -100), loudness_usual.
+          채팅이 없는 원고는 채팅·후원 열이, 소리가 끝난 뒤의 창은 소리 열이 NULL이다.
+        함수: SQLite 기본 함수에 median(x)를 더했다. 집계로도, 움직이는 창으로도 쓴다.
+        움직이는 평균은 avg(x) OVER (ORDER BY ... ROWS BETWEEN 5 PRECEDING AND CURRENT ROW).
+        """
+        folder = self.workspace.source_dir(source_id)
+        return query(
+            self._transcript(source_id),
+            folder / CHAT_FILE,
+            folder / MEASURES_FILE,
+            sql,
+            self.query_limit,
+        )
 
     def capture(self, source_id: str, lines: LineRange) -> Capture:
         """화면 캡처 꺼내기: 장면(받아쓰기 줄 범위)에서 화면이 바뀐 곳을 뽑아 한 장에 모은다.
@@ -301,7 +344,7 @@ class Runtime:
         top = [n for n in nodes if n.id not in below]
         return sorted(top, key=lambda n: (n.lines.first, -n.lines.last, n.id))
 
-    # 정리와 스트리머 메모
+    # 정리
 
     def read_digest(self, source_id: str) -> Digest:
         """정리 읽기. 편집자가 직접 고친 파일이면 고친 그대로 읽는다.
@@ -379,42 +422,10 @@ class Runtime:
         _write_text(seen, _sha(text))
         return path
 
-    def read_memo(self, streamer: str) -> StreamerMemo:
-        """스트리머 메모 읽기. 없으면 빈 메모. 읽었으니 이 위에 써도 된다."""
-        path = self.workspace.memo_path(streamer)
-        seen = _seen_path(path)
-        if not path.exists():
-            seen.unlink(missing_ok=True)
-            return StreamerMemo(streamer, "")
-        text = path.read_text(encoding="utf-8")
-        _write_text(seen, _sha(text))
-        return StreamerMemo(streamer, text)
-
-    def write_memo(self, memo: StreamerMemo) -> Path:
-        """스트리머 메모 쓰기: 메모 전체를 바꾼다. 고치려면 read_memo로 읽은 글을 바꿔 쓴다.
-
-        편집자가 메모를 직접 고치거나 지웠으면 덮어쓰지 않는다. read_memo로 다시 읽은 뒤 쓴다.
-        """
-        path = self.workspace.memo_path(memo.streamer)
-        seen = _seen_path(path)
-        known = seen.read_text() if seen.exists() else None
-        current = _sha(path.read_text(encoding="utf-8")) if path.exists() else None
-        if current != known:
-            what = "지웠어요" if current is None else "직접 고쳤어요"
-            raise ValueError(
-                f"편집자가 스트리머 메모를 {what}. 덮어쓰지 않으려고 멈췄어요. "
-                "read_memo로 다시 읽고 그 위에 고쳐 써 주세요."
-            )
-        path.parent.mkdir(parents=True, exist_ok=True)
-        _write_text(path, memo.text)
-        _write_text(seen, _sha(memo.text))
-        return path
-
     def mark_used(self, source_id: str, lines: list[LineRange]) -> Digest:
         """편집자가 최종 편집에 쓴 하이라이트를 알리기. 줄 범위가 정리의 하이라이트와 같아야 한다.
 
-        정리에 "최종 편집에 씀"을 표시하고, 스트리머가 있으면 메모의 "쓴 장면"에 적는다.
-        메모는 이어 붙이기만 해서 편집자가 고친 글을 건드리지 않는다.
+        정리에 "최종 편집에 씀"을 표시한다.
         """
         digest = self.read_digest(source_id)
         every = [h for t in digest.topics for h in t.highlights] + digest.extras
@@ -434,33 +445,7 @@ class Runtime:
         )
         # write_digest가 줄 번호에서 시각과 링크를 다시 채우니, 파일에서 읽은 값과 같다.
         self.write_digest(source_id, digest)
-        streamer = self.read_source(source_id).streamer
-        if streamer:
-            self._append_used(streamer, source_id, picked)
         return digest
-
-    def _append_used(self, streamer: str, source_id: str, picked: list[Highlight]) -> None:
-        path = self.workspace.memo_path(streamer)
-        seen = _seen_path(path)
-        text = path.read_text(encoding="utf-8") if path.exists() else ""
-        known = seen.read_text() if seen.exists() else None
-        in_step = _sha(text) == known if path.exists() else known is None
-        rows = [
-            f"- {_clock(h.start or 0)} {h.description} ({h.reason}) [원고 {source_id}]"
-            for h in picked
-        ]
-        rows = [r for r in rows if r not in text.splitlines()]
-        if not rows:
-            return
-        if _USED_HEADING not in text.splitlines():
-            text = text.rstrip("\n") + ("\n\n" if text.strip() else "") + _USED_HEADING + "\n"
-        elif not text.endswith("\n"):
-            text += "\n"
-        text += "\n".join(rows) + "\n"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        _write_text(path, text)
-        if in_step:  # 편집자가 고친 글을 에이전트가 읽은 것으로 치지 않는다.
-            _write_text(seen, _sha(text))
 
     def read_source(self, source_id: str) -> Source:
         """원고 정보 읽기: 스트리머(주소 원고는 가져온 뒤 채널에서 알아낸다), 플랫폼, 채널."""
@@ -469,6 +454,145 @@ class Runtime:
             raise ValueError(f"없는 원고예요: {source_id}")
         data = _read_json(path)
         return Source(**{**data, "kind": SourceKind(data["kind"])})
+
+    # 메모리(ADR-0011)
+
+    def read_memory_index(
+        self, source_id: str, place: MemoryPlace | None = None
+    ) -> list[MemoryEntry]:
+        """메모리의 목차: 문서마다 한 줄(이름, 종류, 한 줄 설명). 자리를 안 주면 이 원고가 쓰는 자리 전부.
+
+        스트리머가 없는 원고는 원고 메모리만 쓴다.
+        """
+        places = [place] if place else self._places(source_id)
+        return [e for p in places for e, _ in self._docs(self._memory_dir(source_id, p), p)]
+
+    def read_memory(self, source_id: str, place: MemoryPlace, name: str) -> MemoryDoc:
+        """메모리 문서 읽기. 이 문서를 `[[이름]]`으로 가리키는 문서들(어느 자리든)이 linked_from에 같이 온다.
+
+        읽었으니 이 위에 써도 된다. 편집자가 직접 고친 문서도 고친 그대로 읽는다.
+        """
+        path = self._memory_path(source_id, place, name)
+        if not path.exists():
+            _seen_path(path).unlink(missing_ok=True)  # 편집자가 지운 것을 봤으니 다시 써도 된다.
+            raise ValueError(f"없는 문서예요: {name}")
+        text = path.read_text(encoding="utf-8")
+        doc = _parse_memory(text, path)
+        _write_text(_seen_path(path), _sha(text))
+        linked = [
+            e
+            for p in self._places(source_id)
+            for e, d in self._docs(self._memory_dir(source_id, p), p)
+            if name in _links(d.body) and (p, e.name) != (place, doc.name)
+        ]
+        return dataclasses.replace(doc, linked_from=linked)
+
+    def write_memory(self, source_id: str, place: MemoryPlace, doc: MemoryDoc) -> Path:
+        """메모리 문서 쓰기(새로 쓰거나 고치기). 이름이 같은 문서를 통째로 바꾼다.
+
+        종류의 템플릿(작업 폴더 templates/memory/<종류>.md)에 있는 칸(`## 칸 이름`)이 body에 다 있고
+        비어 있지 않아야 한다. 빠진 것이 있으면 쓰지 않고 무엇이 빠졌는지 알려 준다.
+        다른 문서는 `[[이름]]`으로 가리킨다. 아직 없는 이름이나 다른 자리의 문서도 된다.
+        편집자가 문서를 직접 고치거나 지웠으면 덮어쓰지 않는다. read_memory로 다시 읽은 뒤 쓴다.
+        """
+        errors = self._check_memory(doc)
+        if errors:
+            raise ValueError("문서를 쓰지 않았어요. 고칠 것:\n" + "\n".join(errors))
+        path = self._memory_path(source_id, place, doc.name)
+        self._guard_memory(path)
+        text = _render_memory(doc)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _write_text(path, text)
+        _write_text(_seen_path(path), _sha(text))
+        return path
+
+    def delete_memory(self, source_id: str, place: MemoryPlace, name: str) -> None:
+        """메모리 문서 지우기(틀린 문서). 편집자가 직접 고친 문서는 read_memory로 다시 읽은 뒤 지운다."""
+        path = self._memory_path(source_id, place, name)
+        if not path.exists():
+            raise ValueError(f"없는 문서예요: {name}")
+        self._guard_memory(path)
+        path.unlink()
+        _seen_path(path).unlink(missing_ok=True)
+
+    def promote_memory(self, source_id: str, name: str) -> Path:
+        """원고 메모리의 문서를 스트리머 메모리로 올리기. 올린 문서의 source에 원래 원고가 남는다.
+
+        스트리머 메모리에 같은 이름이 있으면 올리지 않는다. 그 문서를 고쳐 합친 뒤 원고 쪽을 지운다.
+        """
+        here = self._memory_path(source_id, MemoryPlace.SOURCE, name)
+        there = self._memory_path(source_id, MemoryPlace.STREAMER, name)
+        if not here.exists():
+            raise ValueError(f"원고 메모리에 없는 문서예요: {name}")
+        if there.exists():
+            raise ValueError(
+                f"스트리머 메모리에 이미 '{name}'이 있어요. read_memory로 읽고 합쳐 쓴 뒤 "
+                "원고 메모리의 것은 delete_memory로 지워 주세요."
+            )
+        doc = _parse_memory(here.read_text(encoding="utf-8"), here)
+        text = _render_memory(dataclasses.replace(doc, source=source_id))
+        there.parent.mkdir(parents=True, exist_ok=True)
+        _write_text(there, text)
+        _write_text(_seen_path(there), _sha(text))
+        here.unlink()
+        _seen_path(here).unlink(missing_ok=True)
+        return there
+
+    def _places(self, source_id: str) -> list[MemoryPlace]:
+        if self.read_source(source_id).streamer:
+            return list(MemoryPlace)
+        return [MemoryPlace.SOURCE]
+
+    def _memory_dir(self, source_id: str, place: MemoryPlace) -> Path:
+        streamer = self.read_source(source_id).streamer
+        return self.workspace.memory_dir(MemoryPlace(place), source_id, streamer)
+
+    def _memory_path(self, source_id: str, place: MemoryPlace, name: str) -> Path:
+        return self._memory_dir(source_id, place) / f"{file_name(name)}.md"
+
+    def _docs(self, folder: Path, place: MemoryPlace) -> list[tuple[MemoryEntry, MemoryDoc]]:
+        docs = [_parse_memory(p.read_text(encoding="utf-8"), p) for p in folder.glob("*.md")]
+        return sorted(
+            ((MemoryEntry(place, d.name, d.kind, d.description), d) for d in docs),
+            key=lambda x: (x[0].kind, x[0].name),
+        )
+
+    def _guard_memory(self, path: Path) -> None:
+        seen = _seen_path(path)
+        known = seen.read_text() if seen.exists() else None
+        current = _sha(path.read_text(encoding="utf-8")) if path.exists() else None
+        if current != known:
+            what = "지웠어요" if current is None else "직접 고쳤어요"
+            raise ValueError(
+                f"편집자가 이 문서를 {what}. 덮어쓰지 않으려고 멈췄어요. "
+                "read_memory로 다시 읽고 그 위에 고쳐 써 주세요."
+            )
+
+    def _check_memory(self, doc: MemoryDoc) -> list[str]:
+        errors: list[str] = []
+        for what, value in [("이름", doc.name), ("한 줄 설명", doc.description)]:
+            if not value.strip() or "\n" in value:
+                errors.append(f"{what}은 비우지 말고 한 줄로 써 주세요: {value!r}")
+        if "[[" in doc.name or "]]" in doc.name:
+            errors.append(f"이름에 [[ ]]를 쓸 수 없어요: {doc.name}")
+        try:
+            kind = MemoryKind(doc.kind)
+        except ValueError:
+            kinds = ", ".join(MemoryKind)
+            return [*errors, f"종류는 {kinds} 중 하나예요: {doc.kind}"]
+        sections = _sections(doc.body)
+        for name in _sections(self._template(kind)):
+            if not sections.get(name, "").strip():
+                errors.append(f"'## {name}' 칸이 빠졌거나 비어 있어요")
+        return errors
+
+    def _template(self, kind: MemoryKind) -> str:
+        """종류의 템플릿. 작업 폴더에 없으면 기본 파일을 넣어 준다. 편집자가 고친 것을 따른다."""
+        path = self.workspace.template_path(kind)
+        if not path.exists():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            _write_text(path, MEMORY_TEMPLATES[kind])
+        return path.read_text(encoding="utf-8")
 
     # 작업 돌리기
 
@@ -522,8 +646,8 @@ class Runtime:
                         channel=fetched.channel,
                         channel_name=fetched.channel_name,
                     )
-                    # 편집자가 스트리머를 말하지 않았으면 채널에서 알아낸 이름으로 메모를 잇는다.
-                    # ponytail: 채널 이름이 바뀌면 새 메모가 생긴다. 필요해지면 채널 id로 잇는다.
+                    # 편집자가 스트리머를 말하지 않았으면 채널에서 알아낸 이름으로 메모리를 잇는다.
+                    # ponytail: 채널 이름이 바뀌면 새 메모리가 생긴다. 필요해지면 채널 id로 잇는다.
                     now["streamer"] = (
                         now.get("streamer") or fetched.streamer or fetched.channel_name
                     )
@@ -541,7 +665,7 @@ class Runtime:
 
             notes: list[str] = []
             progress(0)
-            hints = self._hints(_read_json(folder / SOURCE_FILE).get("streamer"))
+            hints = self._hints(job_id)
             lines = self.extractor.transcribe(audio, hints, progress, notes.append)
             part = transcript.with_name(transcript.name + ".part")
             with open(part, "w", encoding="utf-8") as f:
@@ -553,25 +677,19 @@ class Runtime:
             notes = []
         lines = self._transcript(job_id)
         pieces = len(self._pieces(job_id))
+        self._analysis(job_id)  # 잰 숫자(measures.jsonl)를 남긴다
         done = ". ".join([f"끝: 받아쓰기 {len(lines)}줄, 조각 {pieces}개", *notes])
         self._save_job(Job(job_id, job_id, JobState.DONE, done))
 
-    def _hints(self, streamer: str | None) -> list[str]:
-        """스트리머 메모의 고유명사. 힌트를 껐거나 메모가 없으면 비어 있다.
+    def _hints(self, source_id: str) -> list[str]:
+        """스트리머 메모리의 고유명사: `term`과 `person` 문서의 이름(ADR-0011).
 
-        ponytail: 메모는 자유로운 글이라 "쓴 장면" 앞의 줄을 쉼표로 나눈 것을 그대로 준다("밈: 밥 하"면 "밥 하").
-        메모리(#49)가 들어오면 `term`과 `person`의 이름에서 읽는다(ADR-0011).
+        힌트를 껐거나 스트리머가 없는 원고면 비어 있다.
         """
-        path = self.workspace.memo_path(streamer) if self.hints and streamer else None
-        if path is None or not path.exists():
+        if not self.hints or MemoryPlace.STREAMER not in self._places(source_id):
             return []
-        text = path.read_text(encoding="utf-8").split(_USED_HEADING)[0]
-        found: list[str] = []
-        for row in text.splitlines():
-            row = row.strip().lstrip("-*").strip()
-            if row and not row.startswith("#"):
-                found += [x.strip() for x in row.split(":", 1)[-1].split(",") if x.strip()]
-        return list(dict.fromkeys(found))
+        entries = self.read_memory_index(source_id, MemoryPlace.STREAMER)
+        return [e.name for e in entries if e.kind in (MemoryKind.TERM, MemoryKind.PERSON)]
 
     def _read_job(self, job_id: str) -> Job | None:
         path = self.workspace.source_dir(job_id) / JOB_FILE
@@ -602,12 +720,16 @@ class Runtime:
         return Piece(number, lines, found.condensed(first, last), found.header(first, last))
 
     def _analysis(self, source_id: str) -> Analysis:
-        """원고 전체의 신호. 받아쓰기나 채팅 파일이 바뀌지 않으면 한 번 계산한 것을 다시 쓴다."""
+        """원고 전체의 신호와 잰 숫자. 받아쓰기, 채팅, 소리 파일이 바뀌지 않으면 한 번 계산한 것을 다시 쓴다.
+
+        다시 계산하면 잰 숫자를 원고 폴더의 measures.jsonl에 남긴다.
+        """
         folder = self.workspace.source_dir(source_id)
         chat = folder / CHAT_FILE
-        key = (
-            (folder / TRANSCRIPT_FILE).stat().st_mtime_ns,
-            chat.stat().st_mtime_ns if chat.exists() else None,
+        audio = folder / MEDIA_DIR / AUDIO_FILE
+        key = tuple(
+            p.stat().st_mtime_ns if p.exists() else None
+            for p in (folder / TRANSCRIPT_FILE, chat, audio)
         )
         cached = self._analyses.get(source_id)
         if cached is None or cached[0] != key:
@@ -615,16 +737,89 @@ class Runtime:
                 self._transcript(source_id),
                 self.read_chat(source_id, -math.inf, math.inf),
                 self.signals,
+                loudness(audio) if audio.exists() else (),
+            )
+            _write_text(
+                folder / MEASURES_FILE,
+                "".join(json.dumps(row) + "\n" for row in found.measures),
             )
             cached = self._analyses[source_id] = (key, found)
         return cached[1]
 
 
-_USED_HEADING = "## 쓴 장면"
+MEMORY_TEMPLATES: dict[MemoryKind, str] = {
+    MemoryKind.PERSON: """# person: 스트리머, 자주 나오는 사람, 팬 애칭. 누군지 알아본다.
+## 누구인가
+## 스트리머와 어떤 사이인가
+## 같이 나오면 뭐가 웃긴가
+## 받아쓰기에서 이렇게도 적힌다
+""",
+    MemoryKind.TERM: """# term: 그 방송에서만 쓰는 낱말, 밈. 무슨 뜻인지 알아듣는다.
+## 뜻
+## 어디서 생겼나
+## 언제 나오면 웃긴가
+## 받아쓰기에서 이렇게도 적힌다
+""",
+    MemoryKind.CRITERIA: """# criteria: 무엇이 하이라이트인지. 고른다.
+## 무엇을 넣거나 빼나
+## 왜
+## 본보기가 된 장면
+""",
+    MemoryKind.THREAD: """# thread: 이어지는 이야기, 아직 안 풀린 복선, 내기. 앞뒤를 잇는다.
+## 무슨 이야기인가
+## 지금 어디까지 왔나
+## 아직 안 풀린 것
+""",
+}
+"""메모리 문서 종류마다 기본 템플릿. `## ` 줄이 칸이고, 작업 폴더에 넣어 준 뒤에는 편집자가 고친 파일을 따른다."""
+
+_LINK = re.compile(r"\[\[([^\[\]\n]+)\]\]")
 
 
-def _seen_path(memo: Path) -> Path:
-    return memo.with_name(memo.name + ".seen")
+def _links(body: str) -> set[str]:
+    return {m.strip() for m in _LINK.findall(body)}
+
+
+def _sections(text: str) -> dict[str, str]:
+    """`## 칸 이름` 아래 글을 칸마다 모은다."""
+    out: dict[str, str] = {}
+    current: str | None = None
+    for line in text.splitlines():
+        if line.startswith("## "):
+            current = line[3:].strip()
+            out[current] = ""
+        elif current is not None:
+            out[current] += line + "\n"
+    return out
+
+
+def _render_memory(doc: MemoryDoc) -> str:
+    head = [f"name: {doc.name}", f"kind: {doc.kind}", f"description: {doc.description}"]
+    if doc.source:
+        head.append(f"source: {doc.source}")
+    return "---\n" + "\n".join(head) + "\n---\n\n" + doc.body.strip("\n") + "\n"
+
+
+def _parse_memory(text: str, path: Path) -> MemoryDoc:
+    lines = text.split("\n")
+    try:
+        end = lines.index("---", 1) if lines[0] == "---" else -1
+        head = dict(line.split(": ", 1) for line in lines[1:end] if line.strip())
+        return MemoryDoc(
+            name=head["name"],
+            kind=MemoryKind(head["kind"]),
+            description=head["description"],
+            body="\n".join(lines[end + 1 :]).strip("\n"),
+            source=head.get("source"),
+        )
+    except (ValueError, KeyError) as e:
+        raise ValueError(
+            f"메모리 문서의 머리(name, kind, description)를 읽을 수 없어요: {path}"
+        ) from e
+
+
+def _seen_path(path: Path) -> Path:
+    return path.with_name(path.name + ".seen")
 
 
 def _squash(text: str) -> str:
