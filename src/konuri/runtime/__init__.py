@@ -51,6 +51,7 @@ from konuri.contract.plugins import (
 )
 from konuri.contract.workspace import (
     AUDIO_FILE,
+    CAPTIONS_FILE,
     CAPTURES_DIR,
     CHAT_FILE,
     CLIPS_FILE,
@@ -124,17 +125,29 @@ class Runtime:
 
     # 원고와 작업
 
-    def add_source(self, location: str, streamer: str | None = None) -> Job:
+    def add_source(
+        self,
+        location: str,
+        streamer: str | None = None,
+        captions_as_transcript: bool | None = None,
+    ) -> Job:
         """원고 넣기: 주소 또는 파일 경로. 바로 돌아오고 처리는 작업으로 뒤에서 돈다.
 
         돌려준 작업의 id로 작업 상태를 본다. 같은 원고를 다시 넣으면 이미 뽑은 재료를 쓴다.
+        유튜브 주소는 한국어 자막(사람이 올린 것 먼저, 없으면 자동)이 있으면 받아 둔다(captions.jsonl).
+        captions_as_transcript를 true로 주면 받아쓰기 엔진 대신 그 자막을 받아쓰기로 쓴다(기본은 끔).
+        자막이 없으면 엔진을 돌리고 작업 상태에 적는다. 이미 받아쓴 원고는 다시 쓰지 않는다.
         """
         path = Path(location).expanduser()
         if path.is_file():
             source = Source("", SourceKind.FILE, str(path.resolve()), streamer)
         else:
             source = Source("", SourceKind.URL, location.strip(), streamer)
-        source = dataclasses.replace(source, id=source_id(source.location))
+        source = dataclasses.replace(
+            source,
+            id=source_id(source.location),
+            captions_as_transcript=bool(captions_as_transcript),
+        )
         if not any(f.can_fetch(source.location) for f in self.fetchers):
             raise ValueError(
                 f"가져올 수 없는 원고예요(파일이 없거나 받을 수 없는 주소): {location}"
@@ -150,6 +163,10 @@ class Runtime:
                 platform=saved.get("platform"),
                 channel=saved.get("channel"),
                 channel_name=saved.get("channel_name"),
+                captions=saved.get("captions"),
+                captions_as_transcript=saved.get("captions_as_transcript", False)
+                if captions_as_transcript is None
+                else captions_as_transcript,
             )
         _write_json(folder / SOURCE_FILE, dataclasses.asdict(source))
         job = self._read_job(source.id)
@@ -506,8 +523,7 @@ class Runtime:
         path = self.workspace.source_dir(source_id) / SOURCE_FILE
         if not path.exists():
             raise ValueError(f"없는 원고예요: {source_id}")
-        data = _read_json(path)
-        return Source(**{**data, "kind": SourceKind(data["kind"])})
+        return _source(_read_json(path))
 
     # 메모리(ADR-0011)
 
@@ -980,12 +996,11 @@ class Runtime:
 
     def _steps(self, job_id: str) -> None:
         folder = self.workspace.source_dir(job_id)
-        data = _read_json(folder / SOURCE_FILE)
-        source = Source(**{**data, "kind": SourceKind(data["kind"])})
+        source = _source(_read_json(folder / SOURCE_FILE))
         transcript = folder / TRANSCRIPT_FILE
         audio = folder / MEDIA_DIR / AUDIO_FILE
         if not transcript.exists():
-            if self.extractor is None:
+            if self.extractor is None and not source.captions_as_transcript:
                 raise RuntimeError("받아쓰기 엔진이 끼워져 있지 않아요")
             if not audio.exists():
                 self._save_job(Job(job_id, job_id, JobState.RUNNING, "소리 뽑기"))
@@ -1021,21 +1036,56 @@ class Runtime:
                         now.get("streamer") or fetched.streamer or fetched.channel_name
                     )
                     _write_json(folder / SOURCE_FILE, now)
+                if fetched.captions:
+                    _write_text(
+                        folder / CAPTIONS_FILE,
+                        "".join(
+                            json.dumps(
+                                {"start": c.start, "end": c.end, "text": c.text}, ensure_ascii=False
+                            )
+                            + "\n"
+                            for c in fetched.captions
+                        ),
+                    )
+                    now = _read_json(folder / SOURCE_FILE)
+                    _write_json(folder / SOURCE_FILE, {**now, "captions": fetched.captions_kind})
                 extract_audio(fetched.media, audio)
 
+            captions = folder / CAPTIONS_FILE
+            use_captions = source.captions_as_transcript and captions.exists()
+            fallback = (
+                "자막이 없어 받아쓰기 엔진으로 했어요"
+                if source.captions_as_transcript and not use_captions
+                else ""
+            )
             last = ""
 
             def progress(done: float) -> None:
                 nonlocal last
-                step = f"받아쓰기 {done:.0%}"
+                step = f"받아쓰기 {done:.0%}" + (f"({fallback})" if fallback else "")
                 if step != last:
                     last = step
                     self._save_job(Job(job_id, job_id, JobState.RUNNING, step))
 
-            notes: list[str] = []
-            progress(0)
-            hints = self._hints(job_id)
-            lines = self.extractor.transcribe(audio, hints, progress, notes.append)
+            notes: list[str] = [fallback] if fallback else []
+            if use_captions:
+                kind = (
+                    "사람이 올린"
+                    if _read_json(folder / SOURCE_FILE).get("captions") == "manual"
+                    else "자동"
+                )
+                notes.append(f"{kind} 자막을 받아쓰기로 썼어요")
+                with open(captions, encoding="utf-8") as f:
+                    lines = [
+                        TranscriptLine(0, r["start"], r["end"], r["text"])
+                        for r in map(json.loads, f)
+                    ]
+            else:
+                if self.extractor is None:
+                    raise RuntimeError("받아쓰기 엔진이 끼워져 있지 않아요")
+                progress(0)
+                hints = self._hints(job_id)
+                lines = self.extractor.transcribe(audio, hints, progress, notes.append)
             part = transcript.with_name(transcript.name + ".part")
             with open(part, "w", encoding="utf-8") as f:
                 for n, line in enumerate(lines, 1):
@@ -1660,6 +1710,11 @@ def _render_digest(template: str, found: list[Candidate], broken: list[str], ord
 
 def _sha(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
+
+
+def _source(data: dict[str, Any]) -> Source:
+    kwargs: dict[str, Any] = {**data, "kind": SourceKind(data["kind"])}
+    return Source(**kwargs)
 
 
 def _write_text(path: Path, text: str) -> None:

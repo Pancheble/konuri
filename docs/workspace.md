@@ -13,6 +13,7 @@
         audio.wav         뽑은 소리(16kHz 모노)
         audio.wav.asr.jsonl  받아쓰는 동안 덩어리마다 받아쓴 단어(끊겼다 다시 돌면 여기서 잇는다. 다 쓰면 지운다)
       transcript.jsonl    받아쓰기 줄, 한 줄에 하나
+      captions.jsonl      유튜브가 영상에 붙여 둔 한국어 자막, 한 줄에 하나(`start`, `end`, `text`). 유튜브 주소 원고에 자막이 있을 때만 있고, 어느 쪽인지는 `source.json`의 `captions`(`manual` 사람이 올린 것, `auto` 자동)에 남는다. 원고를 넣을 때 `captions_as_transcript`를 켜면 `transcript.jsonl`을 이것으로 만든다(기본은 끔)
       chat.jsonl          채팅, 한 줄에 하나(원고의 재생 시각이 붙는다. 채팅이 없는 원고는 없다)
       measures.jsonl      런타임이 30초마다 잰 숫자, 한 줄에 하나(아래 "잰 숫자". `query` 도구가 있으면 `measures` 표로 올린다)
       summary/            요약 나무 마디, 마디마다 <마디 id>.json

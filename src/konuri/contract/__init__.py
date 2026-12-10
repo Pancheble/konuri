@@ -49,6 +49,10 @@ class Source:
     channel: str | None = None
     """플랫폼 채널 id. 가져온 뒤에 채워진다."""
     channel_name: str | None = None
+    captions_as_transcript: bool = False
+    """켜면 유튜브 자막을 받아쓰기로 쓴다(자막이 없으면 엔진). 원고를 넣을 때 정한다."""
+    captions: str | None = None
+    """받아 둔 한국어 자막의 종류: "manual"(사람이 올린 것)이나 "auto"(자동). 없으면 None. 가져온 뒤에 채워진다."""
 
 
 class JobState(StrEnum):

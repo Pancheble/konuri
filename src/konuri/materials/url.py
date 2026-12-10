@@ -1,12 +1,14 @@
 """주소 원고 가져오기: 소리는 yt-dlp로, 치지직과 숲의 채팅은 platforms 라이브러리로(ADR-0003)."""
 
+import json
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from konuri.contract import ChatMessage, Source
+from konuri.contract import ChatMessage, Source, TranscriptLine
 from konuri.contract.plugins import Fetched, FetchedClip, LocatedVideo
+from konuri.materials.captions import parse_json3
 from konuri_platforms.chzzk import Chzzk
 from konuri_platforms.chzzk import video_no as chzzk_no
 from konuri_platforms.errors import ChatUnavailable, LoginRequired, PlatformError, VideoNotFound
@@ -21,6 +23,8 @@ ALTERNATIVE = "영상 파일을 직접 받아 파일로 넘겨 주세요."
 Download = Callable[[str, Path], Path]
 # (주소, 원고의 시작 초) -> 영상. 테스트는 이것을 바꿔 끼운다.
 Locate = Callable[[str, float], LocatedVideo]
+# (주소, 받을 폴더) -> (자막 줄, "manual"|"auto"), 자막이 없으면 None. 테스트는 이것을 바꿔 끼운다.
+Captions = Callable[[str, Path], tuple[list[TranscriptLine], str] | None]
 
 
 class FetchFailed(Exception):
@@ -63,6 +67,41 @@ def ytdlp_download(url: str, folder: Path) -> Path:
         raise FetchFailed(f"yt-dlp가 받지 못했어요: {str(e).strip()[:300]}") from e
 
 
+def ytdlp_captions(url: str, folder: Path) -> tuple[list[TranscriptLine], str] | None:
+    """한국어 자막을 받는다(사람이 올린 것이 있으면 그것, 없으면 자동). json3 파일을 줄로 바꾸고 파일은 지운다."""
+    import yt_dlp  # pyright: ignore[reportMissingTypeStubs]
+
+    options: Any = {
+        "skip_download": True,
+        "writesubtitles": True,
+        "writeautomaticsub": True,
+        "subtitleslangs": ["ko"],
+        "subtitlesformat": "json3",
+        "outtmpl": str(folder / "captions.%(id)s"),
+        "noplaylist": True,
+        "quiet": True,
+        "noprogress": True,
+    }
+    with yt_dlp.YoutubeDL(options) as ydl:  # pyright: ignore[reportUnknownVariableType]
+        info: Any = ydl.extract_info(url, download=True)  # pyright: ignore[reportUnknownMemberType]
+    subs: Any = info.get("requested_subtitles") or {}
+    ko: Any = subs.get("ko") or {}
+    if not ko.get("filepath"):
+        return None
+    path = Path(ko["filepath"])
+    manual: Any = info.get("subtitles") or {}
+    try:
+        lines = parse_json3(json.loads(path.read_text(encoding="utf-8")))
+    finally:
+        path.unlink(missing_ok=True)
+    return (lines, "manual" if "ko" in manual else "auto") if lines else None
+
+
+def _is_youtube(location: str) -> bool:
+    host = _host(location)
+    return host == "youtu.be" or host == "youtube.com" or host.endswith(".youtube.com")
+
+
 def _host(location: str) -> str:
     parts = urlsplit(location.strip())
     return (parts.hostname or "") if parts.scheme in ("http", "https") else ""
@@ -95,9 +134,15 @@ def ytdlp_locate(url: str, start: float) -> LocatedVideo:
 class UrlFetcher:
     """어댑터가 없는 사이트: yt-dlp가 받는 만큼 받고 채팅 없이 처리한다."""
 
-    def __init__(self, download: Download = ytdlp_download, locate: Locate = ytdlp_locate) -> None:
+    def __init__(
+        self,
+        download: Download = ytdlp_download,
+        locate: Locate = ytdlp_locate,
+        captions: Captions = ytdlp_captions,
+    ) -> None:
         self._download = download
         self._locate = locate
+        self._captions = captions
 
     def _media_url(self, location: str) -> str:
         """yt-dlp에 넘길 주소. 기본은 원고 주소 그대로."""
@@ -110,7 +155,16 @@ class UrlFetcher:
         return bool(_host(location))
 
     def fetch(self, source: Source, folder: Path) -> Fetched:
-        return Fetched(media=self._download(source.location, folder))
+        media = self._download(source.location, folder)
+        if not _is_youtube(source.location):
+            return Fetched(media=media)
+        try:  # 자막은 덤이라서 못 받아도 원고 가져오기는 실패하지 않는다
+            got = self._captions(source.location, folder)
+        except Exception:
+            got = None
+        return Fetched(
+            media=media, captions=got[0] if got else None, captions_kind=got[1] if got else None
+        )
 
 
 class _PlatformFetcher(UrlFetcher):

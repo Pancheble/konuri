@@ -25,6 +25,10 @@ class Fetched:
     channel: str | None = None
     """플랫폼 채널 id. 스트리머 메모리가 이것으로 스트리머를 알아낸다."""
     channel_name: str | None = None
+    captions: list[TranscriptLine] | None = None
+    """유튜브가 영상에 붙여 둔 한국어 자막. 없거나 못 받았으면 None. 줄 번호는 런타임이 매긴다."""
+    captions_kind: str | None = None
+    """"manual"(사람이 올린 것)이나 "auto"(자동)."""
 
 
 class SourceFetcher(Protocol):
