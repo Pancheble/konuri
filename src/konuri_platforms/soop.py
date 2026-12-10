@@ -60,7 +60,8 @@ def parse_video(data: dict[str, Any]) -> Video:
     else:
         channel = Channel(data["bj_id"], data["writer_nick"])
     started_at = data.get("broad_start")
-    started = _kst(started_at) if started_at else parts[0].started_at
+    # 로그인해야 보는 방송의 클립은 로그인 없이 받으면 파일도 방송 시작도 없다.
+    started = _kst(started_at) if started_at else parts[0].started_at if parts else None
     original = data.get("original_vod")
     seek = data.get("clip_seek_time")
     return Video(
