@@ -4,6 +4,8 @@
   sources/<원고 id>/      원고마다 폴더 하나
   streamers/<스트리머>/   스트리머 메모리(memory/)와 편집자 메모리(editor/)
   templates/memory/       메모리 문서의 종류마다 템플릿 하나
+  templates/candidate.md  후보 템플릿
+  templates/rubric/       채점 기준(큰 갈래 폴더 아래 항목마다 파일 하나)
 """
 
 import hashlib
@@ -30,6 +32,8 @@ MEMORY_DIR = "memory"
 """원고 폴더 안의 원고 메모리, 스트리머 폴더 안의 스트리머 메모리."""
 EDITOR_MEMORY_DIR = "editor"
 """스트리머 폴더 안의 편집자 메모리."""
+CANDIDATES_DIR = "candidates"
+"""원고 폴더 안의 후보, 후보마다 <이름>.md 하나."""
 
 
 def source_id(location: str) -> str:
@@ -63,6 +67,15 @@ class Workspace:
 
     def template_path(self, kind: str) -> Path:
         return self.root / "templates" / MEMORY_DIR / f"{_safe_name(kind)}.md"
+
+    def candidate_path(self, source_id: str, name: str) -> Path:
+        return self.source_dir(source_id) / CANDIDATES_DIR / f"{file_name(name)}.md"
+
+    def candidate_template_path(self) -> Path:
+        return self.root / "templates" / "candidate.md"
+
+    def rubric_dir(self) -> Path:
+        return self.root / "templates" / "rubric"
 
 
 def file_name(name: str) -> str:
