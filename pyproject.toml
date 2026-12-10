@@ -9,12 +9,18 @@ dependencies = [
     "av>=19.0.2",
     "faster-whisper>=1.2.1",
     "mcp>=2.3.0,<3",
+    "mlx-whisper>=0.4.3 ; platform_machine == 'arm64' and sys_platform == 'darwin'",
     "numpy",
     "yt-dlp>=2026.12.6",
 ]
 
 [project.scripts]
 konuri = "konuri.mcp:main"
+
+[project.optional-dependencies]
+speakers = [
+    "pyannote-audio>=4",
+]
 
 [dependency-groups]
 dev = ["pyright", "pytest", "ruff"]

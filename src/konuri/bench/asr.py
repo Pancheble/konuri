@@ -9,6 +9,10 @@ from difflib import SequenceMatcher
 from statistics import median
 from typing import Any
 
+from konuri.materials.asr import resplit
+
+__all__ = ["resplit"]
+
 
 def normalize(text: str) -> str:
     """견주기 전에 띄어쓰기, 문장 부호, 대소문자 차이를 없앤다. 한국어 띄어쓰기는 정답도 흔들려서 세지 않는다."""
@@ -79,29 +83,6 @@ def onset_error(reference: Sequence[float], starts: Sequence[float]) -> float:
     if not reference or not starts:
         raise ValueError("견줄 시각이 없어요")
     return median(min(abs(s - r) for s in starts) for r in reference)
-
-
-def resplit[W: Mapping[str, Any]](
-    words: Sequence[W], gap: float = 1.0, longest: float = 15.0
-) -> list[list[W]]:
-    """엔진이 준 줄을 단어 시각으로 더 자른다: 쉼(`gap`초), 화자 바뀜, 길이(`longest`초)에서 끊는다.
-
-    엔진에 따라 줄이 쉼과 화자를 넘어 뭉쳐 있어서(Qwen은 15~30초 덩어리로 준다) 그대로 쓰지 않는다.
-    단어는 start, end가 있고, 엔진 줄 번호(line)와 화자(speaker)는 있으면 그 경계에서도 끊는다.
-    """
-    lines: list[list[W]] = []
-    for word in words:
-        line = lines[-1] if lines else None
-        if (
-            line is None
-            or word["start"] - line[-1]["end"] > gap
-            or word.get("line") != line[-1].get("line")
-            or word.get("speaker") != line[-1].get("speaker")
-            or word["end"] - line[0]["start"] > longest
-        ):
-            lines.append([])
-        lines[-1].append(word)
-    return lines
 
 
 def number_words(lines: Sequence[Mapping[str, Any]], words: Sequence[dict[str, Any]]) -> None:

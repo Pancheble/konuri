@@ -11,6 +11,7 @@
       job.lock            작업을 돌리는 프로세스가 잡는 잠금
       media/              가져온 영상과 소리
         audio.wav         뽑은 소리(16kHz 모노)
+        audio.wav.asr.jsonl  받아쓰는 동안 덩어리마다 받아쓴 단어(끊겼다 다시 돌면 여기서 잇는다. 다 쓰면 지운다)
       transcript.jsonl    받아쓰기 줄, 한 줄에 하나
       chat.jsonl          채팅, 한 줄에 하나(원고의 재생 시각이 붙는다. 채팅이 없는 원고는 없다)
       summary/            요약 나무 마디, 마디마다 <마디 id>.json

@@ -10,7 +10,8 @@ from mcp.server.mcpserver import Image, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
 from konuri.contract import LineRange
-from konuri.materials import FileFetcher, WhisperEngine
+from konuri.materials import FileFetcher
+from konuri.materials.asr import MODELS, SpeechEngine
 from konuri.materials.url import ChzzkFetcher, SoopFetcher, UrlFetcher
 from konuri.runtime import CAPTURE_LIMIT, PIECE_TOKENS, Runtime
 
@@ -149,12 +150,26 @@ def main(argv: Sequence[str] | None = None) -> None:
         default=CAPTURE_LIMIT,
         help="화면 캡처를 한 번에 돌려주는 장수 상한",
     )
-    parser.add_argument("--whisper-model", default="small", help="faster-whisper 모델 이름")
+    parser.add_argument(
+        "--engine",
+        choices=list(MODELS),
+        help="받아쓰기 엔진(기본: 애플 실리콘 맥은 mlx-whisper, 그 밖은 faster-whisper)",
+    )
+    parser.add_argument("--model", help="받아쓰기 모델(기본: Whisper large-v3-turbo)")
+    parser.add_argument(
+        "--speakers",
+        action="store_true",
+        help="화자 분리를 켠다(pyannote community-1, konuri[speakers]와 Hugging Face 로그인 필요)",
+    )
+    parser.add_argument(
+        "--hints", action="store_true", help="스트리머 메모의 고유명사를 받아쓰기에 힌트로 준다"
+    )
     args = parser.parse_args(argv)
     runtime = Runtime(
         args.workspace,
         fetchers=[FileFetcher(), ChzzkFetcher(), SoopFetcher(), UrlFetcher()],
-        extractor=WhisperEngine(args.whisper_model),
+        extractor=SpeechEngine(args.engine, args.model, args.speakers),
+        hints=args.hints,
         piece_tokens=args.piece_tokens,
         capture_limit=args.capture_limit,
     )

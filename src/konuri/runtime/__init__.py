@@ -73,8 +73,12 @@ class Runtime:
         piece_tokens: int = PIECE_TOKENS,
         capture_limit: int = CAPTURE_LIMIT,
         signals: Collection[str] = SIGNALS,
+        hints: bool = False,
     ) -> None:
-        """signals: 조각 머리말에 붙일 신호(`konuri.materials.signals.SIGNALS`에서 고른다)."""
+        """signals: 조각 머리말에 붙일 신호(`konuri.materials.signals.SIGNALS`에서 고른다).
+
+        hints: 스트리머 메모의 고유명사를 받아쓰기 엔진에 힌트로 준다. 재 보니 없는 말을 지어내서 기본은 끈다(ADR-0008).
+        """
         Analysis([], [], signals)  # 없는 신호 이름은 여기서 알린다
         self.workspace = Workspace(workspace)
         self.fetchers = list(fetchers)
@@ -83,6 +87,7 @@ class Runtime:
         self.piece_tokens = piece_tokens
         self.capture_limit = capture_limit
         self.signals = tuple(signals)
+        self.hints = hints
         self._analyses: dict[str, tuple[tuple[int, int | None], Analysis]] = {}
         self._threads: dict[str, threading.Thread] = {}
 
@@ -534,19 +539,39 @@ class Runtime:
                     last = step
                     self._save_job(Job(job_id, job_id, JobState.RUNNING, step))
 
+            notes: list[str] = []
             progress(0)
-            lines = self.extractor.transcribe(audio, (), progress)
+            hints = self._hints(_read_json(folder / SOURCE_FILE).get("streamer"))
+            lines = self.extractor.transcribe(audio, hints, progress, notes.append)
             part = transcript.with_name(transcript.name + ".part")
             with open(part, "w", encoding="utf-8") as f:
                 for n, line in enumerate(lines, 1):
                     row = dataclasses.asdict(dataclasses.replace(line, number=n))
                     f.write(json.dumps(row, ensure_ascii=False) + "\n")
             part.replace(transcript)
+        else:
+            notes = []
         lines = self._transcript(job_id)
         pieces = len(self._pieces(job_id))
-        self._save_job(
-            Job(job_id, job_id, JobState.DONE, f"끝: 받아쓰기 {len(lines)}줄, 조각 {pieces}개")
-        )
+        done = ". ".join([f"끝: 받아쓰기 {len(lines)}줄, 조각 {pieces}개", *notes])
+        self._save_job(Job(job_id, job_id, JobState.DONE, done))
+
+    def _hints(self, streamer: str | None) -> list[str]:
+        """스트리머 메모의 고유명사. 힌트를 껐거나 메모가 없으면 비어 있다.
+
+        ponytail: 메모는 자유로운 글이라 "쓴 장면" 앞의 줄을 쉼표로 나눈 것을 그대로 준다("밈: 밥 하"면 "밥 하").
+        메모리(#49)가 들어오면 `term`과 `person`의 이름에서 읽는다(ADR-0011).
+        """
+        path = self.workspace.memo_path(streamer) if self.hints and streamer else None
+        if path is None or not path.exists():
+            return []
+        text = path.read_text(encoding="utf-8").split(_USED_HEADING)[0]
+        found: list[str] = []
+        for row in text.splitlines():
+            row = row.strip().lstrip("-*").strip()
+            if row and not row.startswith("#"):
+                found += [x.strip() for x in row.split(":", 1)[-1].split(",") if x.strip()]
+        return list(dict.fromkeys(found))
 
     def _read_job(self, job_id: str) -> Job | None:
         path = self.workspace.source_dir(job_id) / JOB_FILE
