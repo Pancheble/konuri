@@ -172,6 +172,28 @@ def test_끊기면_하던_덩어리부터_이어서_돈다(tmp_path: Path) -> No
     assert {0, 30, 60} <= {line.start for line in lines}
 
 
+def test_마지막_줄이_반만_남았으면_그_덩어리부터_다시_받아쓴다(tmp_path: Path) -> None:
+    media = audio(tmp_path / "audio.wav", [(0, 20), (30, 50), (60, 80)], 80)
+    with pytest.raises(RuntimeError, match="끊김"):
+        engine(Backend(fail=2)).transcribe(media, ())
+    checkpoint = tmp_path / "audio.wav.asr.jsonl"
+    with checkpoint.open("a", encoding="utf-8") as f:
+        f.write('[{"start": 60.0, "end"')  # 쓰다가 죽어 반만 남은 줄
+    again = Backend()
+    lines = engine(again).transcribe(media, ())
+    assert len(again.calls) == 1  # 앞 두 덩어리는 그대로 쓰고 셋째만 받아쓴다
+    assert {0, 30, 60} <= {line.start for line in lines}
+    assert not checkpoint.exists()
+
+
+def test_머리_줄이_깨졌으면_처음부터_다시_받아쓴다(tmp_path: Path) -> None:
+    media = audio(tmp_path / "audio.wav", [(0, 20), (30, 50)], 50)
+    (tmp_path / "audio.wav.asr.jsonl").write_text('{"engi', encoding="utf-8")
+    again = Backend()
+    engine(again).transcribe(media, ())
+    assert len(again.calls) == 2
+
+
 def test_설정이_바뀌면_처음부터_다시_받아쓴다(tmp_path: Path) -> None:
     media = audio(tmp_path / "audio.wav", [(0, 20), (30, 50)], 50)
     with pytest.raises(RuntimeError):

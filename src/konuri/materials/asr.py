@@ -196,13 +196,12 @@ class SpeechEngine:
         """덩어리마다 받아쓴 단어. 시각은 원고 기준이고, 끝 시각은 그 단어가 든 말 구간 안으로 자른다."""
         path = _checkpoint(media)
         header = {"engine": self.engine, "model": self.model, "prompt": prompt}
-        done: list[list[dict[str, Any]]] = []
-        if path.exists():
-            rows = [json.loads(r) for r in path.read_text(encoding="utf-8").splitlines()]
-            if rows and rows[0] == header:  # 설정이 바뀌었으면 처음부터
-                done = rows[1 : len(groups) + 1]
-        if not done:
-            path.write_text(json.dumps(header, ensure_ascii=False) + "\n", encoding="utf-8")
+        done = _resume(path, header, len(groups)) if path.exists() else []
+        # 깨진 줄과 그 뒤는 버리고, 남은 줄만 다시 적은 뒤 이어 쓴다.
+        path.write_text(
+            "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in [header, *done]),
+            encoding="utf-8",
+        )
         total = sum(c["end"] - c["start"] for g in groups for c in g) or 1
         fed = sum(c["end"] - c["start"] for g in groups[: len(done)] for c in g)
         with open(path, "a", encoding="utf-8") as out:
@@ -311,6 +310,24 @@ def resplit[W: Mapping[str, Any]](
             lines.append([])
         lines[-1].append(word)
     return lines
+
+
+def _resume(path: Path, header: dict[str, Any], groups: int) -> list[list[dict[str, Any]]]:
+    """이어 돌 덩어리들. 머리 줄이 다르거나 깨졌으면 없고, 깨진 줄부터 뒤는 버린다."""
+    done: list[list[dict[str, Any]]] = []
+    for n, row in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines()):
+        try:
+            value = json.loads(row)
+        except json.JSONDecodeError:  # 쓰다가 죽어 반만 남은 줄
+            break
+        if n == 0:
+            if value != header:  # 설정이 바뀌었으면 처음부터
+                break
+        elif n > groups:
+            break
+        else:
+            done.append(value)
+    return done
 
 
 def _checkpoint(media: Path) -> Path:
