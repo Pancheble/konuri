@@ -55,7 +55,7 @@ def test_workspace_layout(tmp_path: Path) -> None:
 def test_unbuilt_actions_say_not_yet(tmp_path: Path) -> None:
     runtime = Runtime(tmp_path)
     actions = [m for n, m in inspect.getmembers(runtime, inspect.ismethod) if not n.startswith("_")]
-    assert len(actions) == 20
+    assert len(actions) == 26
     built = {
         "add_source",
         "job_status",
@@ -77,6 +77,12 @@ def test_unbuilt_actions_say_not_yet(tmp_path: Path) -> None:
         "write_memory",
         "delete_memory",
         "promote_memory",
+        "read_rubric",
+        "write_candidate",
+        "read_candidate",
+        "delete_candidate",
+        "list_candidates",
+        "read_tags",
     }
     for action in [a for a in actions if a.__name__ not in built]:
         args = [None] * (len(inspect.signature(action).parameters))
