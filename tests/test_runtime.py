@@ -256,6 +256,12 @@ def test_mcp_procedure_prompt(tmp_path: Path) -> None:
             assert tools <= named and named - tools - fields <= set(NOT_YET)
 
     asyncio.run(go())
+    # 절차는 기본 템플릿의 칸 이름을 다 말한다. 안 그러면 에이전트가 칸마다 한 번씩 거절당하며 배운다.
+    from konuri.runtime import CANDIDATE_TEMPLATE, MEMORY_TEMPLATES
+
+    for template in (CANDIDATE_TEMPLATE, *MEMORY_TEMPLATES.values()):
+        for line in template.splitlines():
+            assert not line.startswith("## ") or line[3:] in PROCEDURE
 
 
 def test_mcp_tells_agent_what_to_fix(tmp_path: Path, sample: Path) -> None:
