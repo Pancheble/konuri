@@ -12,16 +12,7 @@ from mcp.client import Client
 from test_materials_url import CHZZK, chzzk
 from test_runtime import FakeEngine, runtime, wait_done
 
-from konuri.contract import (
-    Digest,
-    Highlight,
-    LineRange,
-    MemoryDoc,
-    MemoryEntry,
-    MemoryKind,
-    MemoryPlace,
-    Topic,
-)
+from konuri.contract import MemoryDoc, MemoryEntry, MemoryKind, MemoryPlace
 from konuri.mcp import build_server
 from konuri.runtime import Runtime
 
@@ -76,7 +67,9 @@ def test_three_places_and_index(tmp_path: Path, sample: Path) -> None:
     assert rt.write_memory(sid, EDITOR, person("가짜A")) == ws / "streamers/곰/editor/가짜A.md"
     assert rt.write_memory(sid, SOURCE, person("가짜B")) == ws / f"sources/{sid}/memory/가짜B.md"
     text = (ws / "streamers/곰/memory/밥 하.md").read_text(encoding="utf-8")
-    assert text.startswith("---\nname: 밥 하\nkind: term\ndescription: 밥 먹으러 간다는 밈\n---\n")
+    assert text.startswith(
+        "---\nname: 밥 하\nkind: term\ndescription: 밥 먹으러 간다는 밈\nsource: "
+    )
     assert rt.read_memory_index(sid) == [
         MemoryEntry(STREAMER, "밥 하", MemoryKind.TERM, "밥 먹으러 간다는 밈"),
         MemoryEntry(EDITOR, "가짜A", MemoryKind.PERSON, "가짜 시청자"),
@@ -213,19 +206,22 @@ def test_names_become_safe_file_names(tmp_path: Path, sample: Path) -> None:
         rt.write_memory(sid, STREAMER, term(".."))
 
 
-def test_mark_used_marks_digest(tmp_path: Path, sample: Path) -> None:
+def test_first_source_stays_on_streamer_and_editor_docs(tmp_path: Path, sample: Path) -> None:
     rt = runtime(tmp_path, FakeEngine())
     sid = source(rt, sample)
-    h = Highlight(LineRange(2, 3), "웃긴 장면", "채팅이 터짐")
-    rt.write_digest(
-        sid, Digest([Topic("시작", [h])], [Highlight(LineRange(5, 5), "번외", "조용함")])
-    )
-    with pytest.raises(ValueError, match="정리에 없는 하이라이트.*줄 1~1"):
-        rt.mark_used(sid, [LineRange(1, 1)])
-    rt.mark_used(sid, [LineRange(2, 3)])
-    got = rt.read_digest(sid)
-    assert got.topics[0].highlights[0].used and not got.extras[0].used
-    assert rt.read_memory_index(sid) == []  # 메모리에는 적지 않는다
+    rt.write_memory(sid, STREAMER, term())
+    assert rt.read_memory(sid, STREAMER, "밥 하").source == sid  # 처음 적은 원고가 남는다
+    rt.write_memory(
+        sid, STREAMER, term(body=TERM_BODY + " 밥 하러")
+    )  # source 없이 고쳐 써도 남는다
+    assert rt.read_memory(sid, STREAMER, "밥 하").source == sid
+    rt.write_memory(sid, SOURCE, person("가짜A"))
+    assert rt.read_memory(sid, SOURCE, "가짜A").source is None
+    # 이 원고에서 새로 적은 문서: 원고 메모리의 문서와 이 원고가 처음 적은 스트리머 메모리의 문서
+    assert {(e.place, e.name) for e in rt.read_progress(sid).new_memory} == {
+        (STREAMER, "밥 하"),
+        (SOURCE, "가짜A"),
+    }
 
 
 def test_memory_through_mcp(tmp_path: Path, sample: Path) -> None:

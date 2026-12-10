@@ -10,6 +10,7 @@ import json
 import math
 import re
 import threading
+from collections import Counter
 from collections.abc import Collection, Sequence
 from pathlib import Path
 from typing import Any
@@ -19,12 +20,14 @@ from konuri.contract import (
     Candidate,
     Capture,
     ChatMessage,
-    Digest,
-    Highlight,
+    CondensedChat,
     Job,
     JobState,
     LineRange,
+    PastClip,
+    PastClips,
     Piece,
+    Progress,
     QueryResult,
     RubricItem,
     SearchResult,
@@ -36,10 +39,10 @@ from konuri.contract import (
     MemoryPlace,
     SummaryNode,
     TagCount,
-    Topic,
     TranscriptLine,
 )
 from konuri.contract.plugins import (
+    ClipSource,
     LocatedVideo,
     MaterialExtractor,
     ReferenceSource,
@@ -50,6 +53,7 @@ from konuri.contract.workspace import (
     AUDIO_FILE,
     CAPTURES_DIR,
     CHAT_FILE,
+    CLIPS_FILE,
     DIGEST_FILE,
     DIGEST_SEEN,
     JOB_FILE,
@@ -73,6 +77,10 @@ CAPTURE_LIMIT = 12
 """한 번에 돌려주는 화면 캡처 장수의 기본값."""
 QUERY_LIMIT = 200
 """재료에 묻는 SQL이 한 번에 돌려주는 줄 수의 기본값."""
+PAST_CLIPS = (50, 50)
+"""스트리머 메모리가 비어 있을 때 받는 지난 클립 수의 기본값: (인기순, 최근순)."""
+TEMPORARY = "임시"
+"""편집자가 말로만 한 기준을 그 자리에서 채점하는 임시 항목의 큰 갈래. 채점 기준에 파일이 없어도 받는다."""
 
 
 class Runtime:
@@ -87,10 +95,13 @@ class Runtime:
         query_limit: int = QUERY_LIMIT,
         signals: Collection[str] = SIGNALS,
         hints: bool = False,
+        past_clips: tuple[int, int] = PAST_CLIPS,
     ) -> None:
         """signals: 조각 머리말에 붙일 신호(`konuri.materials.signals.SIGNALS`에서 고른다).
 
         hints: 스트리머 메모리의 고유명사(`term`, `person` 이름)를 받아쓰기 엔진에 힌트로 준다. 재 보니 없는 말을 지어내서 기본은 끈다(ADR-0008).
+
+        past_clips: 스트리머 메모리가 비어 있을 때 받는 지난 클립 수(인기순, 최근순).
         """
         Analysis([], [], signals)  # 없는 신호 이름은 여기서 알린다
         self.workspace = Workspace(workspace)
@@ -102,11 +113,13 @@ class Runtime:
         self.query_limit = query_limit
         self.signals = tuple(signals)
         self.hints = hints
+        self.past_clips = past_clips
         self._analyses: dict[str, tuple[tuple[int | None, ...], Analysis]] = {}
         self._threads: dict[str, threading.Thread] = {}
         for kind in MemoryKind:  # 편집자가 고칠 수 있게 기본 템플릿을 미리 넣어 둔다.
             self._template(kind)
         self._candidate_template()
+        self._digest_template()
         self.read_rubric()
 
     # 원고와 작업
@@ -216,9 +229,8 @@ class Runtime:
         오류는 그대로 돌려주니 읽고 고쳐 다시 묻는다. 줄 수에 상한이 있고 잘렸으면 truncated가 True다.
 
         표(시각은 모두 원고 처음부터 센 초):
-        - chat: time(재생 시각), kind(늘 NULL. 후원은 amount IS NOT NULL로 가른다),
-          author(올린 사람을 가르는 값), text(글), amount(후원 크기. 후원이 아니면 NULL.
-          치지직은 원, 숲은 별풍선 개수)
+        - chat: time(재생 시각), author(올린 사람을 가르는 값), text(글), amount(후원 크기. 후원이 아니면
+          NULL이라 후원은 amount IS NOT NULL로 가른다. 치지직은 원, 숲은 별풍선 개수)
         - transcript: number(줄 번호), start, end, text, speaker(없으면 NULL), uncertain(자신 없는 줄이면 1)
         - measures: 런타임이 30초 창마다 잰 숫자. 잰 숫자 파일이 있는 원고에만 있다. *_usual은 앞뒤 10분의
           중앙값(평소값)이다. start, end(창의 장면 시각. 채팅은 25초 당겨 세고 후원은 당기지 않는다),
@@ -349,64 +361,44 @@ class Runtime:
         top = [n for n in nodes if n.id not in below]
         return sorted(top, key=lambda n: (n.lines.first, -n.lines.last, n.id))
 
-    # 정리
+    # 정리(ADR-0012)
 
-    def read_digest(self, source_id: str) -> Digest:
-        """정리 읽기. 편집자가 직접 고친 파일이면 고친 그대로 읽는다.
+    def read_digest(self, source_id: str) -> str:
+        """정리 읽기: 정리 파일의 글 그대로. 편집자가 직접 고친 파일이면 고친 그대로 읽는다.
 
-        고치기(하이라이트 빼기, 줄 범위 바꾸기, 번외로 옮기기)는 읽은 정리를 바꿔 write_digest로 쓴다.
+        정리는 런타임이 후보에서 만든 것이라 여기서 고치지 않는다. 편집자가 파일에서 바꾼 것(뺀 줄, 고친 말)은
+        후보에 옮기고(write_candidate, mark_used) write_digest로 다시 만든다. 읽었으니 그 위에 써도 된다.
         """
         folder = self.workspace.source_dir(source_id)
         path = folder / DIGEST_FILE
         if not path.exists():
             raise ValueError(f"정리가 아직 없어요: {source_id}")
         text = path.read_text(encoding="utf-8")
-        digest = _parse_digest(text)
         _write_text(folder / DIGEST_SEEN, _sha(text))  # 읽었으니 이 위에 써도 된다.
-        return digest
+        return text
 
-    def write_digest(self, source_id: str, digest: Digest) -> Path:
-        """정리 쓰기. 줄 번호를 시각과 링크로 바꾸고 인용을 맞춰 본 뒤 마크다운 파일로 둔다.
+    def write_digest(self, source_id: str, item: str | None = None, by: str = "chat_surge") -> Path:
+        """정리 쓰기: 런타임이 후보 전부에서 정리를 만들어 마크다운 파일로 둔다. 후보를 다시 받아 적지 않는다.
 
-        하이라이트는 줄 번호로만 가리킨다. 넘긴 start, end, link는 쓰지 않고 줄 번호에서 다시 채운다.
-        틀린 줄 번호나 원문에 없는 인용이 있으면 아무것도 쓰지 않고 틀린 것을 모두 알려 준다.
-        편집자가 정리 파일을 직접 고쳤으면 덮어쓰지 않는다. read_digest로 다시 읽은 뒤 쓴다.
+        모양은 정리 템플릿(작업 폴더 templates/digest.md)을 따른다: 맨 위에 태그별 개수, 후보 전부의 표
+        (시각, 무슨 일, 큰 갈래의 점수와 그 항목, 잰 숫자, 링크), 표 아래에 까닭 모름.
+        기본 순서는 가장 높은 큰 갈래 점수 순이고, 같은 점수 안에서는 rank_candidates로 남긴 순서, 그다음
+        잰 숫자 by(기본 chat_surge)가 큰 순이다. item(큰 갈래 "케미", 작은 항목 "웃김/수위", 임시 항목
+        "임시/벌칙")을 주면 그 점수 순으로 다시 줄 세운다. 그 점수가 없는 후보는 뒤에 기본 순서로 온다.
+        후보를 더하거나 고친 뒤에는 다시 불러 정리를 맞춘다.
+        편집자가 정리 파일을 직접 고쳤으면 덮어쓰지 않는다. read_digest로 읽어 바뀐 것을 후보에 옮긴 뒤 쓴다.
         """
-        lines = self._transcript(source_id)
+        found = self.list_candidates(source_id, by=by)
+        if item is not None:
+            if all(_score(c, item) is None for c in found):
+                raise ValueError(
+                    f"그 항목으로 채점한 후보가 없어요: {item}. 임시 항목이면 먼저 후보의 scores에 "
+                    f'"{TEMPORARY}/이름"으로 점수를 매겨 주세요'
+                )
+            found.sort(
+                key=lambda c: -_or(_score(c, item), -1)
+            )  # 같은 점수 안에서는 기본 순서 그대로
         folder = self.workspace.source_dir(source_id)
-        source = self.read_source(source_id)
-        errors: list[str] = []
-
-        def resolve(h: Highlight, where: str) -> Highlight:
-            if h.quote is not None and not h.quote.strip():
-                h = dataclasses.replace(h, quote=None)  # 빈 인용은 인용 없음. 파일에 못 쓴다.
-            where = f"{where} 하이라이트 '{h.description}'"
-            for name, value in [("설명", h.description), ("고른 이유", h.reason)]:
-                if not value.strip():
-                    errors.append(f"{where}: {name}이 비어 있어요")
-            for value in [h.description, h.reason, h.quote or ""]:
-                if "\n" in value:
-                    errors.append(f"{where}: 줄바꿈 없이 한 줄로 써 주세요")
-            told = _check_span(lines, h.lines, h.quote)
-            errors.extend(f"{where}: {x}" for x in told)
-            if h.lines.last > len(lines):
-                return h
-            start, end = lines[h.lines.first - 1].start, lines[h.lines.last - 1].end
-            return dataclasses.replace(h, start=start, end=end, link=_time_link(source, start))
-
-        resolved = Digest(
-            [
-                Topic(t.title, [resolve(h, f"주제 '{t.title}'") for h in t.highlights])
-                for t in digest.topics
-            ],
-            [resolve(h, "번외") for h in digest.extras],
-        )
-        for t in digest.topics:
-            if not t.title.strip() or "\n" in t.title:
-                errors.append(f"주제 이름은 비우지 말고 한 줄로 써 주세요: {t.title!r}")
-        if errors:
-            raise ValueError("정리를 쓰지 않았어요. 고칠 것:\n" + "\n".join(errors))
-
         path = folder / DIGEST_FILE
         seen = folder / DIGEST_SEEN
         if path.exists() and (
@@ -414,37 +406,100 @@ class Runtime:
         ):
             raise ValueError(
                 "편집자가 정리 파일을 직접 고쳤어요. 덮어쓰지 않으려고 멈췄어요. "
-                "read_digest로 다시 읽고 그 위에 고쳐 써 주세요."
+                "read_digest로 읽어 바뀐 것을 후보에 옮긴 뒤 다시 써 주세요."
             )
-        text = _render_digest(resolved)
+        text = _render_digest(
+            self._digest_template(),
+            found,
+            self._candidate_files(source_id)[1],
+            "가장 높은 점수" if item is None else f"{item} 점수",
+        )
         _write_text(path, text)
         _write_text(seen, _sha(text))
         return path
 
-    def mark_used(self, source_id: str, lines: list[LineRange]) -> Digest:
-        """편집자가 최종 편집에 쓴 하이라이트를 알리기. 줄 범위가 정리의 하이라이트와 같아야 한다.
+    def mark_used(
+        self,
+        source_id: str,
+        used: list[str] | None = None,
+        dropped: list[str] | None = None,
+        unmarked: list[str] | None = None,
+    ) -> Path | None:
+        """편집자의 판정 남기기: 최종 편집에 쓴 후보(used)와 뺀 후보(dropped)의 이름. unmarked는 표시를 지운다.
 
-        정리에 "최종 편집에 씀"을 표시한다.
+        후보 파일에 남고, 정리가 있으면 다시 만들어 표시한다(돌려주는 것은 정리 파일. 없으면 None).
+        까닭은 여기 적지 않는다. 편집자 메모리에 criteria 문서로 적는다.
         """
-        digest = self.read_digest(source_id)
-        every = [h for t in digest.topics for h in t.highlights] + digest.extras
-        missing = [_span(r) for r in lines if not any(h.lines == r for h in every)]
+        marks = {
+            name: mark
+            for names, mark in [(used, True), (dropped, False), (unmarked, None)]
+            for name in names or []
+        }
+        found = {c.name: c for c in self._candidates(source_id)}
+        missing = sorted(set(marks) - set(found))
         if missing:
-            raise ValueError(
-                f"정리에 없는 하이라이트예요(줄 범위가 같아야 해요): {', '.join(missing)}"
-            )
-        picked = [h for h in every if h.lines in lines]
+            raise ValueError(f"없는 후보예요: {', '.join(missing)}. list_candidates로 이름을 봐요")
+        for name, mark in marks.items():
+            self._save_candidate(source_id, dataclasses.replace(found[name], used=mark), False)
+        if not (self.workspace.source_dir(source_id) / DIGEST_FILE).exists():
+            return None
+        return self.write_digest(source_id)
 
-        def mark(h: Highlight) -> Highlight:
-            return dataclasses.replace(h, used=True) if h in picked else h
+    def _digest_template(self) -> str:
+        """정리 템플릿. 작업 폴더에 없으면 기본 파일을 넣어 준다. 편집자가 고친 것을 따른다."""
+        path = self.workspace.digest_template_path()
+        if not path.exists():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            _write_text(path, DIGEST_TEMPLATE)
+        return path.read_text(encoding="utf-8")
 
-        digest = Digest(
-            [Topic(t.title, [mark(h) for h in t.highlights]) for t in digest.topics],
-            [mark(h) for h in digest.extras],
+    def read_progress(self, source_id: str) -> Progress:
+        """어디까지 했는지 보기: 다음에 읽을 조각, 쌓인 후보와 메모리, 요약 나무와 정리가 됐는지.
+
+        세션이 끊기거나 대화가 줄어든 뒤에는 이것과 메모리의 목차, 원고 메모리만 다시 읽고 이어 간다.
+        조각은 맨 아래 요약 마디(자식이 없는 마디)가 그 줄을 다 덮어야 읽은 것으로 친다. 그래서 조각을 읽으면
+        메모리와 후보를 먼저 쓰고 요약 마디를 마지막에 쓴다.
+        """
+        lines = self._transcript(source_id)
+        pieces = self._pieces(source_id)
+        top = self.descend(source_id)
+        todo, covered = list(top), set[int]()
+        while todo:
+            node = todo.pop()
+            if node.children:
+                todo += self.descend(source_id, node.id)
+            else:
+                covered.update(range(node.lines.first, node.lines.last + 1))
+        next_piece = next(
+            (n for n, p in enumerate(pieces, 1) if any(x.number not in covered for x in p)), None
         )
-        # write_digest가 줄 번호에서 시각과 링크를 다시 채우니, 파일에서 읽은 값과 같다.
-        self.write_digest(source_id, digest)
-        return digest
+        found, broken = self._candidate_files(source_id)
+        waiting: list[str] = []
+        if next_piece is not None:
+            first, last = pieces[next_piece - 1][0].number, pieces[next_piece - 1][-1].number
+            waiting = sorted(
+                c.name for c in found if c.lines.first <= last and c.lines.last >= first
+            )
+        whole = len(top) == 1 and next_piece is None and top[0].lines == LineRange(1, len(lines))
+        digest = self.workspace.source_dir(source_id) / DIGEST_FILE
+        return Progress(
+            pieces=len(pieces),
+            next_piece=next_piece,
+            next_candidates=waiting,
+            candidates=len(found),
+            highlights=sum(max(_categories(c.scores).values(), default=0) >= 2 for c in found),
+            unknown=sum(_unknown(c) for c in found),
+            ranked=sum(c.rank is not None for c in found),
+            top_node=top[0].id if whole else None,
+            digest=digest if digest.exists() else None,
+            new_memory=[
+                e
+                for p in self._places(source_id)
+                for e, d in self._docs(self._memory_dir(source_id, p), p)
+                if p is MemoryPlace.SOURCE or d.source == source_id
+            ],
+            broken=broken,
+        )
 
     def read_source(self, source_id: str) -> Source:
         """원고 정보 읽기: 스트리머(주소 원고는 가져온 뒤 채널에서 알아낸다), 플랫폼, 채널."""
@@ -467,7 +522,8 @@ class Runtime:
         return [e for p in places for e, _ in self._docs(self._memory_dir(source_id, p), p)]
 
     def read_memory(self, source_id: str, place: MemoryPlace, name: str) -> MemoryDoc:
-        """메모리 문서 읽기. 이 문서를 `[[이름]]`으로 가리키는 문서들(어느 자리든)이 linked_from에 같이 온다.
+        """메모리 문서 읽기. 이 문서를 `[[이름]]`으로 가리키는 문서들(어느 자리든)이 linked_from에,
+        이 원고의 후보들이 candidates에 같이 온다.
 
         읽었으니 이 위에 써도 된다. 편집자가 직접 고친 문서도 고친 그대로 읽는다.
         """
@@ -484,7 +540,8 @@ class Runtime:
             for e, d in self._docs(self._memory_dir(source_id, p), p)
             if name in _links(d.body) and (p, e.name) != (place, doc.name)
         ]
-        return dataclasses.replace(doc, linked_from=linked)
+        pointing = sorted(c.name for c in self._candidates(source_id) if name in _links(c.body))
+        return dataclasses.replace(doc, linked_from=linked, candidates=pointing)
 
     def write_memory(self, source_id: str, place: MemoryPlace, doc: MemoryDoc) -> Path:
         """메모리 문서 쓰기(새로 쓰거나 고치기). 이름이 같은 문서를 통째로 바꾼다.
@@ -492,6 +549,7 @@ class Runtime:
         종류의 템플릿(작업 폴더 templates/memory/<종류>.md)에 있는 칸(`## 칸 이름`)이 body에 다 있고
         비어 있지 않아야 한다. 빠진 것이 있으면 쓰지 않고 무엇이 빠졌는지 알려 준다.
         다른 문서는 `[[이름]]`으로 가리킨다. 아직 없는 이름이나 다른 자리의 문서도 된다.
+        스트리머·편집자 메모리에 새로 쓰는 문서에는 이 원고가 source로 남는다(넘기지 않아도 된다).
         편집자가 문서를 직접 고치거나 지웠으면 덮어쓰지 않는다. read_memory로 다시 읽은 뒤 쓴다.
         """
         errors = self._check_memory(doc)
@@ -499,6 +557,14 @@ class Runtime:
             raise ValueError("문서를 쓰지 않았어요. 고칠 것:\n" + "\n".join(errors))
         path = self._memory_path(source_id, place, doc.name)
         self._guard(path)
+        if MemoryPlace(place) is not MemoryPlace.SOURCE and doc.source is None:
+            # 처음 적은 원고를 남긴다. 고쳐 쓸 때 빠뜨려도 있던 것을 지킨다.
+            first = (
+                _parse_memory(path.read_text(encoding="utf-8"), path).source
+                if path.exists()
+                else source_id
+            )
+            doc = dataclasses.replace(doc, source=first)
         text = _render_memory(doc)
         path.parent.mkdir(parents=True, exist_ok=True)
         _write_text(path, text)
@@ -623,6 +689,8 @@ class Runtime:
         점수의 항목이 채점 기준에 있고 0~3인가. 틀리면 쓰지 않고 틀린 것을 모두 알려 준다.
         `[[이름]]`이 가리키는 메모리 문서나 후보가 없으면 받되 missing_links로 알려 준다.
         까닭을 못 댄 후보는 scores를 비우고, 맞는 항목이 없으면 no_match에 그 말을 적는다.
+        편집자가 말로만 한 기준은 채점 기준에 없어도 "임시/이름"(예: "임시/벌칙")으로 점수를 적는다.
+        순서(rank)와 편집자의 판정(used)은 여기서 바뀌지 않는다. rank_candidates와 mark_used로 남긴다.
         돌려준 후보에는 시각, 링크, 큰 갈래의 점수, 구간에서 잰 숫자가 채워져 있다.
         편집자가 파일을 직접 고치거나 지웠으면 덮어쓰지 않는다. read_candidate로 다시 읽은 뒤 쓴다.
         """
@@ -636,12 +704,27 @@ class Runtime:
             raise ValueError("후보를 쓰지 않았어요. 고칠 것:\n" + "\n".join(errors))
         path = self.workspace.candidate_path(source_id, candidate.name)
         self._guard(path, "read_candidate")
-        known = {c.name for c in self._candidates(source_id)} | {candidate.name}
-        filled = self._fill(source_id, candidate, lines, known)
+        kept = _parse_candidate(path.read_text(encoding="utf-8"), path) if path.exists() else None
+        candidate = dataclasses.replace(
+            candidate, rank=kept.rank if kept else None, used=kept.used if kept else None
+        )
+        return self._save_candidate(source_id, candidate, True)
+
+    def _save_candidate(self, source_id: str, candidate: Candidate, seen: bool) -> Candidate:
+        """후보 파일을 쓴다. seen이 False면(순서, 판정만 바꿀 때) 편집자가 고쳐 둔 파일은 읽지 않은 채로 둔다."""
+        path = self.workspace.candidate_path(source_id, candidate.name)
+        mark = _seen_path(path)
+        clean = (
+            seen
+            or not path.exists()
+            or (mark.exists() and mark.read_text() == _sha(path.read_text(encoding="utf-8")))
+        )
+        filled = self._filled(source_id, candidate)[0]
         text = _render_candidate(filled)
         path.parent.mkdir(parents=True, exist_ok=True)
         _write_text(path, text)
-        _write_text(_seen_path(path), _sha(text))
+        if clean:
+            _write_text(mark, _sha(text))
         return filled
 
     def read_candidate(self, source_id: str, name: str) -> Candidate:
@@ -653,8 +736,7 @@ class Runtime:
         text = path.read_text(encoding="utf-8")
         candidate = _parse_candidate(text, path)
         _write_text(_seen_path(path), _sha(text))
-        known = {c.name for c in self._candidates(source_id)}
-        return self._fill(source_id, candidate, self._transcript(source_id), known)
+        return self._filled(source_id, candidate)[0]
 
     def delete_candidate(self, source_id: str, name: str) -> None:
         """후보 지우기. 편집자가 직접 고친 후보는 read_candidate로 다시 읽은 뒤 지운다."""
@@ -675,43 +757,52 @@ class Runtime:
     ) -> list[Candidate]:
         """후보 목록: 태그, 항목, 점수로 거르고 줄 세운다.
 
-        item은 큰 갈래("웃김")나 작은 항목("웃김/수위")이다. 주면 그 점수가 있는 후보만, 안 주면 가장 높은
-        큰 갈래 점수로 본다. min_score는 그 점수의 아래 끝이다. 점수가 높은 순이고, 같은 점수 안에서는
-        잰 숫자 by(measures의 이름, 기본 chat_surge)가 큰 순이다. 점수가 없는 후보(까닭 모름, 맞는 항목 없음)는
-        item과 min_score를 안 줄 때만 맨 뒤에 줄 순서로 온다.
+        item은 큰 갈래("웃김")나 작은 항목("웃김/수위"), 임시 항목("임시/벌칙")이다. 주면 그 점수가 있는 후보만,
+        안 주면 가장 높은 큰 갈래 점수로 본다. min_score는 그 점수의 아래 끝이다. 점수가 높은 순이고, 같은 점수
+        안에서는 rank_candidates로 남긴 순서, 그다음 잰 숫자 by(measures의 이름, 기본 chat_surge)가 큰 순이다.
+        점수가 없는 후보(까닭 모름, 맞는 항목 없음)는 item과 min_score를 안 줄 때만 맨 뒤에 온다.
+        머리가 깨진 후보 파일은 건너뛴다(read_progress의 broken과 정리 맨 아래에 나온다).
         """
         if by not in MEASURES:
             raise ValueError(f"잰 숫자는 {', '.join(MEASURES)} 중 하나예요: {by}")
-        lines = self._transcript(source_id)
-        raw = self._candidates(source_id)
-        known = {c.name for c in raw}
-        found = [self._fill(source_id, c, lines, known) for c in raw]
-
-        def score(c: Candidate) -> int | None:
-            if item is None:
-                return max(c.categories.values(), default=None)
-            return c.scores.get(item) if "/" in item else c.categories.get(item)
 
         def keep(c: Candidate) -> bool:
-            got = score(c)
+            got = _score(c, item)
             if tag is not None and tag not in c.tags:
                 return False
             if item is None and min_score is None:
                 return True
             return got is not None and (min_score is None or got >= min_score)
 
-        found = [c for c in found if keep(c)]
-
-        def order(c: Candidate) -> tuple[float, float, int]:
-            measure = c.measures.get(by)
-            got = score(c)
+        def order(c: Candidate) -> tuple[float, float, float, int]:
             return (
-                -(got if got is not None else -1),
-                -(measure if measure is not None else -math.inf),
+                -_or(_score(c, item), -1),
+                _or(c.rank, math.inf),
+                -_or(c.measures.get(by), -math.inf),
                 c.lines.first,
             )
 
-        return sorted(found, key=order)
+        return sorted(filter(keep, self._filled(source_id)), key=order)
+
+    def rank_candidates(self, source_id: str, names: list[str]) -> None:
+        """위쪽 순서 남기기: 둘씩 견줘 정한 순서대로 후보 이름을 넘긴다(맨 위가 처음).
+
+        부를 때마다 통째로 바꾼다. 넘기지 않은 후보의 순서는 지워지니, 항목마다 견준 것을 한 줄로 합쳐 넘긴다.
+        목록과 정리는 같은 점수 안에서 이 순서를 먼저 따르고, 순서가 없는 후보는 잰 숫자로 가른다.
+        """
+        found = {c.name: c for c in self._candidates(source_id)}
+        missing = sorted(set(names) - set(found))
+        if missing or len(set(names)) != len(names):
+            raise ValueError(
+                "순서를 남기지 않았어요. 이름은 한 번씩만, 있는 후보로 써 주세요"
+                + (f"(없는 후보: {', '.join(missing)})" if missing else "(겹친 이름이 있어요)")
+            )
+        ranks = {name: n for n, name in enumerate(names, 1)}
+        for c in found.values():
+            if c.rank != ranks.get(c.name):
+                self._save_candidate(
+                    source_id, dataclasses.replace(c, rank=ranks.get(c.name)), False
+                )
 
     def read_tags(self, source_id: str) -> list[TagCount]:
         """태그 목록: 이 원고와 같은 스트리머의 지난 원고에서 쓴 태그와 개수. 많이 쓴 순이다.
@@ -730,10 +821,20 @@ class Runtime:
         counts = [TagCount(t, here.count(t), past.count(t)) for t in {*here, *past}]
         return sorted(counts, key=lambda x: (-x.here - x.past, x.tag))
 
-    def _candidates(self, source_id: str) -> list[Candidate]:
-        """원고의 후보 파일을 그대로 읽는다(런타임이 채우는 칸은 비어 있다)."""
+    def _candidate_files(self, source_id: str) -> tuple[list[Candidate], list[str]]:
+        """원고의 후보 파일을 그대로 읽는다(런타임이 채우는 칸은 비어 있다). 머리가 깨진 파일은 이름만 모은다."""
+        found: list[Candidate] = []
+        broken: list[str] = []
         folder = self.workspace.candidate_path(source_id, "_").parent
-        return [_parse_candidate(p.read_text(encoding="utf-8"), p) for p in folder.glob("*.md")]
+        for path in sorted(folder.glob("*.md")):
+            try:
+                found.append(_parse_candidate(path.read_text(encoding="utf-8"), path))
+            except ValueError:
+                broken.append(path.name)
+        return found, broken
+
+    def _candidates(self, source_id: str) -> list[Candidate]:
+        return self._candidate_files(source_id)[0]
 
     def _check_candidate(self, c: Candidate) -> list[str]:
         errors: list[str] = []
@@ -745,14 +846,18 @@ class Runtime:
         for what, value in [("맞는 항목 없음", c.no_match), ("인용", c.quote)]:
             if value is not None and (not value.strip() or "\n" in value):
                 errors.append(f"{what}은 비우지 말고 한 줄로 써 주세요: {value!r}")
-        if c.no_match is not None and c.scores:
-            errors.append("맞는 항목 없음을 적었으면 점수를 비워 주세요")
+        if c.no_match is not None and _categories(c.scores):
+            errors.append("맞는 항목 없음을 적었으면 채점 기준의 점수를 비워 주세요")
         rubric = {f"{i.category}/{i.name}" for i in self.read_rubric()}
         for key, value in c.scores.items():
-            if key not in rubric:
+            temporary = key.startswith(TEMPORARY + "/") and key != TEMPORARY + "/"
+            if key not in rubric and not temporary:
                 errors.append(
-                    f"채점 기준에 없는 항목이에요: {key}. 있는 항목은 read_rubric으로 봐요"
+                    f"채점 기준에 없는 항목이에요: {key}. 있는 항목은 read_rubric으로 봐요. "
+                    f'편집자가 말로만 한 기준은 "{TEMPORARY}/이름"으로 적어요'
                 )
+            if "," in key or "=" in key or "\n" in key:
+                errors.append(f"항목 이름에 쉼표, =, 줄바꿈을 쓸 수 없어요: {key!r}")
             if type(value) is not int or not 0 <= value <= 3:
                 errors.append(f"점수는 0~3이에요: {key} {value}")
         sections = _sections(c.body)
@@ -769,68 +874,94 @@ class Runtime:
             _write_text(path, CANDIDATE_TEMPLATE)
         return path.read_text(encoding="utf-8")
 
-    def _fill(
-        self, source_id: str, c: Candidate, lines: list[TranscriptLine], known: set[str]
-    ) -> Candidate:
-        """런타임이 채우는 칸: 시각, 링크, 큰 갈래의 점수, 잰 숫자, 없는 연결."""
-        if c.lines.last > len(lines):  # 편집자가 파일을 고쳐 줄 범위가 틀렸으면 시각을 비운다.
-            start = end = link = None
-            measures: dict[str, float | None] = {}
-        else:
-            start, end = lines[c.lines.first - 1].start, lines[c.lines.last - 1].end
-            link = _time_link(self.read_source(source_id), start)
-            measures = self._measures(source_id, start, end)
-        categories: dict[str, int] = {}
-        for key, value in c.scores.items():
-            category = key.split("/", 1)[0]
-            categories[category] = max(categories.get(category, value), value)
-        known = known | {e.name for e in self.read_memory_index(source_id)}
-        return dataclasses.replace(
-            c,
-            start=start,
-            end=end,
-            link=link,
-            categories=categories,
-            measures=measures,
-            missing_links=sorted(_links(c.body) - known),
+    def _filled(self, source_id: str, only: Candidate | None = None) -> list[Candidate]:
+        """런타임이 채우는 칸을 채운다: 시각, 링크, 큰 갈래의 점수, 잰 숫자, 없는 연결. only를 안 주면 후보 전부."""
+        every = self._candidates(source_id)
+        lines = self._transcript(source_id)
+        source = self.read_source(source_id)
+        rows = self._analysis(source_id).measures  # 재료가 바뀌었으면 다시 잰다
+        known = {c.name for c in every} | {e.name for e in self.read_memory_index(source_id)}
+        if only is not None:
+            known.add(only.name)
+
+        def fill(c: Candidate) -> Candidate:
+            if c.lines.last > len(lines):  # 편집자가 파일을 고쳐 줄 범위가 틀렸으면 시각을 비운다.
+                start = end = link = None
+                measures: dict[str, float | None] = {}
+            else:
+                start, end = lines[c.lines.first - 1].start, lines[c.lines.last - 1].end
+                link = _time_link(source, start)
+                measures = _measures(rows, start, end)
+            return dataclasses.replace(
+                c,
+                start=start,
+                end=end,
+                link=link,
+                categories=_categories(c.scores),
+                measures=measures,
+                missing_links=sorted(_links(c.body) - known),
+            )
+
+        return [fill(c) for c in ([only] if only is not None else every)]
+
+    # 지난 클립(ADR-0011)
+
+    def read_clips(self, source_id: str, first: int = 1, count: int = 20) -> PastClips:
+        """지난 클립 읽기: 그 채널의 다른 날 방송에서 나온 클립의 제목과 그 구간의 줄인 채팅.
+
+        메모리를 채울 때 읽는다. 스트리머 메모리가 비어 있을 때(그 스트리머의 원고를 처음 넣을 때) 끝까지 읽고,
+        그 채널에서 무엇이 클립이 되는지와 되풀이되는 말, 사람을 메모리 문서로 정리한다.
+        first번부터 count개씩 준다. total이 전체 개수다. 인기순과 최근순에서 받아 두고(기본 50개씩),
+        이 원고에서 나온 클립은 런타임이 빼고 준다. 채널이 없는 원고(파일, 어댑터가 없는 사이트)나 받지 못한 때는
+        total이 0이고 note에 까닭이 있다. 그러면 이 단계를 건너뛴다.
+        """
+        if first < 1 or count < 1:
+            raise ValueError(f"first와 count는 1부터예요: {first}, {count}")
+        path = self.workspace.source_dir(source_id) / CLIPS_FILE
+        if not path.exists():
+            note = self._fetch_clips(source_id)
+            if note:
+                return PastClips(0, [], note)
+        with open(path, encoding="utf-8") as f:
+            rows = [json.loads(row) for row in f]
+        clips = [
+            PastClip(
+                n,
+                r["title"],
+                r["created"],
+                r["duration"],
+                _condense([ChatMessage(**m) for m in r["chat"]], r["duration"]),
+            )
+            for n, r in enumerate(rows, 1)
+            if first <= n < first + count
+        ]
+        return PastClips(len(rows), clips)
+
+    def _clip_source(self, source: Source) -> ClipSource | None:
+        return next(
+            (
+                f
+                for f in self.fetchers
+                if f.can_fetch(source.location) and isinstance(f, ClipSource)
+            ),
+            None,
         )
 
-    def _measures(self, source_id: str, start: float, end: float) -> dict[str, float | None]:
-        """구간과 겹치는 30초 창의 잰 숫자(measures.jsonl)를 모은다. 점수와 합치지 않는다."""
-        path = self.workspace.source_dir(source_id) / MEASURES_FILE
-        if not path.exists():
-            self._analysis(source_id)  # 잰 숫자 파일을 남긴다
-        with open(path, encoding="utf-8") as f:
-            rows = [r for r in map(json.loads, f) if r["start"] < end and r["end"] > start]
-
-        def peak(values: list[float | None]) -> float | None:
-            got = [v for v in values if v is not None]
-            return max(got) if got else None
-
-        def total(key: str) -> float | None:
-            got = [r[key] for r in rows if r[key] is not None]
-            return sum(got) if got else None
-
-        return {
-            "chatters": peak([r["chatters"] for r in rows]),
-            "chat_surge": peak(
-                [
-                    None
-                    if r["chatters"] is None
-                    else round(r["chatters"] / max(r["chatters_usual"], 1.0), 1)
-                    for r in rows
-                ]
-            ),
-            "donations": total("donations"),
-            "donation_amount": total("donation_amount"),
-            "loudness": peak([r["loudness"] for r in rows]),
-            "loudness_surge": peak(
-                [
-                    None if r["loudness"] is None else round(r["loudness"] - r["loudness_usual"], 1)
-                    for r in rows
-                ]
-            ),
-        }
+    def _fetch_clips(self, source_id: str) -> str:
+        """지난 클립을 받아 원고 폴더에 둔다. 받지 못했으면 파일을 두지 않고 까닭을 돌려준다."""
+        source = self.read_source(source_id)
+        fetcher = self._clip_source(source)
+        if source.kind is SourceKind.FILE or fetcher is None:
+            return "채널이 없는 원고라 지난 클립이 없어요. 이 단계는 건너뛰어요."
+        try:
+            clips = fetcher.past_clips(source, *self.past_clips)
+        except Exception as e:  # 클립을 못 받아도 원고는 읽을 수 있다
+            return f"지난 클립을 받지 못했어요({str(e).strip()[:200]}). 이 단계는 건너뛰어요."
+        _write_text(
+            self.workspace.source_dir(source_id) / CLIPS_FILE,
+            "".join(json.dumps(dataclasses.asdict(c), ensure_ascii=False) + "\n" for c in clips),
+        )
+        return ""
 
     # 작업 돌리기
 
@@ -916,6 +1047,18 @@ class Runtime:
         lines = self._transcript(job_id)
         pieces = len(self._pieces(job_id))
         self._analysis(job_id)  # 잰 숫자(measures.jsonl)를 남긴다
+        source = self.read_source(job_id)
+        if (
+            source.streamer
+            and self._clip_source(source)
+            and not (folder / CLIPS_FILE).exists()
+            and not self.read_memory_index(job_id, MemoryPlace.STREAMER)
+        ):
+            # 그 스트리머의 원고를 처음 넣었다. 메모리를 채울 지난 클립을 받아 둔다(ADR-0011).
+            self._save_job(Job(job_id, job_id, JobState.RUNNING, "지난 클립 받기"))
+            note = self._fetch_clips(job_id)
+            if note:
+                notes.append(note)
         done = ". ".join([f"끝: 받아쓰기 {len(lines)}줄, 조각 {pieces}개", *notes])
         self._save_job(Job(job_id, job_id, JobState.DONE, done))
 
@@ -1022,6 +1165,23 @@ CANDIDATE_TEMPLATE = """# 후보: 이 구간을 정리에 넣자는 제안. 칸�
 칸마다 적는 것: 무슨 일(있는 그대로 한두 문장), 왜 재미있나(까닭과 그 까닭이 되는 메모리 문서 `[[이름]]`),
 근거(채팅, 후원, 소리, 스트리머가 짚음, 편집자 기준), 앞뒤(같이 봐야 하는 곳: 복선, 다른 후보).
 """
+
+DIGEST_TEMPLATE = """<!-- 정리의 모양. 이 줄은 정리에 나오지 않는다. 표의 열을 더하거나 빼거나 순서를 바꾸면 정리가 따라 바뀐다. 쓸 수 있는 열: 시각, 이름, 줄, 태그, 점수, 잰 숫자, 링크, 편집자, 순서, 인용, 그리고 후보 템플릿의 칸 이름(무슨 일, 왜 재미있나, 근거, 앞뒤). 첫 표에는 채점한 후보가, 둘째 표에는 까닭 모름이 들어간다(표가 하나면 모두 그 표에). 표 밖의 글에는 {후보 수}, {하이라이트 수}, {까닭 모름 수}, {태그}, {순서}를 쓸 수 있다. -->
+# 정리
+
+후보 {후보 수}개(하이라이트 {하이라이트 수}개, 까닭 모름 {까닭 모름 수}개). 순서: {순서}.
+
+태그: {태그}
+
+| 시각 | 무슨 일 | 점수 | 잰 숫자 | 링크 | 편집자 |
+|---|---|---|---|---|---|
+
+## 까닭 모름
+
+| 시각 | 무슨 일 | 근거 | 잰 숫자 | 링크 | 편집자 |
+|---|---|---|---|---|---|
+"""
+"""정리의 기본 템플릿(ADR-0012). 작업 폴더에 넣어 준 뒤에는 편집자가 고친 파일을 따른다."""
 
 RUBRIC: dict[str, dict[str, tuple[str, tuple[str, str, str, str]]]] = {
     "웃김": {
@@ -1163,6 +1323,74 @@ MEASURES = (
 """후보에 붙이는 잰 숫자의 이름(`Candidate.measures`)."""
 
 
+def _or[T](value: T | None, default: T) -> T:
+    return default if value is None else value
+
+
+def _categories(scores: dict[str, int]) -> dict[str, int]:
+    """큰 갈래의 점수: 그 갈래의 작은 항목 가운데 가장 높은 것. 임시 항목은 넣지 않는다."""
+    out: dict[str, int] = {}
+    for key, value in scores.items():
+        category = key.split("/", 1)[0]
+        if category != TEMPORARY:
+            out[category] = max(out.get(category, value), value)
+    return out
+
+
+def _score(c: Candidate, item: str | None) -> int | None:
+    """줄 세울 점수. item이 없으면 가장 높은 큰 갈래 점수, 작은 항목이면 그 점수, 큰 갈래면 그 갈래에서 가장 높은 것."""
+    if item is None:
+        return max(_categories(c.scores).values(), default=None)
+    if "/" in item:
+        return c.scores.get(item)
+    return max((v for k, v in c.scores.items() if k.split("/", 1)[0] == item), default=None)
+
+
+def _unknown(c: Candidate) -> bool:
+    """까닭 모름: 점수도 "맞는 항목 없음"도 없는 후보."""
+    return not c.scores and c.no_match is None
+
+
+def _measures(rows: list[dict[str, Any]], start: float, end: float) -> dict[str, float | None]:
+    """구간과 겹치는 30초 창의 잰 숫자를 모은다. 점수와 합치지 않는다."""
+    rows = [r for r in rows if r["start"] < end and r["end"] > start]
+
+    def peak(values: list[float | None]) -> float | None:
+        got = [v for v in values if v is not None]
+        return max(got) if got else None
+
+    def total(key: str) -> float | None:
+        got = [r[key] for r in rows if r[key] is not None]
+        return sum(got) if got else None
+
+    return {
+        "chatters": peak([r["chatters"] for r in rows]),
+        "chat_surge": peak(
+            [
+                None
+                if r["chatters"] is None
+                else round(r["chatters"] / max(r["chatters_usual"], 1.0), 1)
+                for r in rows
+            ]
+        ),
+        "donations": total("donations"),
+        "donation_amount": total("donation_amount"),
+        "loudness": peak([r["loudness"] for r in rows]),
+        "loudness_surge": peak(
+            [
+                None if r["loudness"] is None else round(r["loudness"] - r["loudness_usual"], 1)
+                for r in rows
+            ]
+        ),
+    }
+
+
+def _condense(chat: list[ChatMessage], duration: float) -> CondensedChat:
+    """클립 하나의 채팅을 조각의 채팅처럼 줄인다(같은 말 묶기, 대표 채팅)."""
+    whole = TranscriptLine(1, 0.0, max(duration, 1.0), "")
+    return Analysis([whole], chat, ()).condensed(1, 1)
+
+
 def _rubric_text(name: str, meaning: str, levels: tuple[str, str, str, str]) -> str:
     return f"# {name}\n\n{meaning}.\n\n" + "".join(
         f"## {i}\n{text}\n" for i, text in enumerate(levels)
@@ -1180,6 +1408,8 @@ def _rubric_text(name: str, meaning: str, levels: tuple[str, str, str, str]) -> 
 # scores: 웃김/수위=2, 사건/사고=1  (있을 때)
 # no_match: <맞는 항목 없음의 말>  (있을 때)
 # quote: <인용>                   (있을 때)
+# rank: 1                         (둘씩 견줘 순서를 남겼을 때)
+# used: 씀                        (편집자가 썼으면 "씀", 뺐으면 "뺌")
 # ---
 #
 # <템플릿의 칸>
@@ -1199,7 +1429,14 @@ def _render_candidate(c: Candidate) -> str:
         head.append(f"no_match: {c.no_match}")
     if c.quote is not None:
         head.append(f"quote: {c.quote}")
+    if c.rank is not None:
+        head.append(f"rank: {c.rank}")
+    if c.used is not None:
+        head.append(f"used: {_USED[c.used]}")
     return "---\n" + "\n".join(head) + "\n---\n\n" + c.body.strip("\n") + "\n"
+
+
+_USED = {True: "씀", False: "뺌"}
 
 
 def _parse_candidate(text: str, path: Path) -> Candidate:
@@ -1220,6 +1457,8 @@ def _parse_candidate(text: str, path: Path) -> Candidate:
             scores=scores,
             no_match=head.get("no_match"),
             quote=head.get("quote"),
+            rank=int(head["rank"]) if "rank" in head else None,
+            used={v: k for k, v in _USED.items()}[head["used"].strip()] if "used" in head else None,
         )
     except (ValueError, KeyError) as e:
         raise ValueError(
@@ -1324,93 +1563,99 @@ def _clock(seconds: float) -> str:
     return f"{s // 3600}:{s // 60 % 60:02}:{s % 60:02}"
 
 
-def _seconds(clock: str) -> float:
-    h, m, s = clock.split(":")
-    return int(h) * 3600 + int(m) * 60 + float(s)
+# 정리는 런타임이 후보에서 만든다. 모양은 템플릿 파일(DIGEST_TEMPLATE)을 따른다.
+_TABLE_RULE = re.compile(r"\|\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?")
 
 
-# 정리 파일의 모양. 편집자가 직접 고쳐도 읽을 수 있게 단순하게 둔다.
-#
-# # 정리
-#
-# ## 주제: <주제>
-#
-# - 0:01:02~0:01:30 <한 줄 설명>
-#   - 줄: 12~15
-#   - 고른 이유: <이유>
-#   - 인용: <인용>            (있을 때)
-#   - 링크: <주소>            (플랫폼 주소일 때)
-#   - 최종 편집에 씀          (썼을 때)
-#
-# ## 번외
-_DIGEST_TITLE = "# 정리"
-_TOPIC = "## 주제: "
-_EXTRAS = "## 번외"
+def _score_cell(c: Candidate) -> str:
+    best: dict[str, tuple[int, str]] = {}
+    for key, value in c.scores.items():
+        category, _, name = key.partition("/")
+        if category not in best or value > best[category][0]:
+            best[category] = (value, name)
+    if best:
+        ranked = sorted(best.items(), key=lambda x: -x[1][0])
+        return ", ".join(f"{category} {v}({name})" for category, (v, name) in ranked)
+    if c.no_match is None:
+        return ""
+    return c.no_match if "맞는 항목 없음" in c.no_match else f"맞는 항목 없음: {c.no_match}"
 
 
-def _render_digest(digest: Digest) -> str:
-    out = [_DIGEST_TITLE, ""]
-
-    def section(heading: str, highlights: list[Highlight]) -> None:
-        out.extend([heading, ""])
-        for h in highlights:
-            assert h.start is not None and h.end is not None
-            out.append(f"- {_clock(h.start)}~{_clock(math.ceil(h.end))} {h.description}")
-            out.append(f"  - 줄: {h.lines.first}~{h.lines.last}")
-            out.append(f"  - 고른 이유: {h.reason}")
-            if h.quote is not None:
-                out.append(f"  - 인용: {h.quote}")
-            if h.link is not None:
-                out.append(f"  - 링크: {h.link}")
-            if h.used:
-                out.append("  - 최종 편집에 씀")
-        if highlights:
-            out.append("")
-
-    for topic in digest.topics:
-        section(_TOPIC + topic.title, topic.highlights)
-    section(_EXTRAS, digest.extras)
-    return "\n".join(out).rstrip() + "\n"
+def _measure_cell(c: Candidate) -> str:
+    m = c.measures
+    out: list[str] = []
+    if m.get("chat_surge") is not None:
+        out.append(f"채팅 {m['chat_surge']:g}배({m['chatters']:g}명)")
+    if m.get("donations"):
+        out.append(f"후원 {m['donations']:g}건({m['donation_amount']:g})")
+    if abs(m.get("loudness_surge") or 0) >= 1:  # 1dB보다 작은 흔들림은 적지 않는다
+        out.append(f"소리 {m['loudness_surge']:+g}dB")
+    return ", ".join(out)
 
 
-def _parse_digest(text: str) -> Digest:
-    sections: list[tuple[str | None, list[dict[str, Any]]]] = []  # None이면 번외
-    for n, raw in enumerate(text.splitlines(), 1):
-        line = raw.rstrip()
-        current = sections[-1][1] if sections else None
-        if not line.strip() or line == _DIGEST_TITLE:
+def _cell(c: Candidate, column: str) -> str:
+    """표의 한 칸. 아는 열 이름이 아니면 후보 본문에서 그 이름의 칸을 꺼낸다."""
+    if column == "시각":
+        if c.start is None or c.end is None:
+            return ""
+        return f"{_clock(c.start)}~{_clock(math.ceil(c.end))}"
+    known = {
+        "이름": c.name,
+        "줄": f"{c.lines.first}~{c.lines.last}",
+        "태그": ", ".join(c.tags),
+        "점수": _score_cell(c),
+        "잰 숫자": _measure_cell(c),
+        "링크": f"[열기]({c.link})" if c.link else "",
+        "편집자": "" if c.used is None else _USED[c.used],
+        "순서": "" if c.rank is None else str(c.rank),
+        "인용": c.quote or "",
+    }
+    text = known[column] if column in known else _sections(c.body).get(column, "")
+    return " ".join(text.split()).replace("|", "\\|")
+
+
+def _render_digest(template: str, found: list[Candidate], broken: list[str], order: str) -> str:
+    """템플릿의 표마다 후보를 줄로 채운다. 첫 표는 채점한 후보, 둘째 표는 까닭 모름(표가 하나면 모두 그 표에)."""
+    tags = Counter(t for c in found for t in c.tags)
+    fills = {
+        "{후보 수}": str(len(found)),
+        "{하이라이트 수}": str(sum(max(c.categories.values(), default=0) >= 2 for c in found)),
+        "{까닭 모름 수}": str(sum(map(_unknown, found))),
+        "{태그}": ", ".join(
+            f"{t} {n}" for t, n in sorted(tags.items(), key=lambda x: (-x[1], x[0]))
+        )
+        or "없음",
+        "{순서}": order,
+    }
+    lines = [x for x in template.splitlines() if not x.strip().startswith("<!--")]
+    heads = [
+        i
+        for i, x in enumerate(lines[:-1])
+        if x.lstrip().startswith("|") and _TABLE_RULE.fullmatch(lines[i + 1].strip())
+    ]
+    groups = [[c for c in found if not _unknown(c)], [c for c in found if _unknown(c)]]
+    if len(heads) == 1:
+        groups = [groups[0] + groups[1]]
+    out: list[str] = []
+    skip = False  # 템플릿의 표에 적혀 있던 줄은 버린다
+    for i, line in enumerate(lines):
+        if i in heads:
+            columns = [x.strip() for x in line.strip().strip("|").split("|")]
+            n = heads.index(i)
+            out += [line, lines[i + 1]]
+            for c in groups[n] if n < len(groups) else []:
+                out.append("| " + " | ".join(_cell(c, column) for column in columns) + " |")
+            skip = True
+        elif skip and line.lstrip().startswith("|"):
             continue
-        if line.startswith(_TOPIC) and line[len(_TOPIC) :].strip():
-            sections.append((line[len(_TOPIC) :].strip(), []))
-        elif line == _EXTRAS:
-            sections.append((None, []))
-        elif (m := re.fullmatch(r"- (\d+:\d\d:\d\d)~(\d+:\d\d:\d\d) (.+)", line)) and (
-            current is not None
-        ):
-            current.append({"description": m[3], "start": _seconds(m[1]), "end": _seconds(m[2])})
-        elif (m := re.fullmatch(r"  - 줄: (\d+)~(\d+)", line)) and current:
-            current[-1]["lines"] = (int(m[1]), int(m[2]))
-        elif (m := re.fullmatch(r"  - (고른 이유|인용|링크): (.+)", line)) and current:
-            key = {"고른 이유": "reason", "인용": "quote", "링크": "link"}[m[1]]
-            current[-1][key] = m[2]
-        elif line == "  - 최종 편집에 씀" and current:
-            current[-1]["used"] = True
         else:
-            raise ValueError(f"정리 파일 {n}번째 줄을 읽지 못했어요: {raw}")
-
-    def build(row: dict[str, Any]) -> Highlight:
-        for key, name in [("lines", "줄"), ("reason", "고른 이유")]:
-            if key not in row:
-                raise ValueError(f"정리 파일의 하이라이트 '{row['description']}'에 {name}이 없어요")
-        try:
-            lines = LineRange(*row.pop("lines"))
-        except ValueError as e:
-            raise ValueError(f"정리 파일의 하이라이트 '{row['description']}': {e}") from None
-        return Highlight(lines=lines, **row)
-
-    topics = [Topic(title, [build(r) for r in rows]) for title, rows in sections if title]
-    extras = [build(r) for title, rows in sections if title is None for r in rows]
-    return Digest(topics, extras)
+            skip = False
+            for key, value in fills.items():
+                line = line.replace(key, value)
+            out.append(line)
+    if broken:
+        out += ["", f"읽지 못한 후보 파일(머리가 깨졌어요): {', '.join(broken)}"]
+    return "\n".join(out).rstrip() + "\n"
 
 
 def _sha(text: str) -> str:

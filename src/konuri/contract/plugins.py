@@ -54,6 +54,29 @@ class VideoLocator(Protocol):
         ...
 
 
+@dataclass(frozen=True)
+class FetchedClip:
+    """채널의 지난 클립 하나. chat의 time은 클립 처음부터 센 초이고, 받을 수 없으면 비어 있다."""
+
+    title: str
+    created: str
+    """만든 날(YYYY-MM-DD)."""
+    duration: float
+    chat: list[ChatMessage]
+
+
+@runtime_checkable
+class ClipSource(Protocol):
+    """지난 클립 받기. 채널이 있는 플랫폼의 어댑터만 한다."""
+
+    def past_clips(self, source: Source, popular: int, recent: int) -> list[FetchedClip]:
+        """채널의 클립을 인기순 popular개와 최근순 recent개 받는다(겹치면 한 번).
+
+        source에서 나온 클립은 뺀다(ADR-0009). 나온 곳을 알 수 없는 클립도 그 방송이 시작한 뒤에 만든 것이면 뺀다.
+        """
+        ...
+
+
 class MaterialExtractor(Protocol):
     """재료 뽑기. 1단계에서 갈아 끼우는 것은 받아쓰기 엔진이다."""
 

@@ -172,40 +172,6 @@ class SummaryNode:
     """자식 마디의 id."""
 
 
-@dataclass(frozen=True)
-class Highlight:
-    """하이라이트. 에이전트는 줄 번호로 쓰고, 런타임이 시각과 링크를 채운다(ADR-0007)."""
-
-    lines: LineRange
-    description: str
-    """한 줄 설명."""
-    reason: str
-    """고른 이유."""
-    quote: str | None = None
-    """인용한 말. 런타임이 원문에 있는지 맞춰 본다."""
-    start: float | None = None
-    end: float | None = None
-    link: str | None = None
-    """원고의 그 시각으로 가는 링크(플랫폼 주소일 때)."""
-    used: bool = False
-    """편집자가 최종 편집에 썼다고 알려 줬다."""
-
-
-@dataclass(frozen=True)
-class Topic:
-    title: str
-    highlights: list[Highlight]
-
-
-@dataclass(frozen=True)
-class Digest:
-    """정리: 주제마다 하이라이트를 묶고 번외를 따로 둔 마크다운 문서."""
-
-    topics: list[Topic]
-    extras: list[Highlight] = field(default_factory=list[Highlight])
-    """번외: 어느 주제에도 들지 않는 하이라이트."""
-
-
 class MemoryPlace(StrEnum):
     """메모리의 자리. 스트리머 메모리와 편집자 메모리는 원고의 스트리머마다 따로 있다."""
 
@@ -246,9 +212,11 @@ class MemoryDoc:
     """한 줄 설명."""
     body: str
     source: str | None = None
-    """원고 메모리에서 올린 문서면 원래 원고 id."""
+    """이 문서를 처음 적은 원고 id. 스트리머·편집자 메모리의 문서에 런타임이 붙이고, 고쳐 써도 남는다."""
     linked_from: list[MemoryEntry] = field(default_factory=list[MemoryEntry])
     """이 문서를 `[[이름]]`으로 가리키는 문서들. 읽을 때 런타임이 채우고, 쓸 때는 보지 않는다."""
+    candidates: list[str] = field(default_factory=list[str])
+    """이 문서를 `[[이름]]`으로 가리키는 이 원고의 후보 이름. 읽을 때 런타임이 채운다."""
 
 
 @dataclass(frozen=True)
@@ -256,7 +224,7 @@ class Candidate:
     """후보: 쓸 만할 수 있다고 따로 적어 둔 장면. 하나에 마크다운 파일 하나다(ADR-0012).
 
     body는 후보 템플릿에 있는 칸(`## 칸 이름`)을 다 채운다. 까닭을 못 대면 그 칸에 "모름"이라고 적는다.
-    에이전트는 줄 번호로 쓰고, start부터 아래는 런타임이 채운다(쓸 때 넘긴 값은 보지 않는다).
+    에이전트는 줄 번호로 쓰고, rank부터 아래는 런타임이 채운다(쓸 때 넘긴 값은 보지 않는다).
     """
 
     name: str
@@ -265,17 +233,24 @@ class Candidate:
     tags: list[str] = field(default_factory=list[str])
     """무엇에 대한 장면인지 적은 짧은 말(벌칙, 노래, 게임 이름). 자유롭게 붙인다."""
     scores: dict[str, int] = field(default_factory=dict[str, int])
-    """채점 기준 항목("큰 갈래/항목", 예: "웃김/수위")마다 0~3. 해당하는 항목만 적는다. 까닭 모름이면 비운다."""
+    """채점 기준 항목("큰 갈래/항목", 예: "웃김/수위")마다 0~3. 해당하는 항목만 적는다. 까닭 모름이면 비운다.
+
+    편집자가 말로만 한 기준은 채점 기준에 파일이 없어도 "임시/이름"(예: "임시/벌칙")으로 적는다.
+    """
     no_match: str | None = None
     """맞는 항목이 없을 때 그 말. 있으면 scores는 비운다."""
     quote: str | None = None
     """인용한 말. 런타임이 줄 범위의 원문에 있는지 맞춰 본다."""
+    rank: int | None = None
+    """둘씩 견줘 정한 위쪽 순서(1이 맨 위). `Runtime.rank_candidates`로만 바뀐다. 같은 점수 안에서 잰 숫자보다 먼저 본다."""
+    used: bool | None = None
+    """편집자의 판정: 최종 편집에 썼으면 True, 뺐으면 False. `Runtime.mark_used`로만 바뀐다."""
     start: float | None = None
     end: float | None = None
     link: str | None = None
     """원고의 그 시각으로 가는 링크(플랫폼 주소일 때)."""
     categories: dict[str, int] = field(default_factory=dict[str, int])
-    """큰 갈래의 점수: 그 갈래의 작은 항목 가운데 가장 높은 것."""
+    """큰 갈래의 점수: 그 갈래의 작은 항목 가운데 가장 높은 것. 임시 항목("임시/...")은 넣지 않는다."""
     measures: dict[str, float | None] = field(default_factory=dict[str, float | None])
     """런타임이 구간에서 잰 숫자. 점수와 합치지 않는다. 재료에 없는 것은 None.
 
@@ -304,3 +279,52 @@ class TagCount:
     tag: str
     here: int
     past: int
+
+
+@dataclass(frozen=True)
+class PastClip:
+    """지난 클립 하나: 다른 날 방송에서 시청자나 스트리머가 잘라 올린 것. 메모리를 채울 때 읽는다(ADR-0011)."""
+
+    number: int
+    title: str
+    created: str
+    """만든 날(YYYY-MM-DD)."""
+    duration: float
+    chat: CondensedChat
+    """그 구간의 줄인 채팅. samples의 time은 클립 처음부터 센 초다. 채팅을 받을 수 없으면 비어 있다."""
+
+
+@dataclass(frozen=True)
+class PastClips:
+    """지난 클립 한 쪽. total이 전체 개수이고 clips는 그 가운데 물은 만큼이다."""
+
+    total: int
+    clips: list[PastClip]
+    note: str = ""
+    """클립이 없는 까닭(채널이 없는 원고, 받지 못함). 있으면 이 단계를 건너뛴다."""
+
+
+@dataclass(frozen=True)
+class Progress:
+    """어디까지 했는지. 끊긴 뒤에는 이것과 메모리의 목차, 원고 메모리만 다시 읽고 이어 간다(ADR-0011)."""
+
+    pieces: int
+    next_piece: int | None
+    """다음에 읽을 조각. 맨 아래 요약 마디가 덮지 않은 첫 조각이다. 다 읽었으면 None."""
+    next_candidates: list[str]
+    """다음 조각의 줄 범위에 이미 있는 후보 이름(읽다 끊겼으면 여기 남아 있다)."""
+    candidates: int
+    highlights: int
+    """큰 갈래의 점수가 2 이상인 후보 수."""
+    unknown: int
+    """까닭 모름(점수도 "맞는 항목 없음"도 없는 후보) 수."""
+    ranked: int
+    """둘씩 견줘 순서를 매긴 후보 수."""
+    top_node: str | None
+    """요약 나무가 맨 위 마디 하나로 모였으면 그 id."""
+    digest: Path | None
+    """정리 파일. 아직 없으면 None."""
+    new_memory: list[MemoryEntry]
+    """이 원고에서 새로 적은 메모리 문서: 원고 메모리의 문서와, 이 원고가 처음 적은 스트리머·편집자 메모리의 문서."""
+    broken: list[str]
+    """머리를 읽을 수 없어 건너뛴 후보 파일. 편집자가 직접 고치다 깨진 것이다."""
