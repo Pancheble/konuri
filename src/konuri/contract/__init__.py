@@ -92,6 +92,8 @@ class ChatMessage:
     time: float
     author: str
     text: str
+    amount: int | None = None
+    """후원 크기. 치지직은 원, 숲은 별풍선 개수라 단위가 다르다. 후원이 아니면 None."""
 
 
 @dataclass(frozen=True)
