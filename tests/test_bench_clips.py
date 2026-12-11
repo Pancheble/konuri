@@ -183,3 +183,13 @@ def test_fetch_counts_requests() -> None:
     found, count, _ = bench.fetch_clips(f"https://chzzk.naver.com/video/{REPLAY}", fetch=fetch)
     assert count == len(calls) > 2  # 원고 정보, 목록, 클립마다 카드
     assert found and all(c.clipped_from == REPLAY for c in found)
+
+
+def test_fetch_refuses_a_clip_file_inside_the_workspace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 에이전트는 작업 폴더를 본다. 그 안에 정답을 두지 않는다. 거절은 플랫폼에 닿기 전이다.
+    monkeypatch.setattr(bench, "fetch_clips", lambda location: pytest.fail("받으러 갔어요"))
+    with pytest.raises(SystemExit, match="작업 폴더 밖"):
+        bench.main(["fetch", str(tmp_path), "abc", str(tmp_path / "sources" / "clips.json")])
+    assert not (tmp_path / "sources").exists()
