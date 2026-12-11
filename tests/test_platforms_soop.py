@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from konuri_platforms.errors import ChatUnavailable, LoginRequired, VideoNotFound
-from konuri_platforms.soop import Soop, parse_chats, video_no
+from konuri_platforms.soop import Soop, parse_chats, parse_video, video_no
 
 REC = Path(__file__).parent / "platforms" / "soop"
 NO = "214664709"
@@ -93,6 +93,14 @@ def test_clip() -> None:
     video = make("view-clip.json")[0].video("214373437")
     assert video.kind == "clip" and video.channel.id == "ioioiobb"  # 만든 시청자가 아니라 스트리머
     assert video.clipped_from == "214382727" and video.clipped_at == 27761.0
+
+
+def test_clip_of_login_only_broadcast_has_no_files() -> None:
+    # 실제 응답(2026-12-11, 클립 214607401)의 모양: 파일 목록이 비고 방송 시작이 없다.
+    data = json.loads(rec("view-clip.json"))["data"]
+    data |= {"files": [], "broad_start": None, "adult_status": "notLogin", "grade": 19}
+    video = parse_video(data)
+    assert video.login_required and video.parts == [] and video.started_at == video.published_at
 
 
 def test_chats_add_file_offsets_and_page_through_each_file() -> None:
