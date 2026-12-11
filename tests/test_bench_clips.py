@@ -1,5 +1,6 @@
 """측정대: 정리를 클립에 대 보기(#16). 재료와 클립은 모두 지어낸 것이고 네트워크를 타지 않는다."""
 
+import dataclasses
 import json
 from pathlib import Path
 from typing import Any
@@ -12,7 +13,7 @@ from test_runtime import FakeEngine, runtime
 
 from konuri.bench import clips as bench
 from konuri.bench.clips import Span
-from konuri.contract import Candidate, ChatMessage, LineRange
+from konuri.contract import Candidate, ChatMessage, LineRange, TranscriptLine
 from konuri.contract.workspace import CHAT_FILE, CLIPS_FILE, DIGEST_FILE, MEDIA_DIR
 from konuri.runtime import Runtime
 
@@ -84,6 +85,42 @@ def test_compare_counts_by_score() -> None:
     assert "1000~1100초 (0:16:40) 조용한 둘: 2점" in bench.report(found, names=True)
 
 
+def test_a_candidate_stands_where_its_quote_is() -> None:
+    # 후보 구간은 몇 분씩이라 원고를 거의 다 덮는다. 인용한 줄의 앞뒤 30초만 그 후보의 자리로 본다(#17).
+    lines = [
+        TranscriptLine(n, n * 100.0, n * 100.0 + 10, text)
+        for n, text in enumerate(["첫 줄", "빌드업이 길다", "여기서 터진", "다 웃는다", "끝"], 1)
+    ]
+    long = dataclasses.replace(cand("긴 후보", 100, 510, 웃김__수위=3), lines=LineRange(1, 5))
+    spot = bench.quote_spot(
+        dataclasses.replace(long, quote="터진다 웃는다"), lines
+    )  # 두 줄에 걸친 인용
+    assert spot is not None and (spot.start, spot.end) == (
+        325.0,
+        385.0,
+    )  # 300~410초의 한가운데 앞뒤 30초
+    assert bench.quote_spot(long, lines) is None  # 인용이 없다
+    assert bench.quote_spot(dataclasses.replace(long, quote="없는 말"), lines) is None
+
+    quoted = dataclasses.replace(long, quote="여기서 터진")  # 300~310초
+    candidates = [quoted, dataclasses.replace(long, name="인용 없는 후보")]
+    clips = [
+        Span(120, 180, "빌드업을 자른 클립"),
+        Span(290, 320, "터진 곳"),
+        Span(900, 930, "먼 곳"),
+    ]
+    wide = bench.compare(candidates, clips, 1000.0)
+    found = bench.compare(bench.spotted(candidates, lines), clips, 1000.0)
+    assert [(t.candidates, t.caught) for t in wide.tiers][0] == (2, 2)
+    assert [(t.candidates, t.caught) for t in found.tiers][0] == (1, 1)
+
+    public = bench.report(found, wide=wide)
+    assert "| 3점 | 1 | 1/3 (33%) |" in public and "| 3점 | 2 | 2/3 (67%) |" in public
+    assert "## 후보 구간에만 걸린 클립 (1곳)\n\n- 120~180초 (0:02:00): 가장 높은 후보 3점" in public
+    assert "## 후보가 없는 클립 (1곳)\n\n- 900~930초" in public
+    assert "## 정리에만 있는 하이라이트 (0개)" in public  # 구간 전체로 본다
+
+
 def test_chance_is_what_random_candidates_would_catch() -> None:
     clips = [Span(100, 130), Span(900, 930)]
     assert bench.chance([Span(0, 1000)], clips, 1000.0) == 1.0  # 다 덮으면 무엇이든 잡는다
@@ -128,21 +165,26 @@ def test_workspace_is_compared_and_rescored_in_a_copy(tmp_path: Path, sample: Pa
     )
     body = BODY.replace("[[가짜A]]", "가짜A").replace("[[내기]]", "내기")
     rt.write_candidate(sid, Candidate("둘", LineRange(1, 2), body, scores={"웃김/수위": 2}))
-    rt.write_candidate(sid, Candidate("하나", LineRange(4, 5), body, scores={"웃김/수위": 1}))
+    rt.write_candidate(
+        sid, Candidate("하나", LineRange(4, 5), body, scores={"웃김/수위": 1}, quote="말 4")
+    )
     rt.rank_candidates(sid, ["둘"])
     rt.write_digest(sid)
     assert rt.read_chat(sid, 0, 100) == [ChatMessage(27.0, "가짜A", "ㅋㅋ", 1000)]
 
     rows = clip_rows((8.0, 9.0, "뒤쪽 클립"), (100.0, 130.0, "원고 밖"))
-    found = bench.compare_workspace(tmp_path / "ws", sid, rows)
-    assert found.duration == 9.5
-    assert [(t.name, t.candidates, t.caught) for t in found.tiers] == [
+    found, wide = bench.compare_workspace(tmp_path / "ws", sid, rows)
+    assert wide.duration == 9.5
+    assert [(t.name, t.candidates, t.caught) for t in wide.tiers] == [
         ("3점", 0, 0),
         ("2점 이상", 1, 0),
         ("전체", 2, 1),
     ]
-    assert [c.name for c in found.only] == ["둘"]
-    assert not found.evidence  # 두 후보가 같은 30초 창에 있어 잰 숫자가 같다. 위쪽 절반이 없다
+    assert [c.name for c in wide.only] == ["둘"]
+    assert not wide.evidence  # 두 후보가 같은 30초 창에 있어 잰 숫자가 같다. 위쪽 절반이 없다
+
+    # 인용한 줄의 앞뒤로 세면 인용이 없는 후보("둘")는 빠진다.
+    assert [(t.name, t.candidates, t.caught) for t in found.tiers][2] == ("전체", 1, 1)
 
     # 지난 클립에 이 원고의 클립이 섞였는지는 제목과 길이로 본다.
     past = [{"title": "뒤쪽 클립", "duration": 1.0}, {"title": "다른 날", "duration": 30.0}]
@@ -189,7 +231,10 @@ def test_fetch_refuses_a_clip_file_inside_the_workspace(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # 에이전트는 작업 폴더를 본다. 그 안에 정답을 두지 않는다. 거절은 플랫폼에 닿기 전이다.
-    monkeypatch.setattr(bench, "fetch_clips", lambda location: pytest.fail("받으러 갔어요"))
+    def never(location: str) -> None:
+        pytest.fail("받으러 갔어요")
+
+    monkeypatch.setattr(bench, "fetch_clips", never)
     with pytest.raises(SystemExit, match="작업 폴더 밖"):
         bench.main(["fetch", str(tmp_path), "abc", str(tmp_path / "sources" / "clips.json")])
     assert not (tmp_path / "sources").exists()

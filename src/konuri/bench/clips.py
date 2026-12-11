@@ -8,9 +8,13 @@
 
 클립 파일은 작업 폴더 밖에 둔다. 에이전트는 작업 폴더만 보니 그 원고의 클립을 볼 수 없다.
 돌릴 때마다 `copy`로 작업 폴더를 복사해 같은 메모리에서 시작한다. 결과는 docs/bench/에 숫자만 적는다.
+
+후보의 자리는 구간 전체가 아니라 인용한 줄의 앞뒤 1분으로 본다(#17). 후보 구간은 몇 분씩이라 원고의 대부분을 덮어서,
+구간 전체로 대면 잡은 비율이 우연과 같았다. 구간 전체로 센 표도 같이 낸다.
 """
 
 import argparse
+import bisect
 import dataclasses
 import json
 import os
@@ -33,7 +37,7 @@ from konuri.contract.workspace import (
     TRANSCRIPT_FILE,
     Workspace,
 )
-from konuri.runtime import TEMPORARY, Runtime
+from konuri.runtime import TEMPORARY, Runtime, _squash  # pyright: ignore[reportPrivateUsage]
 from konuri_platforms.chzzk import Chzzk
 from konuri_platforms.http import Fetch, Post, urllib_fetch, urllib_post
 from konuri_platforms.soop import Soop
@@ -41,6 +45,8 @@ from konuri_platforms.types import Clip
 
 TIERS: tuple[tuple[str, int], ...] = (("3점", 3), ("2점 이상", 2), ("전체", 0))
 """후보를 넉넉히 넣으므로 점수별로 센다(ADR-0012). 점수는 가장 높은 큰 갈래 점수다."""
+AROUND = 30.0
+"""인용한 줄의 앞뒤로 이만큼(초)을 그 후보의 자리로 본다(2026-12-11 주인 결정, #17)."""
 SHIFTS = 200
 """우연히 잡을 비율을 잴 때 후보를 통째로 밀어 보는 횟수."""
 POINTED = re.compile(r"편집자|클립|하이라이트|쇼츠|썸네일")
@@ -127,6 +133,36 @@ def chance(candidates: Sequence[Span], clips: Sequence[Span], duration: float) -
         moved += [Span(m.start - duration, m.end - duration) for m in moved if m.end > duration]
         caught += sum(_hit(clip, moved) for clip in clips)
     return caught / ((SHIFTS - 1) * len(clips))
+
+
+def quote_spot(c: Candidate, lines: Sequence[TranscriptLine]) -> Span | None:
+    """후보가 인용한 줄의 앞뒤 AROUND초. 인용이 없으면(또는 줄 범위에서 못 찾으면) None이다.
+
+    에이전트가 그 장면에서 한 줄을 골라 옮긴 것이 인용이라, 후보 구간 안에서 가장 터지는 곳으로 본다.
+    """
+    if not c.quote:
+        return None
+    text, begins = "", list[int]()
+    span = lines[c.lines.first - 1 : c.lines.last]
+    for x in span:
+        begins.append(len(text))
+        text += _squash(x.text)
+    at = text.find(_squash(c.quote))
+    if at < 0:
+        return None
+    first = span[bisect.bisect_right(begins, at) - 1]
+    last = span[bisect.bisect_right(begins, at + len(_squash(c.quote)) - 1) - 1]
+    middle = (first.start + last.end) / 2
+    return Span(max(0.0, middle - AROUND), middle + AROUND, c.name)
+
+
+def spotted(candidates: Iterable[Candidate], lines: Sequence[TranscriptLine]) -> list[Candidate]:
+    """후보의 구간을 인용한 줄의 앞뒤로 바꾼 것. 인용이 없는 후보는 빠진다."""
+    return [
+        dataclasses.replace(c, start=s.start, end=s.end)
+        for c in candidates
+        if (s := quote_spot(c, lines)) is not None
+    ]
 
 
 def _top(c: Candidate) -> int:
@@ -237,8 +273,25 @@ def _clock(seconds: float) -> str:
     return f"{s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}"
 
 
-def report(found: Comparison, names: bool = False) -> str:
-    """대 본 결과를 마크다운으로. names를 켜면 클립 제목과 후보 이름도 적는다(레포에는 끈 것만 넣는다)."""
+def _tier_table(found: Comparison, candidates: str, hitting: str) -> list[str]:
+    total = len(found.groups)
+    return [
+        f"| 점수 | {candidates} | 잡은 클립 | 우연히 잡힐 비율 | 덮은 원고 | {hitting} |",
+        "|---|---|---|---|---|---|",
+        *(
+            f"| {t.name} | {t.candidates} | {_ratio(t.caught, total)} | {t.chance:.0%} | {t.coverage:.0%} "
+            f"| {_ratio(t.hitting, t.candidates)} |"
+            for t in found.tiers
+        ),
+    ]
+
+
+def report(found: Comparison, names: bool = False, wide: Comparison | None = None) -> str:
+    """대 본 결과를 마크다운으로. names를 켜면 클립 제목과 후보 이름도 적는다(레포에는 끈 것만 넣는다).
+
+    wide를 주면 found는 인용한 줄의 앞뒤로 센 것이고 wide는 후보 구간 전체로 센 것이다. 구간 전체의 표를 같이 적고,
+    놓친 클립을 후보 구간에만 걸린 것과 후보가 없는 것으로 나누고, 정리에만 있는 하이라이트는 구간 전체로 본다.
+    """
 
     def where(s: Span) -> str:
         label = f" {s.label}" if names and s.label else ""
@@ -248,14 +301,17 @@ def report(found: Comparison, names: bool = False) -> str:
     out = [
         f"클립 {found.clips}개를 같은 곳끼리 묶어 {total}곳. 원고 {found.duration / 3600:.1f}시간.",
         "",
-        "| 점수 | 후보 | 잡은 클립 | 우연히 잡힐 비율 | 후보가 덮은 원고 | 클립과 겹친 후보 |",
-        "|---|---|---|---|---|---|",
     ]
-    out += [
-        f"| {t.name} | {t.candidates} | {_ratio(t.caught, total)} | {t.chance:.0%} | {t.coverage:.0%} "
-        f"| {_ratio(t.hitting, t.candidates)} |"
-        for t in found.tiers
-    ]
+    if wide is None:
+        out += _tier_table(found, "후보", "클립과 겹친 후보")
+    else:
+        out += [
+            f"인용한 줄의 앞뒤 {AROUND:.0f}초를 후보의 자리로 본다. 인용이 없는 후보는 세지 않는다.",
+            "",
+        ]
+        out += _tier_table(found, "인용이 있는 후보", "인용이 클립과 겹친 후보")
+        out += ["", "후보 구간 전체로 대면(#16의 세는 방법):", ""]
+        out += _tier_table(wide, "후보", "클립과 겹친 후보")
     out += ["", "## 항목마다 점수별로 클립이 된 비율", "", "| 항목 | 0점 | 1점 | 2점 | 3점 |"]
     out += ["|---|---|---|---|---|"]
     out += [
@@ -272,12 +328,21 @@ def report(found: Comparison, names: bool = False) -> str:
     out += [f"| {k} | {_ratio(*had)} | {_ratio(*no)} |" for k, (had, no) in found.evidence.items()]
     out += ["", f"## 잡은 클립 ({len(found.caught)}곳)", ""]
     out += [f"- {where(g)}: 가장 높은 후보 {score}점" for g, score in found.caught]
-    out += ["", f"## 놓친 클립 ({len(found.missed)}곳)", ""]
-    out += [f"- {where(g)}" for g in found.missed]
-    out += ["", f"## 정리에만 있는 하이라이트 ({len(found.only)}개)", ""]
+    if wide is None:
+        out += ["", f"## 놓친 클립 ({len(found.missed)}곳)", ""]
+        out += [f"- {where(g)}" for g in found.missed]
+    else:
+        inside = dict(wide.caught)
+        near = [g for g in found.missed if g in inside]
+        out += ["", f"## 후보 구간에만 걸린 클립 ({len(near)}곳)", ""]
+        out += [f"- {where(g)}: 가장 높은 후보 {inside[g]}점" for g in near]
+        out += ["", f"## 후보가 없는 클립 ({len(wide.missed)}곳)", ""]
+        out += [f"- {where(g)}" for g in wide.missed]
+    only = (wide or found).only
+    out += ["", f"## 정리에만 있는 하이라이트 ({len(only)}개)", ""]
     out += [
         f"- {where(_span(c))}: {_top(c)}점" + (f" {c.link}" if names and c.link else "")
-        for c in found.only
+        for c in only
     ]
     return "\n".join(out) + "\n"
 
@@ -409,8 +474,8 @@ def _lines(workspace: Path, source_id: str) -> list[TranscriptLine]:
 
 def compare_workspace(
     workspace: Path, source_id: str, clips: Sequence[dict[str, Any]]
-) -> Comparison:
-    """작업 폴더의 후보를 클립 파일에 대 본다.
+) -> tuple[Comparison, Comparison]:
+    """작업 폴더의 후보를 클립 파일에 대 본다. (인용한 줄의 앞뒤로 센 것, 후보 구간 전체로 센 것).
 
     근거의 종류는 에이전트가 적은 말이 아니라 런타임이 후보 구간에서 잰 숫자와 받아쓰기로 가른다. 실제 후보의
     근거 칸에는 거의 모두 "채팅"이 적혀 있어서 그 말로는 갈리지 않았다. 문턱값을 감으로 정하지 않으려고
@@ -442,7 +507,11 @@ def compare_workspace(
         ]
 
     spans = [Span(c["start"], c["end"], c["title"]) for c in clips]
-    return compare(candidates, spans, lines[-1].end if lines else 0.0, evidence)
+    duration = lines[-1].end if lines else 0.0
+    return (
+        compare(spotted(candidates, lines), spans, duration, evidence),
+        compare(candidates, spans, duration, evidence),
+    )
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -486,7 +555,8 @@ def main(argv: Sequence[str] | None = None) -> None:
     elif a.command == "compare":
         clips = json.loads(a.clips.read_text(encoding="utf-8"))
         print(f"지난 클립에 섞인 이 원고의 클립: {leaked(a.workspace, a.source_id, clips)}개\n")
-        print(report(compare_workspace(a.workspace, a.source_id, clips), a.names))
+        found, wide = compare_workspace(a.workspace, a.source_id, clips)
+        print(report(found, a.names, wide))
     elif a.command == "strip":
         print(f"후보 {strip_scores(a.workspace, a.source_id)}개의 점수를 지웠어요")
     else:
