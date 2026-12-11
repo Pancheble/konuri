@@ -336,8 +336,9 @@ def report(found: Comparison, names: bool = False, wide: Comparison | None = Non
         near = [g for g in found.missed if g in inside]
         out += ["", f"## 후보 구간에만 걸린 클립 ({len(near)}곳)", ""]
         out += [f"- {where(g)}: 가장 높은 후보 {inside[g]}점" for g in near]
-        out += ["", f"## 후보가 없는 클립 ({len(wide.missed)}곳)", ""]
-        out += [f"- {where(g)}" for g in wide.missed]
+        none = [g for g in found.missed if g not in inside]
+        out += ["", f"## 후보가 없는 클립 ({len(none)}곳)", ""]
+        out += [f"- {where(g)}" for g in none]
     only = (wide or found).only
     out += ["", f"## 정리에만 있는 하이라이트 ({len(only)}개)", ""]
     out += [
