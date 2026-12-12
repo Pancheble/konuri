@@ -354,6 +354,11 @@ def test_reads_early_pieces_while_transcribing(
     rt = runtime(tmp_path, engine, piece_tokens=30)
     sid = rt.add_source(str(sample)).id
     folder = tmp_path / "ws" / "sources" / sid
+    # 받아쓰기를 시작하기 전(소리 뽑기)에는 기다리지 않고 준비부터 하라고 한다.
+    monkeypatch.setattr(konuri.runtime, "PIECE_WAIT", 0.05)
+    with pytest.raises(ValueError, match="준비를 먼저|받아쓰는 중") as told:
+        rt.read_piece(sid, 1)
+    assert "준비를 먼저" in str(told.value)  # 작은 파일이라도 소리 뽑기가 이 호출보다 길다
     for _ in range(8):  # 20줄 가운데 16줄(0~950초)을 받아썼다
         engine.steps.release()
     for _ in range(500):

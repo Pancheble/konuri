@@ -246,12 +246,18 @@ class Runtime:
                 break
             if job.state is JobState.FAILED:
                 raise ValueError(f"작업이 실패해서 {number}번 조각을 읽을 수 없어요: {job.error}")
+            if self._lines_now(source_id) is None:
+                # 소리를 뽑는 동안 기다리면 그 사이에 할 준비(지난 클립, 메모리)가 밀린다.
+                raise ValueError(
+                    f"아직 받아쓰기를 시작하지 않았어요(지금: {job.step}). "
+                    "지난 클립과 메모리를 읽는 준비를 먼저 하고 다시 불러 주세요."
+                )
             if time.monotonic() >= deadline:
                 raise ValueError(
                     f"{number}번 조각은 아직 받아쓰는 중이에요. 지금 {job.pieces_ready}번까지 준비됐어요"
                     f"({job.step}). 잠시 뒤 다시 불러 주세요."
                 )
-            time.sleep(0.2)
+            time.sleep(1)
         pieces = self._pieces(source_id)
         if not 1 <= number <= len(pieces):
             raise ValueError(f"조각은 1~{len(pieces)}번까지 있어요: {number}")
@@ -1855,7 +1861,8 @@ def _rows(lines: Sequence[TranscriptLine], first: int) -> str:
 
 
 def _write_text(path: Path, text: str) -> None:
-    part = path.with_name(path.name + ".part")
+    # 받아쓰는 동안 작업 스레드와 도구가 같은 파일(measures.jsonl)을 함께 쓸 수 있어서 스레드마다 따로 쓴다.
+    part = path.with_name(f"{path.name}.{threading.get_ident()}.part")
     part.write_text(text, encoding="utf-8")
     part.replace(path)
 
