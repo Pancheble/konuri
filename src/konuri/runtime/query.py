@@ -3,6 +3,7 @@
 import json
 import sqlite3
 import statistics
+import threading
 import time
 from collections.abc import Iterable
 from pathlib import Path
@@ -60,29 +61,54 @@ def _jsonl(path: Path) -> list[dict[str, Any]]:
         return [json.loads(row) for row in f]
 
 
+_images: dict[Path, tuple[Any, bytes]] = {}
+"""원고마다 표를 올려 둔 SQLite 한 벌(재료가 바뀌면 다시 올린다)."""
+_images_lock = threading.Lock()
+
+
+def _image(lines: list[TranscriptLine], chat: Path, measures: Path) -> bytes:
+    """표 셋을 올린 SQLite를 통째로 떠 둔 것. 물을 때마다 올리면 채팅이 10만 줄인 원고에서 0.3초가 들고,
+    여러 에이전트가 같이 물으면 서로 막혀 하나에 1분이 넘게 걸렸다(#78). 한 번 올리고 재료가 바뀔 때만 다시 올린다."""
+    files = [p.stat().st_mtime_ns if p.exists() else None for p in (chat, measures)]
+    stamp = (len(lines), lines[-1:], files)
+    # ponytail: 잠금 하나라 원고가 달라도 올리는 동안은 줄을 선다. 원고마다 한 번이다.
+    with _images_lock:
+        if chat in _images and _images[chat][0] == stamp:
+            return _images[chat][1]
+        db = sqlite3.connect(":memory:")
+        try:
+            _table(
+                db,
+                "transcript",
+                ["number", "start", "end", "text", "speaker", "uncertain"],
+                ([x.number, x.start, x.end, x.text, x.speaker, int(x.uncertain)] for x in lines),
+            )
+            rows = _jsonl(chat) if chat.exists() else []
+            _table(
+                db,
+                "chat",
+                ["time", "author", "text", "amount"],
+                ([r["time"], r["author"], r["text"], r.get("amount")] for r in rows),
+            )
+            if measures.exists():  # 잰 숫자 파일은 있을 때만 올린다.
+                rows = _jsonl(measures)
+                columns = list(dict.fromkeys(k for r in rows for k in r))
+                _table(db, "measures", columns, ([r.get(c) for c in columns] for r in rows))
+            db.commit()
+            _images[chat] = (stamp, db.serialize())
+        finally:
+            db.close()
+        return _images[chat][1]
+
+
 def query(
     lines: list[TranscriptLine], chat: Path, measures: Path, sql: str, limit: int
 ) -> QueryResult:
     """sql을 읽기 전용으로 돌려 최대 limit줄을 돌려준다. SQL의 오류는 ValueError로 그대로 알린다."""
+    image = _image(lines, chat, measures)
     db = sqlite3.connect(":memory:")
     try:
-        _table(
-            db,
-            "transcript",
-            ["number", "start", "end", "text", "speaker", "uncertain"],
-            ([x.number, x.start, x.end, x.text, x.speaker, int(x.uncertain)] for x in lines),
-        )
-        rows = _jsonl(chat) if chat.exists() else []
-        _table(
-            db,
-            "chat",
-            ["time", "author", "text", "amount"],
-            ([r["time"], r["author"], r["text"], r.get("amount")] for r in rows),
-        )
-        if measures.exists():  # 잰 숫자 파일은 있을 때만 올린다.
-            rows = _jsonl(measures)
-            columns = list(dict.fromkeys(k for r in rows for k in r))
-            _table(db, "measures", columns, ([r.get(c) for c in columns] for r in rows))
+        db.deserialize(image)
         db.create_window_function("median", 1, _Median)
         db.set_authorizer(_deny)  # 올린 뒤부터 읽기만 허락한다.
         deadline = time.monotonic() + TIME_LIMIT

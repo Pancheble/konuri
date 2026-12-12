@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -89,6 +90,17 @@ def test_row_limit_and_truncated(tmp_path: Path, sample: Path) -> None:
     got = rt.query(sid, "SELECT time FROM chat ORDER BY time")
     assert len(got.rows) == 4 and got.truncated
     assert not rt.query(sid, "SELECT time FROM chat LIMIT 4").truncated
+
+
+def test_asked_together_and_sees_changed_chat(tmp_path: Path, sample: Path) -> None:
+    rt, sid = make(tmp_path, sample)
+    # 여러 에이전트가 같이 물어도 올려 둔 표 하나를 다시 쓴다. 재료가 바뀌면 다시 올린다.
+    with ThreadPoolExecutor(8) as pool:
+        got = list(pool.map(lambda _: rt.query(sid, "SELECT count(*) FROM chat").rows, range(8)))
+    assert got == [[[6]]] * 8
+    chat = tmp_path / "ws" / "sources" / sid / CHAT_FILE
+    chat.write_text(chat.read_text() + '\n{"time": 60.0, "author": "마", "text": "ㅋㅋ"}')
+    assert rt.query(sid, "SELECT count(*) FROM chat").rows == [[7]]
 
 
 def test_no_chat_and_measures_only_when_present(tmp_path: Path, sample: Path) -> None:
