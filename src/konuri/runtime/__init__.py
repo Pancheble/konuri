@@ -814,6 +814,12 @@ class Runtime:
             missing = [n for n, p in zip([into, *gone], paths) if not p.exists()]
             if missing:
                 raise ValueError(f"원고 메모리에 없는 문서예요: {', '.join(missing)}")
+            # 이름이 달라도 같은 파일일 수 있다(대소문자를 안 가리는 디스크, /와 ∕). 합친 뒤 지우면 문서가 사라진다.
+            files: dict[tuple[int, int], str] = {}
+            for n, q in zip([into, *gone], paths):
+                first = files.setdefault((q.stat().st_dev, q.stat().st_ino), n)
+                if first != n:
+                    raise ValueError(f"같은 문서를 가리키는 이름이라 합치지 않았어요: {first}, {n}")
             docs = [_parse_memory(p.read_text(encoding="utf-8"), p) for p in paths]
             other = [d.name for d in docs if d.kind != docs[0].kind]
             if other:

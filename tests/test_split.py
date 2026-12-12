@@ -177,6 +177,19 @@ def test_same_thing_under_two_names_is_merged_without_rewriting(
     assert rt.read_memory(sid, SOURCE, "내기").body == doc.body  # 거절되면 아무것도 안 바뀐다
 
 
+def test_names_for_the_same_file_are_not_merged(tmp_path: Path, sample: Path) -> None:
+    rt, sid = split(tmp_path, sample)
+    # /와 ∕는 같은 파일이 된다(대소문자를 안 가리는 디스크의 GG와 gg도 그렇다). 합치고 지우면 문서가 사라진다.
+    rt.add_memory(sid, thread("내기", "줄 1에서 시작"))
+    path = rt.add_memory(sid, thread("내기/벌칙", "줄 4에서 한 판 더"))
+    kept = path.read_text(encoding="utf-8")
+    for into, names in [("내기/벌칙", ["내기∕벌칙"]), ("내기", ["내기/벌칙", "내기∕벌칙"])]:
+        with pytest.raises(ValueError, match="같은 문서를 가리키는 이름이라 합치지 않았어요"):
+            rt.merge_memory(sid, into, names)
+    assert path.read_text(encoding="utf-8") == kept
+    assert [e.name for e in rt.read_memory_index(sid, SOURCE)] == ["내기", "내기/벌칙"]
+
+
 def test_candidates_written_together_are_all_kept(tmp_path: Path, sample: Path) -> None:
     rt, sid = split(tmp_path, sample)
     together([lambda n=n: rt.write_candidate(sid, cand(f"장면 {n}", n, n)) for n in range(1, 7)])
