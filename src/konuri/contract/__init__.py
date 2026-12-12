@@ -154,7 +154,7 @@ class Reading:
 
     piece: int
     reader: str
-    """맡은 에이전트의 이름. 같은 이름으로 `Runtime.claim_piece`를 부르면 이 조각을 다시 받는다."""
+    """맡은 에이전트의 이름(`Runtime.claim_piece`에 준 reader). 이 조각은 번호를 줘서 불러야 넘겨받는다."""
 
 
 @dataclass(frozen=True)
