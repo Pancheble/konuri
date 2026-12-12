@@ -288,6 +288,8 @@ class Runtime:
         deadline = time.monotonic() + PIECE_WAIT
         while True:
             job = self.job_status(source_id)
+            if self._lines_now(source_id) is None:  # 받아쓰기 전이면 _wait_piece가 안내한다
+                self._wait_piece(job, "다음 조각", deadline)
             got = self._claim(source_id, reader.strip(), number, job.pieces_ready)
             if got is not None:
                 break
@@ -718,12 +720,15 @@ class Runtime:
         읽었으니 이 위에 써도 된다. 편집자가 직접 고친 문서도 고친 그대로 읽는다.
         """
         path = self._memory_path(source_id, place, name)
-        if not path.exists():
-            _seen_path(path).unlink(missing_ok=True)  # 편집자가 지운 것을 봤으니 다시 써도 된다.
-            raise ValueError(f"없는 문서예요: {name}")
-        text = path.read_text(encoding="utf-8")
-        doc = _parse_memory(text, path)
-        _write_text(_seen_path(path), _sha(text))
+        with _locked(path.parent):  # 읽은 것을 적는 사이에 다른 쓰기가 끼어들면 안 된다
+            if not path.exists():
+                _seen_path(path).unlink(
+                    missing_ok=True
+                )  # 편집자가 지운 것을 봤으니 다시 써도 된다.
+                raise ValueError(f"없는 문서예요: {name}")
+            text = path.read_text(encoding="utf-8")
+            doc = _parse_memory(text, path)
+            _write_text(_seen_path(path), _sha(text))
         linked = [
             e
             for p in self._places(source_id)
@@ -828,6 +833,13 @@ class Runtime:
                 )
             for p in paths:
                 self._guard(p)
+            # 링크부터 고친다. 중간에 죽어도 새 이름은 있는 문서고 옛 문서도 그대로라 다시 불러 끝낼 수 있다.
+            # 메모리 → 후보 순서로만 잡는다(후보 잠금 안에서 메모리 잠금을 잡는 곳은 없다).
+            # ponytail: 원고 메모리와 이 원고의 후보만 고친다. 스트리머·편집자 메모리의 링크는 다른 원고의 것일 수 있다.
+            with self._candidates_locked(source_id):
+                self._relink(self.workspace.candidate_path(source_id, "_").parent, set(gone), into)
+            self._relink(folder, set(gone), into)
+            docs = [_parse_memory(p.read_text(encoding="utf-8"), p) for p in paths]
             body = docs[0].body
             for d in docs[1:]:
                 body = _joined(body, d.body)
@@ -837,10 +849,6 @@ class Runtime:
             for p in paths[1:]:
                 p.unlink()
                 _seen_path(p).unlink(missing_ok=True)
-            # ponytail: 원고 메모리와 이 원고의 후보만 고친다. 스트리머·편집자 메모리의 링크는 다른 원고의 것일 수 있다.
-            self._relink(folder, set(gone), into)
-        with self._candidates_locked(source_id):
-            self._relink(self.workspace.candidate_path(source_id, "_").parent, set(gone), into)
         return paths[0]
 
     def _relink(self, folder: Path, old: set[str], new: str) -> None:
@@ -858,9 +866,9 @@ class Runtime:
     def delete_memory(self, source_id: str, place: MemoryPlace, name: str) -> None:
         """메모리 문서 지우기(틀린 문서). 편집자가 직접 고친 문서는 read_memory로 다시 읽은 뒤 지운다."""
         path = self._memory_path(source_id, place, name)
-        if not path.exists():
-            raise ValueError(f"없는 문서예요: {name}")
         with _locked(path.parent):
+            if not path.exists():
+                raise ValueError(f"없는 문서예요: {name}")
             self._guard(path)
             path.unlink()
             _seen_path(path).unlink(missing_ok=True)
@@ -872,14 +880,14 @@ class Runtime:
         """
         here = self._memory_path(source_id, MemoryPlace.SOURCE, name)
         there = self._memory_path(source_id, MemoryPlace.STREAMER, name)
-        if not here.exists():
-            raise ValueError(f"원고 메모리에 없는 문서예요: {name}")
-        if there.exists():
-            raise ValueError(
-                f"스트리머 메모리에 이미 '{name}'이 있어요. read_memory로 읽고 합쳐 쓴 뒤 "
-                "원고 메모리의 것은 delete_memory로 지워 주세요."
-            )
-        with _locked(here.parent), _locked(there.parent):
+        with _locked(here.parent), _locked(there.parent):  # 원고 → 스트리머 순서로 잡는다
+            if not here.exists():
+                raise ValueError(f"원고 메모리에 없는 문서예요: {name}")
+            if there.exists():
+                raise ValueError(
+                    f"스트리머 메모리에 이미 '{name}'이 있어요. read_memory로 읽고 합쳐 쓴 뒤 "
+                    "원고 메모리의 것은 delete_memory로 지워 주세요."
+                )
             doc = _parse_memory(here.read_text(encoding="utf-8"), here)
             text = _render_memory(dataclasses.replace(doc, source=source_id))
             _write_text(there, text)
@@ -901,7 +909,7 @@ class Runtime:
         return self._memory_dir(source_id, place) / f"{file_name(name)}.md"
 
     def _docs(self, folder: Path, place: MemoryPlace) -> list[tuple[MemoryEntry, MemoryDoc]]:
-        docs = [_parse_memory(p.read_text(encoding="utf-8"), p) for p in folder.glob("*.md")]
+        docs = [_parse_memory(t, p) for p in folder.glob("*.md") if (t := _text_or_none(p))]
         return sorted(
             ((MemoryEntry(place, d.name, d.kind, d.description), d) for d in docs),
             key=lambda x: (x[0].kind, x[0].name),
@@ -1026,12 +1034,15 @@ class Runtime:
     def read_candidate(self, source_id: str, name: str) -> Candidate:
         """후보 읽기. 편집자가 직접 고친 파일도 고친 그대로 읽는다. 읽었으니 이 위에 써도 된다."""
         path = self.workspace.candidate_path(source_id, name)
-        if not path.exists():
-            _seen_path(path).unlink(missing_ok=True)  # 편집자가 지운 것을 봤으니 다시 써도 된다.
-            raise ValueError(f"없는 후보예요: {name}")
-        text = path.read_text(encoding="utf-8")
-        candidate = _parse_candidate(text, path)
-        _write_text(_seen_path(path), _sha(text))
+        with _locked(path.parent):
+            if not path.exists():
+                _seen_path(path).unlink(
+                    missing_ok=True
+                )  # 편집자가 지운 것을 봤으니 다시 써도 된다.
+                raise ValueError(f"없는 후보예요: {name}")
+            text = path.read_text(encoding="utf-8")
+            candidate = _parse_candidate(text, path)
+            _write_text(_seen_path(path), _sha(text))
         return self._filled(source_id, candidate)[0]
 
     def delete_candidate(self, source_id: str, name: str) -> None:
@@ -1114,7 +1125,7 @@ class Runtime:
             errors = [f"없는 후보예요: {name}" for name in sorted(set(scores) - set(found))]
             changed: list[Candidate] = []
             for name, new in scores.items():
-                if name in found:
+                if name in found and new:
                     c = found[name]
                     c = dataclasses.replace(c, scores={**c.scores, **new}, no_match=None)
                     errors += [f"{name}: {e}" for e in self._check_candidate(c)]
@@ -1150,8 +1161,10 @@ class Runtime:
         broken: list[str] = []
         folder = self.workspace.candidate_path(source_id, "_").parent
         for path in sorted(folder.glob("*.md")):
+            if (text := _text_or_none(path)) is None:  # 읽기 전에 지워졌다
+                continue
             try:
-                found.append(_parse_candidate(path.read_text(encoding="utf-8"), path))
+                found.append(_parse_candidate(text, path))
             except ValueError:
                 broken.append(path.name)
         return found, broken
@@ -1905,7 +1918,7 @@ def _sections(text: str) -> dict[str, str]:
     for line in text.splitlines():
         if line.startswith("## "):
             current = line[3:].strip()
-            out[current] = ""
+            out.setdefault(current, "")
         elif current is not None:
             out[current] += line + "\n"
     return out
@@ -1937,14 +1950,25 @@ def _parse_memory(text: str, path: Path) -> MemoryDoc:
 
 
 def _joined(old: str, new: str) -> str:
-    """메모리 문서의 칸마다 새 글을 뒤에 이어 붙인다. 이미 그대로 있는 글은 다시 붙이지 않는다."""
-    head = "\n".join(takewhile(lambda x: not x.startswith("## "), old.splitlines())).strip("\n")
+    """메모리 문서의 칸마다 새 글을 뒤에 이어 붙인다(첫 칸 앞의 글도). 줄째로 이미 그대로 있는 글은 다시 붙이지 않는다."""
+
+    def head(text: str) -> str:
+        return "\n".join(takewhile(lambda x: not x.startswith("## "), text.splitlines())).strip(
+            "\n"
+        )
+
+    def appended(a: str, b: str) -> str:
+        if (
+            not b.strip() or f"\n{b}\n" in f"\n{a}\n"
+        ):  # 줄 경계에서 비교한다(줄 120에 줄 12가 들어 있지 않다)
+            return a
+        return f"{a}\n{b}" if a.strip() else b
+
     was, add = _sections(old), _sections(new)
-    out = [head] if head else []
+    first = appended(head(old), head(new))
+    out = [first] if first else []
     for name in [*was, *(n for n in add if n not in was)]:
-        a, b = was.get(name, "").strip("\n"), add.get(name, "").strip("\n")
-        if b.strip() and b not in a:
-            a = f"{a}\n{b}" if a.strip() else b
+        a = appended(was.get(name, "").strip("\n"), add.get(name, "").strip("\n"))
         out.append(f"## {name}\n{a}")
     return "\n".join(out)
 
@@ -1958,6 +1982,14 @@ def _locked(folder: Path) -> Generator[None]:
     with open(folder / WRITE_LOCK, "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         yield
+
+
+def _text_or_none(path: Path) -> str | None:
+    """glob으로 찾은 파일을 읽는다. 그 사이 다른 에이전트가 지웠으면 None."""
+    try:
+        return path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None
 
 
 def _seen_path(path: Path) -> Path:
