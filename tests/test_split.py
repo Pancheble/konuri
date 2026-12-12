@@ -304,3 +304,71 @@ def test_separate_runtimes_share_one_workspace(tmp_path: Path, sample: Path) -> 
         ]
     )
     assert all(f"런타임 {n}" in rt.read_memory(sid, SOURCE, "내기").body for n in range(PIECES))
+
+
+def test_add_memory_keeps_every_line_it_is_given(tmp_path: Path, sample: Path) -> None:
+    rt, sid = split(tmp_path, sample)
+    rt.add_memory(sid, thread("내기", "줄 120~130에서 한 판"))
+    # 같은 칸 머리가 두 번 와도, 있던 글에 부분 문자열로 들어 있어도, 첫 칸 앞의 글도 버리지 않는다.
+    body = "앞말\n## 지금 어디까지 왔나\n줄 12\n## 아직 안 풀린 것\n벌칙\n## 지금 어디까지 왔나\n줄 140"
+    rt.add_memory(sid, MemoryDoc("내기", MemoryKind.THREAD, "설명", body))
+    text = rt.read_memory(sid, SOURCE, "내기").body
+    assert "\n줄 12\n" in text and "줄 140" in text and "벌칙" in text and "앞말" in text
+    # 그대로 다시 덧붙이면(다시 시도) 중복되지 않는다.
+    rt.add_memory(sid, MemoryDoc("내기", MemoryKind.THREAD, "설명", body))
+    assert rt.read_memory(sid, SOURCE, "내기").body == text
+
+
+def test_reads_and_checks_do_not_race_with_deletes(tmp_path: Path, sample: Path) -> None:
+    rt, sid = split(tmp_path, sample)
+    rt.add_memory(sid, person("가짜A"))
+    # 잠금 안에서 확인하니, 없는 문서를 지우거나 올리려 하면 확인된 말로 거절된다.
+    rt.delete_memory(sid, SOURCE, "가짜A")
+    with pytest.raises(ValueError, match="없는 문서예요"):
+        rt.delete_memory(sid, SOURCE, "가짜A")
+    with pytest.raises(ValueError, match="원고 메모리에 없는 문서예요"):
+        rt.promote_memory(sid, "가짜A")
+    # 목록을 읽다가 파일이 사라져도(glob 뒤 삭제) 멈추지 않고 건너뛴다.
+    rt.write_candidate(sid, cand("장면", 1, 1))
+    real = Path.read_text
+
+    def vanishing(self: Path, *a: Any, **k: Any) -> str:
+        if self.name == "장면.md":
+            raise FileNotFoundError(self)
+        return real(self, *a, **k)
+
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(Path, "read_text", vanishing)
+        assert rt.list_candidates(sid) == []
+
+
+def test_merge_fixes_candidate_links_before_removing_the_old_docs(
+    tmp_path: Path, sample: Path
+) -> None:
+    rt, sid = split(tmp_path, sample)
+    rt.add_memory(sid, thread("내기", "줄 1"))
+    rt.add_memory(sid, thread("벌칙 내기", "줄 4"))
+    rt.write_candidate(sid, cand("진 사람", 2, 3, body=BODY.replace("[[가짜A]]", "[[벌칙 내기]]")))
+
+    def died(*_: object) -> None:
+        raise RuntimeError("죽음")
+
+    # 후보의 링크를 고치는 중에 죽었다고 치자. 합치기가 아직 안 끝났으니 다시 불러서 끝낼 수 있어야 한다.
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(Runtime, "_relink", died)
+        with pytest.raises(RuntimeError):
+            rt.merge_memory(sid, "내기", ["벌칙 내기"])
+    assert "벌칙 내기" in [e.name for e in rt.read_memory_index(sid, SOURCE)]
+    rt.merge_memory(sid, "내기", ["벌칙 내기"])
+    assert rt.read_candidate(sid, "진 사람").missing_links == []
+
+
+def test_small_claim_and_score_edges(tmp_path: Path, sample: Path) -> None:
+    rt = runtime(tmp_path, StreamEngine(), piece_tokens=30)
+    sid = rt.add_source(str(sample)).id
+    with pytest.raises(ValueError, match="받아쓰기를 시작하지 않았어요"):
+        rt.claim_piece(sid)  # 받아쓰기가 아직 없어요, 가 아니라 준비를 먼저 하라고 안내한다
+    rt, sid = split(tmp_path / "b", sample)
+    rt.write_candidate(sid, cand("맞는 것 없음", 5, 5, no_match="맞는 항목 없음: 잔잔함"))
+    rt.score_candidates(sid, {"맞는 것 없음": {}})  # 점수가 없으면 아무것도 바꾸지 않는다
+    assert rt.read_candidate(sid, "맞는 것 없음").no_match == "맞는 항목 없음: 잔잔함"
