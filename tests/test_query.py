@@ -3,6 +3,7 @@
 import asyncio
 import json
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -96,8 +97,8 @@ def test_asked_together_and_sees_changed_chat(tmp_path: Path, sample: Path) -> N
     rt, sid = make(tmp_path, sample)
     # 여러 에이전트가 같이 물어도 올려 둔 표 하나를 다시 쓴다. 재료가 바뀌면 다시 올린다.
     with ThreadPoolExecutor(8) as pool:
-        got = list(pool.map(lambda _: rt.query(sid, "SELECT count(*) FROM chat").rows, range(8)))
-    assert got == [[[6]]] * 8
+        got = list(pool.map(partial(rt.query, sid), ["SELECT count(*) FROM chat"] * 8))
+    assert [g.rows for g in got] == [[[6]]] * 8
     chat = tmp_path / "ws" / "sources" / sid / CHAT_FILE
     chat.write_text(chat.read_text() + '\n{"time": 60.0, "author": "마", "text": "ㅋㅋ"}')
     assert rt.query(sid, "SELECT count(*) FROM chat").rows == [[7]]
