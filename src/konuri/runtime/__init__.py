@@ -11,7 +11,7 @@ import math
 import re
 import threading
 from collections import Counter
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Sequence
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -82,6 +82,22 @@ PAST_CLIPS = (50, 50)
 """스트리머 메모리가 비어 있을 때 받는 지난 클립 수의 기본값: (인기순, 최근순)."""
 TEMPORARY = "임시"
 """편집자가 말로만 한 기준을 그 자리에서 채점하는 임시 항목의 큰 갈래. 채점 기준에 파일이 없어도 받는다."""
+
+
+class _ClipsFetch(threading.Thread):
+    """지난 클립을 받는 스레드. 작업 상태는 쓰지 않고(받아쓰기 진행률을 덮지 않는다) 결과만 남긴다."""
+
+    def __init__(self, fetch: Callable[[], str]) -> None:
+        super().__init__(name="past-clips", daemon=True)
+        self._fetch = fetch
+        self.note = ""
+        self.error: BaseException | None = None
+
+    def run(self) -> None:
+        try:
+            self.note = self._fetch()
+        except BaseException as e:
+            self.error = e
 
 
 class Runtime:
@@ -1051,6 +1067,7 @@ class Runtime:
                     _write_json(folder / SOURCE_FILE, {**now, "captions": fetched.captions_kind})
                 extract_audio(fetched.media, audio)
 
+            clips = self._start_clips(job_id)  # 받아쓰기와 겹쳐 받는다
             captions = folder / CAPTIONS_FILE
             use_captions = source.captions_as_transcript and captions.exists()
             fallback = (
@@ -1063,6 +1080,8 @@ class Runtime:
             def progress(done: float) -> None:
                 nonlocal last
                 step = f"받아쓰기 {done:.0%}" + (f"({fallback})" if fallback else "")
+                if clips and clips.is_alive():
+                    step += ", 지난 클립 받기"
                 if step != last:
                     last = step
                     self._save_job(Job(job_id, job_id, JobState.RUNNING, step))
@@ -1094,23 +1113,35 @@ class Runtime:
             part.replace(transcript)
         else:
             notes = []
+            clips = self._start_clips(job_id)
         lines = self._transcript(job_id)
         pieces = len(self._pieces(job_id))
         self._analysis(job_id)  # 잰 숫자(measures.jsonl)를 남긴다
+        if clips:
+            if clips.is_alive():
+                self._save_job(Job(job_id, job_id, JobState.RUNNING, "지난 클립 받기"))
+            clips.join()
+            if clips.error:
+                raise clips.error
+            if clips.note:
+                notes.append(clips.note)
+        done = ". ".join([f"끝: 받아쓰기 {len(lines)}줄, 조각 {pieces}개", *notes])
+        self._save_job(Job(job_id, job_id, JobState.DONE, done))
+
+    def _start_clips(self, job_id: str) -> _ClipsFetch | None:
+        """스트리머의 원고를 처음 넣었으면 메모리를 채울 지난 클립을 뒤에서 받기 시작한다(ADR-0011)."""
+        folder = self.workspace.source_dir(job_id)
         source = self.read_source(job_id)
-        if (
+        if not (
             source.streamer
             and self._clip_source(source)
             and not (folder / CLIPS_FILE).exists()
             and not self.read_memory_index(job_id, MemoryPlace.STREAMER)
         ):
-            # 그 스트리머의 원고를 처음 넣었다. 메모리를 채울 지난 클립을 받아 둔다(ADR-0011).
-            self._save_job(Job(job_id, job_id, JobState.RUNNING, "지난 클립 받기"))
-            note = self._fetch_clips(job_id)
-            if note:
-                notes.append(note)
-        done = ". ".join([f"끝: 받아쓰기 {len(lines)}줄, 조각 {pieces}개", *notes])
-        self._save_job(Job(job_id, job_id, JobState.DONE, done))
+            return None
+        fetch = _ClipsFetch(lambda: self._fetch_clips(job_id))
+        fetch.start()
+        return fetch
 
     def _hints(self, source_id: str) -> list[str]:
         """스트리머 메모리의 고유명사: `term`과 `person` 문서의 이름(ADR-0011).

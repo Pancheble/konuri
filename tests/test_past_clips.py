@@ -4,6 +4,8 @@
 """
 
 import json
+import threading
+import time
 from pathlib import Path
 
 from test_memory import term
@@ -12,7 +14,7 @@ from test_runtime import FakeEngine, wait_done
 
 from konuri.contract import ChatMessage, JobState, MemoryPlace, Source, SourceKind
 from konuri.contract.plugins import Fetched, FetchedClip
-from konuri.contract.workspace import CLIPS_FILE
+from konuri.contract.workspace import CLIPS_FILE, TRANSCRIPT_FILE
 from konuri.materials import FileFetcher
 from konuri.materials.url import ChzzkFetcher
 from konuri.runtime import Runtime
@@ -129,3 +131,44 @@ def test_chzzk_past_clips_leave_out_this_source() -> None:
     assert len(clips) == 3 + 5
     assert not any(f"/videos/{REPLAY}/chats" in url for url in chats)
     assert all(c.chat == [] for c in clips)
+
+
+def test_past_clips_arrive_while_transcribing(tmp_path: Path, sample: Path) -> None:
+    platform = Platform(sample)
+    gate = threading.Event()
+    rt = Runtime(tmp_path / "ws", [platform, FileFetcher()], FakeEngine(gate=gate))
+    sid = rt.add_source(URL).id
+    folder = tmp_path / "ws" / "sources" / sid
+    try:
+        for _ in range(500):  # 받아쓰기는 열쇠를 기다리는 중이다
+            if (folder / CLIPS_FILE).exists():
+                break
+            time.sleep(0.01)
+        assert (folder / CLIPS_FILE).exists()
+        assert rt.job_status(sid).state is JobState.RUNNING
+        assert not (folder / TRANSCRIPT_FILE).exists()
+    finally:
+        gate.set()
+    job = wait_done(rt, sid)
+    assert job.state is JobState.DONE and len(platform.asked) == 1
+
+
+def test_progress_survives_clips_fetch(tmp_path: Path, sample: Path) -> None:
+    class Slow(Platform):
+        def past_clips(self, source: Source, popular: int, recent: int) -> list[FetchedClip]:
+            release.wait(5)
+            return super().past_clips(source, popular, recent)
+
+    release, gate = threading.Event(), threading.Event()
+    rt = Runtime(tmp_path / "ws", [Slow(sample), FileFetcher()], FakeEngine(gate=gate))
+    sid = rt.add_source(URL).id
+    try:
+        for _ in range(500):
+            if "받아쓰기 50%" in rt.job_status(sid).step:
+                break
+            time.sleep(0.01)
+        assert "받아쓰기 50%" in rt.job_status(sid).step  # 클립 받기가 진행률을 덮지 않는다
+    finally:
+        gate.set()
+        release.set()
+    assert wait_done(rt, sid).state is JobState.DONE
