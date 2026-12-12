@@ -41,6 +41,10 @@ EDITOR_MEMORY_DIR = "editor"
 """스트리머 폴더 안의 편집자 메모리."""
 CANDIDATES_DIR = "candidates"
 """원고 폴더 안의 후보, 후보마다 <이름>.md 하나."""
+CLAIMS_DIR = "claims"
+"""원고 폴더 안의 맡은 조각, 조각마다 <조각 번호> 하나(안에 맡은 에이전트의 이름). 나눠 읽을 때만 생긴다."""
+WRITE_LOCK = ".lock"
+"""후보 폴더와 메모리 폴더 안의 잠금 파일. 읽고 고쳐 쓰는 동안 잡아서 여러 에이전트의 쓰기가 섞이지 않게 한다."""
 
 
 def source_id(location: str) -> str:
@@ -77,6 +81,9 @@ class Workspace:
 
     def candidate_path(self, source_id: str, name: str) -> Path:
         return self.source_dir(source_id) / CANDIDATES_DIR / f"{file_name(name)}.md"
+
+    def claim_path(self, source_id: str, piece: int) -> Path:
+        return self.source_dir(source_id) / CLAIMS_DIR / str(piece)
 
     def candidate_template_path(self) -> Path:
         return self.root / "templates" / "candidate.md"

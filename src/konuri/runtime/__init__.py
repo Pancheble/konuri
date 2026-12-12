@@ -3,17 +3,19 @@
 런타임은 모델을 부르지 않는다(ADR-0001). 아직 만들지 않은 동작은 NotYetImplemented를 낸다.
 """
 
+import contextlib
 import dataclasses
 import fcntl
 import hashlib
 import json
 import math
+import os
 import re
 import threading
 import time
 from collections import Counter
 from itertools import takewhile
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Generator, Sequence
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -22,6 +24,7 @@ from konuri.contract import (
     Candidate,
     Capture,
     ChatMessage,
+    Claim,
     CondensedChat,
     Job,
     JobState,
@@ -31,6 +34,7 @@ from konuri.contract import (
     Piece,
     Progress,
     QueryResult,
+    Reading,
     RubricItem,
     SearchResult,
     Source,
@@ -66,6 +70,7 @@ from konuri.contract.workspace import (
     SOURCE_FILE,
     TRANSCRIPT_FILE,
     TRANSCRIPT_PARTIAL,
+    WRITE_LOCK,
     Workspace,
     file_name,
     source_id,
@@ -244,24 +249,111 @@ class Runtime:
             job = self.job_status(source_id)
             if job.pieces is not None or number <= job.pieces_ready:
                 break
-            if job.state is JobState.FAILED:
-                raise ValueError(f"작업이 실패해서 {number}번 조각을 읽을 수 없어요: {job.error}")
-            if self._lines_now(source_id) is None:
-                # 소리를 뽑는 동안 기다리면 그 사이에 할 준비(지난 클립, 메모리)가 밀린다.
-                raise ValueError(
-                    f"아직 받아쓰기를 시작하지 않았어요(지금: {job.step}). "
-                    "지난 클립과 메모리를 읽는 준비를 먼저 하고 다시 불러 주세요."
-                )
-            if time.monotonic() >= deadline:
-                raise ValueError(
-                    f"{number}번 조각은 아직 받아쓰는 중이에요. 지금 {job.pieces_ready}번까지 준비됐어요"
-                    f"({job.step}). 잠시 뒤 다시 불러 주세요."
-                )
-            time.sleep(1)
+            self._wait_piece(job, f"{number}번 조각", deadline)
         pieces = self._pieces(source_id)
         if not 1 <= number <= len(pieces):
             raise ValueError(f"조각은 1~{len(pieces)}번까지 있어요: {number}")
         return self._piece(source_id, number, pieces[number - 1])
+
+    def _wait_piece(self, job: Job, what: str, deadline: float) -> None:
+        """준비되지 않은 조각을 1초 기다린다. 기다려도 안 되는 때(실패, 받아쓰기 전, 너무 오래)는 까닭을 알린다."""
+        if job.state is JobState.FAILED:
+            raise ValueError(f"작업이 실패해서 {what}을 읽을 수 없어요: {job.error}")
+        if self._lines_now(job.source_id) is None:
+            # 소리를 뽑는 동안 기다리면 그 사이에 할 준비(지난 클립, 메모리)가 밀린다.
+            raise ValueError(
+                f"아직 받아쓰기를 시작하지 않았어요(지금: {job.step}). "
+                "지난 클립과 메모리를 읽는 준비를 먼저 하고 다시 불러 주세요."
+            )
+        if time.monotonic() >= deadline:
+            raise ValueError(
+                f"{what}은 아직 받아쓰는 중이에요. 지금 {job.pieces_ready}번까지 준비됐어요"
+                f"({job.step}). 잠시 뒤 다시 불러 주세요."
+            )
+        time.sleep(1)
+
+    def claim_piece(self, source_id: str, reader: str = "", number: int | None = None) -> Claim:
+        """조각 맡기: 여러 에이전트가 나눠 읽을 때, 준비됐고 아직 아무도 맡지 않은 가장 앞 조각을 맡아서 받는다.
+
+        한 조각은 한 번만 내준다. 그래서 여럿이 같이 불러도 같은 조각을 둘이 받지 않고, 빠지는 조각도 없다.
+        맡은 조각은 요약 마디를 써야 읽은 것이 된다(read_progress의 reading에 있다가 빠진다).
+        맡을 조각이 없으면 piece가 None이다(남은 조각을 다 맡았거나 읽었다). 받아쓰는 중이라 다음 조각이 아직
+        준비되지 않았으면 준비될 때까지 기다렸다가 준다. 몇 분 넘게 걸리면 알려 주니 다시 부른다.
+        reader는 맡은 에이전트의 이름이다(누가 맡았는지 read_progress에 나온다. 안 줘도 된다).
+        number는 읽다 끊긴 조각(read_progress의 reading)을 다시 맡을 때만 준다. 그 조각을 넘겨받는다.
+        돌려준 candidates는 그 조각에 이미 적혀 있는 후보이니 같은 장면을 또 쓰지 않는다.
+        """
+        if "\n" in reader:
+            raise ValueError(f"이름은 한 줄로 써 주세요: {reader!r}")
+        deadline = time.monotonic() + PIECE_WAIT
+        while True:
+            job = self.job_status(source_id)
+            got = self._claim(source_id, reader.strip(), number, job.pieces_ready)
+            if got is not None:
+                break
+            if job.pieces is not None:
+                return Claim(None)
+            self._wait_piece(job, "다음 조각" if number is None else f"{number}번 조각", deadline)
+        lines = self._pieces(source_id)[got - 1]
+        first, last = lines[0].number, lines[-1].number
+        written = sorted(
+            c.name
+            for c in self._candidates(source_id)
+            if c.lines.first <= last and c.lines.last >= first
+        )
+        return Claim(self._piece(source_id, got, lines), written)
+
+    def _claim(self, source_id: str, reader: str, number: int | None, ready: int) -> int | None:
+        """준비된 조각(1~ready번) 가운데 하나를 맡는다. 맡을 것이 없으면 None."""
+        done = self._read_pieces(source_id)
+        if number is not None:
+            if number < 1 or number in done:
+                raise ValueError(f"{number}번 조각은 맡을 수 없어요(없는 번호이거나 이미 읽었어요)")
+            if number > ready:
+                return None
+            path = self.workspace.claim_path(source_id, number)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            _write_text(path, reader)  # 읽다 끊긴 조각을 넘겨받는다
+            return number
+        for n in range(1, ready + 1):
+            path = self.workspace.claim_path(source_id, n)
+            if n in done or path.exists():
+                continue
+            path.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                # 없을 때만 만든다. 스레드든 다른 프로세스든 한 쪽만 성공한다.
+                with open(path, "x", encoding="utf-8") as f:
+                    f.write(reader)
+            except FileExistsError:
+                continue
+            return n
+        return None
+
+    def _claims(self, source_id: str) -> dict[int, str]:
+        """맡은 조각과 맡은 에이전트의 이름."""
+        folder = self.workspace.claim_path(source_id, 0).parent
+        return {
+            int(p.name): p.read_text(encoding="utf-8") for p in folder.glob("*") if p.name.isdigit()
+        }
+
+    def _covered(self, source_id: str) -> set[int]:
+        """맨 아래 요약 마디(자식이 없는 마디)가 덮은 줄 번호."""
+        folder = self.workspace.node_path(source_id, "_").parent
+        covered: set[int] = set()
+        for p in folder.glob("*.json"):
+            node = self.read_node(source_id, p.stem)
+            if not node.children:
+                covered.update(range(node.lines.first, node.lines.last + 1))
+        return covered
+
+    def _read_pieces(self, source_id: str) -> set[int]:
+        """다 읽은 조각의 번호: 맨 아래 요약 마디가 그 줄을 다 덮은 조각."""
+        covered = self._covered(source_id)
+        return {
+            n
+            for n, p in enumerate(self._pieces(source_id), 1)
+            if all(x.number in covered for x in p)
+        }
 
     def read_lines(self, source_id: str, lines: LineRange) -> Piece:
         """조각 읽기(줄 범위로). 돌려준 조각의 번호는 0이다. 끝 줄이 넘치면 마지막 줄까지 준다."""
@@ -511,12 +603,15 @@ class Runtime:
             for names, mark in [(used, True), (dropped, False), (unmarked, None)]
             for name in names or []
         }
-        found = {c.name: c for c in self._candidates(source_id)}
-        missing = sorted(set(marks) - set(found))
-        if missing:
-            raise ValueError(f"없는 후보예요: {', '.join(missing)}. list_candidates로 이름을 봐요")
-        for name, mark in marks.items():
-            self._save_candidate(source_id, dataclasses.replace(found[name], used=mark), False)
+        with self._candidates_locked(source_id):
+            found = {c.name: c for c in self._candidates(source_id)}
+            missing = sorted(set(marks) - set(found))
+            if missing:
+                raise ValueError(
+                    f"없는 후보예요: {', '.join(missing)}. list_candidates로 이름을 봐요"
+                )
+            for name, mark in marks.items():
+                self._save_candidate(source_id, dataclasses.replace(found[name], used=mark), False)
         if not (self.workspace.source_dir(source_id) / DIGEST_FILE).exists():
             return None
         return self.write_digest(source_id)
@@ -540,16 +635,8 @@ class Runtime:
         final = (self.workspace.source_dir(source_id) / TRANSCRIPT_FILE).exists()
         pieces = self._pieces(source_id)
         top = self.descend(source_id)
-        todo, covered = list(top), set[int]()
-        while todo:
-            node = todo.pop()
-            if node.children:
-                todo += self.descend(source_id, node.id)
-            else:
-                covered.update(range(node.lines.first, node.lines.last + 1))
-        next_piece = next(
-            (n for n, p in enumerate(pieces, 1) if any(x.number not in covered for x in p)), None
-        )
+        done = self._read_pieces(source_id)
+        next_piece = next((n for n in range(1, len(pieces) + 1) if n not in done), None)
         if next_piece is None and not final:  # 받아쓰는 동안 마지막 조각은 아직 자라는 중이다
             next_piece = len(pieces) or 1
         found, broken = self._candidate_files(source_id)
@@ -566,6 +653,13 @@ class Runtime:
             and top[0].lines == LineRange(1, len(lines))
         )
         digest = self.workspace.source_dir(source_id) / DIGEST_FILE
+        claims = self._claims(source_id)
+
+        def bare(n: int) -> bool:
+            first, last = pieces[n - 1][0].number, pieces[n - 1][-1].number
+            return not any(c.lines.first <= last and c.lines.last >= first for c in found)
+
+        by_line = sorted(found, key=lambda c: (c.lines.first, c.lines.last, c.name))
         return Progress(
             pieces=len(pieces),
             next_piece=next_piece,
@@ -583,6 +677,19 @@ class Runtime:
                 if p is MemoryPlace.SOURCE or d.source == source_id
             ],
             broken=broken,
+            unread=[
+                n
+                for n in range(1, self._ready(lines, final) + 1)
+                if n not in done and n not in claims
+            ],
+            reading=[Reading(n, claims[n]) for n in sorted(claims) if n not in done],
+            empty=[n for n in sorted(done) if bare(n)],
+            overlapping=[
+                [a.name, b.name]
+                for i, a in enumerate(by_line)
+                for b in takewhile(lambda b: b.lines.first <= a.lines.last, by_line[i + 1 :])
+            ],
+            unquoted=sorted(c.name for c in found if c.scores and c.quote is None),
         )
 
     def read_source(self, source_id: str) -> Source:
@@ -639,29 +746,124 @@ class Runtime:
         if errors:
             raise ValueError("문서를 쓰지 않았어요. 고칠 것:\n" + "\n".join(errors))
         path = self._memory_path(source_id, place, doc.name)
-        self._guard(path)
-        if MemoryPlace(place) is not MemoryPlace.SOURCE and doc.source is None:
-            # 처음 적은 원고를 남긴다. 고쳐 쓸 때 빠뜨려도 있던 것을 지킨다.
-            first = (
-                _parse_memory(path.read_text(encoding="utf-8"), path).source
-                if path.exists()
-                else source_id
-            )
-            doc = dataclasses.replace(doc, source=first)
-        text = _render_memory(doc)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        _write_text(path, text)
-        _write_text(_seen_path(path), _sha(text))
+        with _locked(path.parent):
+            self._guard(path)
+            if MemoryPlace(place) is not MemoryPlace.SOURCE and doc.source is None:
+                # 처음 적은 원고를 남긴다. 고쳐 쓸 때 빠뜨려도 있던 것을 지킨다.
+                first = (
+                    _parse_memory(path.read_text(encoding="utf-8"), path).source
+                    if path.exists()
+                    else source_id
+                )
+                doc = dataclasses.replace(doc, source=first)
+            text = _render_memory(doc)
+            _write_text(path, text)
+            _write_text(_seen_path(path), _sha(text))
         return path
+
+    def add_memory(self, source_id: str, doc: MemoryDoc) -> Path:
+        """원고 메모리에 덧붙이기: 여러 에이전트가 나눠 읽을 때 조각을 읽는 쪽이 write_memory 대신 쓴다.
+
+        같은 이름의 문서가 없으면 새로 쓴다(write_memory처럼 종류의 칸을 다 채운다). 있으면 덮어쓰지 않고,
+        body의 칸마다 그 문서의 같은 칸 뒤에 이어 붙인다. 그때는 더할 칸만 써도 된다. 이름, 한 줄 설명은 먼저 쓴
+        것이 남는다. 종류가 다르면 붙이지 않고 알려 주니 다른 이름으로 쓴다. 여럿이 같은 문서에 같이 덧붙여도
+        다 남는다. 이어 붙은 글을 다듬고 스트리머 메모리로 올리는 것은 다 읽은 뒤에 메인이 한다.
+        """
+        path = self._memory_path(source_id, MemoryPlace.SOURCE, doc.name)
+        with _locked(path.parent):
+            if not path.exists():
+                errors = self._check_memory(doc)
+                if errors:
+                    raise ValueError("문서를 쓰지 않았어요. 고칠 것:\n" + "\n".join(errors))
+                self._guard(path)  # 편집자가 지운 문서를 모르고 되살리지 않는다
+                text, clean = _render_memory(doc), True
+            else:
+                was = path.read_text(encoding="utf-8")
+                old = _parse_memory(was, path)
+                if old.kind != doc.kind:
+                    raise ValueError(
+                        f"'{doc.name}'은 종류가 {old.kind}인 문서로 이미 있어요. "
+                        f"같은 것이면 {old.kind}의 칸으로 덧붙이고, 다른 것이면 다른 이름으로 써 주세요."
+                    )
+                if not any(v.strip() for v in _sections(doc.body).values()):
+                    raise ValueError(
+                        "덧붙일 글이 없어요. body에 `## 칸 이름`과 그 아래 글을 써 주세요"
+                    )
+                text = _render_memory(dataclasses.replace(old, body=_joined(old.body, doc.body)))
+                # 편집자가 직접 고친 문서면 읽지 않은 채로 둔다. 덧붙이기는 고친 것을 덮지 않는다.
+                seen = _seen_path(path)
+                clean = seen.exists() and seen.read_text() == _sha(was)
+            _write_text(path, text)
+            if clean:
+                _write_text(_seen_path(path), _sha(text))
+        return path
+
+    def merge_memory(self, source_id: str, into: str, names: list[str]) -> Path:
+        """원고 메모리의 문서 합치기: 같은 것을 여러 이름으로 적은 문서를 `into` 하나로 모은다. 글을 다시 쓰지 않는다.
+
+        `names`의 문서를 넘긴 순서대로 `into`의 칸마다 뒤에 이어 붙이고 지운다. 그 이름을 `[[이름]]`으로 가리키던
+        이 원고의 후보와 원고 메모리 문서는 `into`를 가리키게 고친다. 종류가 같아야 한다.
+        편집자가 직접 고친 문서가 끼어 있으면 합치지 않는다. read_memory로 다시 읽은 뒤 합친다.
+        """
+        gone = [n for n in dict.fromkeys(names) if n != into]
+        if not gone:
+            raise ValueError("합칠 문서가 없어요. names에 into와 다른 이름을 넣어 주세요")
+        folder = self._memory_dir(source_id, MemoryPlace.SOURCE)
+        with _locked(folder):
+            paths = [self._memory_path(source_id, MemoryPlace.SOURCE, n) for n in [into, *gone]]
+            missing = [n for n, p in zip([into, *gone], paths) if not p.exists()]
+            if missing:
+                raise ValueError(f"원고 메모리에 없는 문서예요: {', '.join(missing)}")
+            # 이름이 달라도 같은 파일일 수 있다(대소문자를 안 가리는 디스크, /와 ∕). 합친 뒤 지우면 문서가 사라진다.
+            files: dict[tuple[int, int], str] = {}
+            for n, q in zip([into, *gone], paths):
+                first = files.setdefault((q.stat().st_dev, q.stat().st_ino), n)
+                if first != n:
+                    raise ValueError(f"같은 문서를 가리키는 이름이라 합치지 않았어요: {first}, {n}")
+            docs = [_parse_memory(p.read_text(encoding="utf-8"), p) for p in paths]
+            other = [d.name for d in docs if d.kind != docs[0].kind]
+            if other:
+                raise ValueError(
+                    f"종류가 달라서 합치지 않았어요({docs[0].kind}가 아닌 문서: {', '.join(other)})"
+                )
+            for p in paths:
+                self._guard(p)
+            body = docs[0].body
+            for d in docs[1:]:
+                body = _joined(body, d.body)
+            text = _render_memory(dataclasses.replace(docs[0], body=body))
+            _write_text(paths[0], text)
+            _write_text(_seen_path(paths[0]), _sha(text))
+            for p in paths[1:]:
+                p.unlink()
+                _seen_path(p).unlink(missing_ok=True)
+            # ponytail: 원고 메모리와 이 원고의 후보만 고친다. 스트리머·편집자 메모리의 링크는 다른 원고의 것일 수 있다.
+            self._relink(folder, set(gone), into)
+        with self._candidates_locked(source_id):
+            self._relink(self.workspace.candidate_path(source_id, "_").parent, set(gone), into)
+        return paths[0]
+
+    def _relink(self, folder: Path, old: set[str], new: str) -> None:
+        """폴더의 문서에서 `[[옛 이름]]`을 `[[새 이름]]`으로 바꾼다. 편집자가 고친 파일은 읽지 않은 채로 둔다."""
+        for path in folder.glob("*.md"):
+            was = path.read_text(encoding="utf-8")
+            text = _LINK.sub(lambda m: f"[[{new}]]" if m[1].strip() in old else m[0], was)
+            if text != was:
+                seen = _seen_path(path)
+                clean = seen.exists() and seen.read_text() == _sha(was)
+                _write_text(path, text)
+                if clean:
+                    _write_text(seen, _sha(text))
 
     def delete_memory(self, source_id: str, place: MemoryPlace, name: str) -> None:
         """메모리 문서 지우기(틀린 문서). 편집자가 직접 고친 문서는 read_memory로 다시 읽은 뒤 지운다."""
         path = self._memory_path(source_id, place, name)
         if not path.exists():
             raise ValueError(f"없는 문서예요: {name}")
-        self._guard(path)
-        path.unlink()
-        _seen_path(path).unlink(missing_ok=True)
+        with _locked(path.parent):
+            self._guard(path)
+            path.unlink()
+            _seen_path(path).unlink(missing_ok=True)
 
     def promote_memory(self, source_id: str, name: str) -> Path:
         """원고 메모리의 문서를 스트리머 메모리로 올리기. 올린 문서의 source에 원래 원고가 남는다.
@@ -677,13 +879,13 @@ class Runtime:
                 f"스트리머 메모리에 이미 '{name}'이 있어요. read_memory로 읽고 합쳐 쓴 뒤 "
                 "원고 메모리의 것은 delete_memory로 지워 주세요."
             )
-        doc = _parse_memory(here.read_text(encoding="utf-8"), here)
-        text = _render_memory(dataclasses.replace(doc, source=source_id))
-        there.parent.mkdir(parents=True, exist_ok=True)
-        _write_text(there, text)
-        _write_text(_seen_path(there), _sha(text))
-        here.unlink()
-        _seen_path(here).unlink(missing_ok=True)
+        with _locked(here.parent), _locked(there.parent):
+            doc = _parse_memory(here.read_text(encoding="utf-8"), here)
+            text = _render_memory(dataclasses.replace(doc, source=source_id))
+            _write_text(there, text)
+            _write_text(_seen_path(there), _sha(text))
+            here.unlink()
+            _seen_path(here).unlink(missing_ok=True)
         return there
 
     def _places(self, source_id: str) -> list[MemoryPlace]:
@@ -786,12 +988,23 @@ class Runtime:
         if errors:
             raise ValueError("후보를 쓰지 않았어요. 고칠 것:\n" + "\n".join(errors))
         path = self.workspace.candidate_path(source_id, candidate.name)
-        self._guard(path, "read_candidate")
-        kept = _parse_candidate(path.read_text(encoding="utf-8"), path) if path.exists() else None
-        candidate = dataclasses.replace(
-            candidate, rank=kept.rank if kept else None, used=kept.used if kept else None
-        )
-        return self._save_candidate(source_id, candidate, True)
+        with _locked(path.parent):
+            self._guard(path, "read_candidate")
+            kept = (
+                _parse_candidate(path.read_text(encoding="utf-8"), path) if path.exists() else None
+            )
+            if kept and (
+                kept.lines.last < candidate.lines.first or candidate.lines.last < kept.lines.first
+            ):
+                # 여러 에이전트가 나눠 읽으면 다른 장면에 같은 이름을 붙일 수 있다. 덮어쓰면 앞 후보를 잃는다.
+                raise ValueError(
+                    f"이름이 같은 다른 후보가 있어요({_span(kept.lines)}). 다른 장면이면 이름을 바꿔 쓰고, "
+                    "이 후보의 구간을 옮기는 것이면 delete_candidate로 지운 뒤 다시 써 주세요."
+                )
+            candidate = dataclasses.replace(
+                candidate, rank=kept.rank if kept else None, used=kept.used if kept else None
+            )
+            return self._save_candidate(source_id, candidate, True)
 
     def _save_candidate(self, source_id: str, candidate: Candidate, seen: bool) -> Candidate:
         """후보 파일을 쓴다. seen이 False면(순서, 판정만 바꿀 때) 편집자가 고쳐 둔 파일은 읽지 않은 채로 둔다."""
@@ -826,9 +1039,10 @@ class Runtime:
         path = self.workspace.candidate_path(source_id, name)
         if not path.exists():
             raise ValueError(f"없는 후보예요: {name}")
-        self._guard(path, "read_candidate")
-        path.unlink()
-        _seen_path(path).unlink(missing_ok=True)
+        with _locked(path.parent):
+            self._guard(path, "read_candidate")
+            path.unlink()
+            _seen_path(path).unlink(missing_ok=True)
 
     def list_candidates(
         self,
@@ -873,19 +1087,45 @@ class Runtime:
         부를 때마다 통째로 바꾼다. 넘기지 않은 후보의 순서는 지워지니, 항목마다 견준 것을 한 줄로 합쳐 넘긴다.
         목록과 정리는 같은 점수 안에서 이 순서를 먼저 따르고, 순서가 없는 후보는 잰 숫자로 가른다.
         """
-        found = {c.name: c for c in self._candidates(source_id)}
-        missing = sorted(set(names) - set(found))
-        if missing or len(set(names)) != len(names):
-            raise ValueError(
-                "순서를 남기지 않았어요. 이름은 한 번씩만, 있는 후보로 써 주세요"
-                + (f"(없는 후보: {', '.join(missing)})" if missing else "(겹친 이름이 있어요)")
-            )
-        ranks = {name: n for n, name in enumerate(names, 1)}
-        for c in found.values():
-            if c.rank != ranks.get(c.name):
-                self._save_candidate(
-                    source_id, dataclasses.replace(c, rank=ranks.get(c.name)), False
+        with self._candidates_locked(source_id):
+            found = {c.name: c for c in self._candidates(source_id)}
+            missing = sorted(set(names) - set(found))
+            if missing or len(set(names)) != len(names):
+                raise ValueError(
+                    "순서를 남기지 않았어요. 이름은 한 번씩만, 있는 후보로 써 주세요"
+                    + (f"(없는 후보: {', '.join(missing)})" if missing else "(겹친 이름이 있어요)")
                 )
+            ranks = {name: n for n, name in enumerate(names, 1)}
+            for c in found.values():
+                if c.rank != ranks.get(c.name):
+                    self._save_candidate(
+                        source_id, dataclasses.replace(c, rank=ranks.get(c.name)), False
+                    )
+
+    def score_candidates(self, source_id: str, scores: dict[str, dict[str, int]]) -> None:
+        """점수만 고치기: 후보 이름마다 고칠 항목과 점수(0~3)를 넘긴다. 본문은 다시 쓰지 않는다.
+
+        넘긴 항목만 바뀌고 그 후보의 다른 항목은 그대로다. "맞는 항목 없음"으로 둔 후보에 점수를 주면 그 말은 지운다.
+        여러 에이전트가 나눠 읽은 뒤, 메인이 후보를 모아 견줘서 3점("이 방송에서 손꼽힘")을 정할 때 쓴다.
+        하나라도 틀리면(없는 후보, 채점 기준에 없는 항목) 아무것도 바꾸지 않고 틀린 것을 모두 알려 준다.
+        """
+        with self._candidates_locked(source_id):
+            found = {c.name: c for c in self._candidates(source_id)}
+            errors = [f"없는 후보예요: {name}" for name in sorted(set(scores) - set(found))]
+            changed: list[Candidate] = []
+            for name, new in scores.items():
+                if name in found:
+                    c = found[name]
+                    c = dataclasses.replace(c, scores={**c.scores, **new}, no_match=None)
+                    errors += [f"{name}: {e}" for e in self._check_candidate(c)]
+                    changed.append(c)
+            if errors:
+                raise ValueError("점수를 고치지 않았어요. 고칠 것:\n" + "\n".join(errors))
+            for c in changed:
+                self._save_candidate(source_id, c, False)
+
+    def _candidates_locked(self, source_id: str) -> contextlib.AbstractContextManager[None]:
+        return _locked(self.workspace.candidate_path(source_id, "_").parent)
 
     def read_tags(self, source_id: str) -> list[TagCount]:
         """태그 목록: 이 원고와 같은 스트리머의 지난 원고에서 쓴 태그와 개수. 많이 쓴 순이다.
@@ -1696,6 +1936,30 @@ def _parse_memory(text: str, path: Path) -> MemoryDoc:
         ) from e
 
 
+def _joined(old: str, new: str) -> str:
+    """메모리 문서의 칸마다 새 글을 뒤에 이어 붙인다. 이미 그대로 있는 글은 다시 붙이지 않는다."""
+    head = "\n".join(takewhile(lambda x: not x.startswith("## "), old.splitlines())).strip("\n")
+    was, add = _sections(old), _sections(new)
+    out = [head] if head else []
+    for name in [*was, *(n for n in add if n not in was)]:
+        a, b = was.get(name, "").strip("\n"), add.get(name, "").strip("\n")
+        if b.strip() and b not in a:
+            a = f"{a}\n{b}" if a.strip() else b
+        out.append(f"## {name}\n{a}")
+    return "\n".join(out)
+
+
+@contextlib.contextmanager
+def _locked(folder: Path) -> Generator[None]:
+    """폴더의 쓰기 잠금을 잡는다. 읽고 고쳐 쓰는 동안 다른 스레드나 다른 프로세스(에이전트마다 따로 띄운
+    런타임)의 쓰기가 끼어들지 못한다. 겹쳐 잡지 않는다(같은 폴더를 안에서 또 잡으면 멈춘다)."""
+    folder.mkdir(parents=True, exist_ok=True)
+    # ponytail: fcntl이라 맥·리눅스만(작업 잠금과 같다). 폴더 하나에 잠금 하나라 쓰기가 한 줄로 선다.
+    with open(folder / WRITE_LOCK, "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
 def _seen_path(path: Path) -> Path:
     return path.with_name(path.name + ".seen")
 
@@ -1861,8 +2125,9 @@ def _rows(lines: Sequence[TranscriptLine], first: int) -> str:
 
 
 def _write_text(path: Path, text: str) -> None:
-    # 받아쓰는 동안 작업 스레드와 도구가 같은 파일(measures.jsonl)을 함께 쓸 수 있어서 스레드마다 따로 쓴다.
-    part = path.with_name(f"{path.name}.{threading.get_ident()}.part")
+    # 작업 스레드와 도구가, 또는 에이전트마다 따로 띄운 런타임이 같은 파일을 함께 쓸 수 있어서
+    # 프로세스와 스레드마다 따로 쓴다.
+    part = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.part")
     part.write_text(text, encoding="utf-8")
     part.replace(path)
 
