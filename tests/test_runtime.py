@@ -197,6 +197,10 @@ def test_mcp_tools_are_wired(tmp_path: Path, sample: Path) -> None:
                 "rank_candidates",
                 "read_tags",
                 "read_clips",
+                "claim_piece",
+                "add_memory",
+                "score_candidates",
+                "piece_guide",
             }
             added = await client.call_tool("add_source", {"location": str(sample)})
             job_id: str = content(added)["id"]
@@ -247,7 +251,7 @@ def test_mcp_procedure_prompt(tmp_path: Path) -> None:
     from mcp.types import TextContent
 
     from konuri import contract
-    from konuri.mcp import NOT_YET, PROCEDURE
+    from konuri.mcp import NOT_YET, PIECE_GUIDE, PROCEDURE
 
     async def go() -> None:
         async with Client(build_server(runtime(tmp_path, FakeEngine()))) as client:
@@ -265,8 +269,16 @@ def test_mcp_procedure_prompt(tmp_path: Path) -> None:
             for cls in vars(contract).values():
                 if dataclasses.is_dataclass(cls):
                     fields |= {f.name for f in dataclasses.fields(cls)}
-            named = set(re.findall(r"[a-z]+(?:_[a-z]+)+|search|descend|capture|query", PROCEDURE))
+            word = r"[a-z]+(?:_[a-z]+)+|search|descend|capture|query"
+            named = set(re.findall(word, PROCEDURE))
             assert tools <= named and named - tools - fields <= set(NOT_YET)
+            # 조각을 맡은 에이전트의 절차는 도구로 내주고, 거기 나오는 이름도 있는 도구와 칸이다.
+            guide = await client.call_tool("piece_guide", {})
+            assert guide.structured_content == {"result": PIECE_GUIDE}
+            assert set(re.findall(word, PIECE_GUIDE)) <= tools | fields
+            assert {"claim_piece", "add_memory", "write_candidate", "write_node"} <= set(
+                re.findall(word, PIECE_GUIDE)
+            )
 
     asyncio.run(go())
     # 절차는 기본 템플릿의 칸 이름을 다 말한다. 안 그러면 에이전트가 칸마다 한 번씩 거절당하며 배운다.
@@ -275,6 +287,7 @@ def test_mcp_procedure_prompt(tmp_path: Path) -> None:
     for template in (CANDIDATE_TEMPLATE, *MEMORY_TEMPLATES.values()):
         for line in template.splitlines():
             assert not line.startswith("## ") or line[3:] in PROCEDURE
+            assert not line.startswith("## ") or line[3:] in PIECE_GUIDE
 
 
 def test_mcp_tells_agent_what_to_fix(tmp_path: Path, sample: Path) -> None:

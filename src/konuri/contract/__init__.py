@@ -139,6 +139,25 @@ class Piece:
 
 
 @dataclass(frozen=True)
+class Claim:
+    """맡은 조각. 여러 에이전트가 나눠 읽을 때 `Runtime.claim_piece`가 돌려준다(ADR-0015)."""
+
+    piece: Piece | None
+    """맡은 조각. 맡을 조각이 없으면(남은 조각을 다 맡았거나 읽었다) None이다."""
+    candidates: list[str] = field(default_factory=list[str])
+    """이 조각의 줄 범위에 이미 있는 후보 이름. 읽다 끊긴 조각을 다시 맡았으면 여기 남아 있다."""
+
+
+@dataclass(frozen=True)
+class Reading:
+    """누가 맡아 읽고 있는 조각. 맡았는데 아직 요약 마디가 없는 조각이다."""
+
+    piece: int
+    reader: str
+    """맡은 에이전트의 이름. 같은 이름으로 `Runtime.claim_piece`를 부르면 이 조각을 다시 받는다."""
+
+
+@dataclass(frozen=True)
 class SearchResult:
     """재료 검색 결과: 낱말이 나온 받아쓰기 줄과 채팅."""
 
@@ -337,3 +356,13 @@ class Progress:
     """이 원고에서 새로 적은 메모리 문서: 원고 메모리의 문서와, 이 원고가 처음 적은 스트리머·편집자 메모리의 문서."""
     broken: list[str]
     """머리를 읽을 수 없어 건너뛴 후보 파일. 편집자가 직접 고치다 깨진 것이다."""
+    unread: list[int] = field(default_factory=list[int])
+    """아직 아무도 맡지 않았고 요약 마디도 없는 조각. 받아쓰는 동안은 지금까지 나온 조각 가운데서다."""
+    reading: list[Reading] = field(default_factory=list[Reading])
+    """누가 맡았는데 아직 요약 마디가 없는 조각(읽는 중이거나 읽다 끊겼다)."""
+    empty: list[int] = field(default_factory=list[int])
+    """다 읽었는데(요약 마디가 있다) 그 줄 범위에 후보가 하나도 없는 조각."""
+    overlapping: list[list[str]] = field(default_factory=list[list[str]])
+    """줄 범위가 겹치는 후보 이름의 쌍. 조각의 경계에 걸친 같은 장면을 두 에이전트가 따로 썼을 수 있다."""
+    unquoted: list[str] = field(default_factory=list[str])
+    """채점했는데 인용이 없는 후보 이름."""
