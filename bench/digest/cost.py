@@ -79,10 +79,12 @@ def read(path: str) -> dict[str, Any]:
         except ValueError:
             continue
         kind = e.get("type")
+        if e.get("parent_tool_use_id"):
+            continue  # 하위 에이전트의 메시지. 나눠 읽은 기록은 split.py가 센다(여기서는 메인만 센다).
         if kind == "system":
             sub = e.get("subtype")
             if sub == "init":
-                start = _t(e["written_at"]) if e.get("written_at") else None
+                start = start or (_t(e["written_at"]) if e.get("written_at") else None)
             elif sub == "thinking_tokens":
                 pending_think += e.get("estimated_tokens_delta", 0)
             elif sub == "compact_boundary":

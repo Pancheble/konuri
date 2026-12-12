@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 from mcp.client import Client
-from test_candidates import cand
+from test_candidates import BODY, cand
 from test_memory import person, source
 from test_runtime import FakeEngine, StreamEngine, runtime, wait_done
 
@@ -151,6 +151,30 @@ def test_memory_added_together_is_all_kept(tmp_path: Path, sample: Path) -> None
     assert "편집자가 적은 줄" in path.read_text(encoding="utf-8")
     with pytest.raises(ValueError, match="편집자가 이 파일을 직접 고쳤어요"):
         rt.write_memory(sid, SOURCE, thread("내기", "덮어쓰기"))
+
+
+def test_same_thing_under_two_names_is_merged_without_rewriting(
+    tmp_path: Path, sample: Path
+) -> None:
+    rt, sid = split(tmp_path, sample)
+    # 조각을 읽은 쪽들이 같은 이야기를 다른 이름으로 적었다. 후보와 다른 문서가 옛 이름을 가리킨다.
+    rt.add_memory(sid, thread("내기", "줄 1에서 시작"))
+    rt.add_memory(sid, thread("벌칙 내기", "줄 4에서 한 판 더"))
+    rt.add_memory(sid, person("가짜A"))
+    rt.add_memory(sid, person("가짜A", "## 누구인가\n[[ 벌칙 내기 ]]를 건 사람"))
+    rt.write_candidate(sid, cand("진 사람", 2, 3, body=BODY.replace("[[가짜A]]", "[[벌칙 내기]]")))
+    rt.merge_memory(sid, "내기", ["벌칙 내기"])
+    doc = rt.read_memory(sid, SOURCE, "내기")
+    assert "줄 1에서 시작\n줄 4에서 한 판 더" in doc.body and doc.candidates == ["진 사람"]
+    assert [e.name for e in doc.linked_from] == ["가짜A"]
+    assert [e.name for e in rt.read_memory_index(sid, SOURCE)] == ["가짜A", "내기"]
+    assert rt.read_candidate(sid, "진 사람").missing_links == []
+    rt.write_candidate(sid, cand("진 사람", 2, 4))  # 런타임이 고친 후보는 다시 읽지 않고 고쳐 쓴다
+    with pytest.raises(ValueError, match="종류가 달라서 합치지 않았어요"):
+        rt.merge_memory(sid, "내기", ["가짜A"])
+    with pytest.raises(ValueError, match="원고 메모리에 없는 문서예요: 벌칙 내기"):
+        rt.merge_memory(sid, "내기", ["벌칙 내기"])
+    assert rt.read_memory(sid, SOURCE, "내기").body == doc.body  # 거절되면 아무것도 안 바뀐다
 
 
 def test_candidates_written_together_are_all_kept(tmp_path: Path, sample: Path) -> None:

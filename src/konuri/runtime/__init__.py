@@ -798,6 +798,57 @@ class Runtime:
                 _write_text(_seen_path(path), _sha(text))
         return path
 
+    def merge_memory(self, source_id: str, into: str, names: list[str]) -> Path:
+        """원고 메모리의 문서 합치기: 같은 것을 여러 이름으로 적은 문서를 `into` 하나로 모은다. 글을 다시 쓰지 않는다.
+
+        `names`의 문서를 넘긴 순서대로 `into`의 칸마다 뒤에 이어 붙이고 지운다. 그 이름을 `[[이름]]`으로 가리키던
+        이 원고의 후보와 원고 메모리 문서는 `into`를 가리키게 고친다. 종류가 같아야 한다.
+        편집자가 직접 고친 문서가 끼어 있으면 합치지 않는다. read_memory로 다시 읽은 뒤 합친다.
+        """
+        gone = [n for n in dict.fromkeys(names) if n != into]
+        if not gone:
+            raise ValueError("합칠 문서가 없어요. names에 into와 다른 이름을 넣어 주세요")
+        folder = self._memory_dir(source_id, MemoryPlace.SOURCE)
+        with _locked(folder):
+            paths = [self._memory_path(source_id, MemoryPlace.SOURCE, n) for n in [into, *gone]]
+            missing = [n for n, p in zip([into, *gone], paths) if not p.exists()]
+            if missing:
+                raise ValueError(f"원고 메모리에 없는 문서예요: {', '.join(missing)}")
+            docs = [_parse_memory(p.read_text(encoding="utf-8"), p) for p in paths]
+            other = [d.name for d in docs if d.kind != docs[0].kind]
+            if other:
+                raise ValueError(
+                    f"종류가 달라서 합치지 않았어요({docs[0].kind}가 아닌 문서: {', '.join(other)})"
+                )
+            for p in paths:
+                self._guard(p)
+            body = docs[0].body
+            for d in docs[1:]:
+                body = _joined(body, d.body)
+            text = _render_memory(dataclasses.replace(docs[0], body=body))
+            _write_text(paths[0], text)
+            _write_text(_seen_path(paths[0]), _sha(text))
+            for p in paths[1:]:
+                p.unlink()
+                _seen_path(p).unlink(missing_ok=True)
+            # ponytail: 원고 메모리와 이 원고의 후보만 고친다. 스트리머·편집자 메모리의 링크는 다른 원고의 것일 수 있다.
+            self._relink(folder, set(gone), into)
+        with self._candidates_locked(source_id):
+            self._relink(self.workspace.candidate_path(source_id, "_").parent, set(gone), into)
+        return paths[0]
+
+    def _relink(self, folder: Path, old: set[str], new: str) -> None:
+        """폴더의 문서에서 `[[옛 이름]]`을 `[[새 이름]]`으로 바꾼다. 편집자가 고친 파일은 읽지 않은 채로 둔다."""
+        for path in folder.glob("*.md"):
+            was = path.read_text(encoding="utf-8")
+            text = _LINK.sub(lambda m: f"[[{new}]]" if m[1].strip() in old else m[0], was)
+            if text != was:
+                seen = _seen_path(path)
+                clean = seen.exists() and seen.read_text() == _sha(was)
+                _write_text(path, text)
+                if clean:
+                    _write_text(seen, _sha(text))
+
     def delete_memory(self, source_id: str, place: MemoryPlace, name: str) -> None:
         """메모리 문서 지우기(틀린 문서). 편집자가 직접 고친 문서는 read_memory로 다시 읽은 뒤 지운다."""
         path = self._memory_path(source_id, place, name)

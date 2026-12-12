@@ -199,6 +199,7 @@ def test_mcp_tools_are_wired(tmp_path: Path, sample: Path) -> None:
                 "read_clips",
                 "claim_piece",
                 "add_memory",
+                "merge_memory",
                 "score_candidates",
                 "piece_guide",
             }
