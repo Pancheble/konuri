@@ -149,30 +149,31 @@ class SpeechEngine:
         hints: Sequence[str],
         progress: Callable[[float], None] | None = None,
         note: Callable[[str], None] | None = None,
+        lines: Callable[[list[TranscriptLine]], None] | None = None,
     ) -> list[TranscriptLine]:
+        """lines가 있으면 덩어리를 받아쓸 때마다 그 덩어리의 줄을 넘긴다. 줄은 덩어리를 넘지 않아서 넘긴 줄은
+        나중에 바뀌지 않는다. 화자 분리를 켜면 끝에서 화자로 줄을 다시 자르므로 넘기지 않는다."""
         groups = pack(self._speech(media))
         prompt = ", ".join(hints) or None
-        words = self._words(media, groups, prompt, progress)
+        sent = 0
+
+        def emit(group: list[dict[str, Any]]) -> None:
+            nonlocal sent
+            found = _lines(group, sent + 1)
+            sent += len(found)
+            if lines and found:
+                lines(found)
+
+        words = self._words(media, groups, prompt, progress, None if self.speakers else emit)
         if self.speakers:
             try:
                 assign_speakers(words, self.diarizer(media))
             except Exception as e:  # 모델을 못 받아도 받아쓰기는 끝까지 낸다
                 if note:
                     note(f"화자 분리를 못 해서 화자 없이 받아썼어요: {e}")
-        lines = [
-            TranscriptLine(
-                number=n,
-                start=line[0]["start"],
-                end=max(w["end"] for w in line),
-                text="".join(w["text"] for w in line).strip(),
-                speaker=line[0].get("speaker"),
-                uncertain=mean(w["prob"] for w in line) < LOW_PROB
-                or max(w["compression"] for w in line) > HIGH_COMPRESSION,
-            )
-            for n, line in enumerate(resplit(words), 1)
-        ]
+        found = _lines(words, 1)
         _checkpoint(media).unlink(missing_ok=True)
-        return lines
+        return found
 
     def _speech(self, media: Path) -> list[Speech]:
         with wave.open(str(media)) as f:
@@ -192,8 +193,12 @@ class SpeechEngine:
         groups: list[list[Speech]],
         prompt: str | None,
         progress: Callable[[float], None] | None,
+        each: Callable[[list[dict[str, Any]]], None] | None = None,
     ) -> list[dict[str, Any]]:
-        """덩어리마다 받아쓴 단어. 시각은 원고 기준이고, 끝 시각은 그 단어가 든 말 구간 안으로 자른다."""
+        """덩어리마다 받아쓴 단어. 시각은 원고 기준이고, 끝 시각은 그 단어가 든 말 구간 안으로 자른다.
+
+        each가 있으면 덩어리마다(이어 도는 앞 덩어리도) 그 덩어리의 단어를 차례로 넘긴다.
+        """
         path = _checkpoint(media)
         header = {"engine": self.engine, "model": self.model, "prompt": prompt}
         done = _resume(path, header, len(groups)) if path.exists() else []
@@ -202,6 +207,9 @@ class SpeechEngine:
             "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in [header, *done]),
             encoding="utf-8",
         )
+        if each:
+            for got in done:
+                each(got)
         total = sum(c["end"] - c["start"] for g in groups for c in g) or 1
         fed = sum(c["end"] - c["start"] for g in groups[: len(done)] for c in g)
         with open(path, "a", encoding="utf-8") as out:
@@ -219,10 +227,28 @@ class SpeechEngine:
                 out.write(json.dumps(got, ensure_ascii=False) + "\n")
                 out.flush()
                 done.append(got)
+                if each:
+                    each(got)
                 fed += len(samples)
         if progress:
             progress(1.0)
         return [w for got in done for w in got]
+
+
+def _lines(words: Sequence[dict[str, Any]], first: int) -> list[TranscriptLine]:
+    """단어를 줄로 묶는다. 번호는 first부터 센다."""
+    return [
+        TranscriptLine(
+            number=n,
+            start=line[0]["start"],
+            end=max(w["end"] for w in line),
+            text="".join(w["text"] for w in line).strip(),
+            speaker=line[0].get("speaker"),
+            uncertain=mean(w["prob"] for w in line) < LOW_PROB
+            or max(w["compression"] for w in line) > HIGH_COMPRESSION,
+        )
+        for n, line in enumerate(resplit(words), first)
+    ]
 
 
 def pack(speech: Sequence[Speech]) -> list[list[Speech]]:

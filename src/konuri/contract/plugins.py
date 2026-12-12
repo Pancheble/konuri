@@ -90,11 +90,14 @@ class MaterialExtractor(Protocol):
         hints: Sequence[str],
         progress: Callable[[float], None] | None = None,
         note: Callable[[str], None] | None = None,
+        lines: Callable[[list[TranscriptLine]], None] | None = None,
     ) -> list[TranscriptLine]:
         """hints는 스트리머 메모리의 고유명사(`term`, `person` 이름)다(힌트를 끄면 비어 있다). 자신 없는 줄은 uncertain으로 표시한다.
 
         progress가 있으면 진행 정도(0~1)를 알려 준다. note가 있으면 편집자가 알아야 할 것(예: 화자 분리를
         못 했다)을 알려 주고, 런타임이 작업 상태에 붙인다. 줄 번호는 런타임이 다시 매긴다.
+        lines가 있으면 받아쓴 줄을 굳는 대로 차례로 넘긴다. 넘긴 줄은 나중에 바뀌지 않고, 다 이으면 돌려주는 줄과
+        같다. 그래서 에이전트가 받아쓰기가 끝나기 전에 앞 조각을 읽는다. 줄이 끝에서야 굳는 엔진은 부르지 않는다.
         """
         ...
 
