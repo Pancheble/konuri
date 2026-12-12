@@ -22,6 +22,8 @@ case $kind in
   *) echo "digest, split, rescore 가운데 하나예요: $kind" >&2; exit 2 ;;
 esac
 config="{\"mcpServers\":{\"konuri\":{\"command\":\"uv\",\"args\":[\"run\",\"--locked\",\"--directory\",\"$repo\",\"konuri\",\"--workspace\",\"$ws\"]}}}"
-claude -p "$prompt" --setting-sources "" --tools "$tools" --strict-mcp-config --mcp-config "$config" \
+# 화면 없는 Claude Code는 메인의 마지막 턴에서 10분이 지나면 뒤에서 도는 하위 에이전트를 끊는다(4갈래로 읽다가
+# 조각 17개 가운데 12개에서 끊겼다, #78). 끝까지 기다리게 한다.
+CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 claude -p "$prompt" --setting-sources "" --tools "$tools" --strict-mcp-config --mcp-config "$config" \
   --allowedTools mcp__konuri $tools --model "$model" --output-format stream-json --verbose \
   < /dev/null > "$log" 2> "$log.err"
