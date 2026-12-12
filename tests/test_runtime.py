@@ -12,9 +12,17 @@ import pytest
 from mcp.client import Client
 
 from konuri.contract import Job, JobState, LineRange, TranscriptLine
-from konuri.contract.workspace import AUDIO_FILE, JOB_FILE, MEDIA_DIR, SOURCE_FILE, TRANSCRIPT_FILE
+from konuri.contract.workspace import (
+    AUDIO_FILE,
+    JOB_FILE,
+    MEDIA_DIR,
+    SOURCE_FILE,
+    TRANSCRIPT_FILE,
+    TRANSCRIPT_PARTIAL,
+)
 from konuri.materials import FileFetcher
 from konuri.mcp import build_server
+import konuri.runtime
 from konuri.runtime import Runtime
 
 
@@ -32,6 +40,7 @@ class FakeEngine:
         hints: Sequence[str],
         progress: Callable[[float], None] | None = None,
         note: Callable[[str], None] | None = None,
+        lines: Callable[[list[TranscriptLine]], None] | None = None,
     ) -> list[TranscriptLine]:
         assert media.name == AUDIO_FILE
         self.calls += 1
@@ -43,7 +52,9 @@ class FakeEngine:
         return [TranscriptLine(99, i * 2.0, i * 2.0 + 1.5, f"말 {i}") for i in range(self.count)]
 
 
-def runtime(tmp_path: Path, engine: FakeEngine, piece_tokens: int = 8000) -> Runtime:
+def runtime(
+    tmp_path: Path, engine: "FakeEngine | StreamEngine", piece_tokens: int = 8000
+) -> Runtime:
     return Runtime(
         tmp_path / "ws", fetchers=[FileFetcher()], extractor=engine, piece_tokens=piece_tokens
     )
@@ -68,6 +79,8 @@ def test_file_source_becomes_pieces(tmp_path: Path, sample: Path) -> None:
             break
         time.sleep(0.01)
     assert rt.job_status(job.id).step == "받아쓰기 50%"
+    # 줄을 굳는 대로 넘기지 않는 엔진(화자 분리)이면 끝날 때까지 읽을 조각이 없다.
+    assert (rt.job_status(job.id).pieces_ready, rt.job_status(job.id).pieces) == (0, None)
     gate.set()
     done = wait_done(rt, job.id)
     assert done.state is JobState.DONE, done.error
@@ -302,3 +315,87 @@ def test_vanished_file_fails_with_reason(tmp_path: Path, sample: Path) -> None:
     failed = wait_done(rt, job.id)
     assert failed.state is JobState.FAILED
     assert failed.error and "다시 넣어" in failed.error
+
+
+class StreamEngine:
+    """줄을 두 줄씩 덩어리마다 굳는 대로 넘기는 느린 가짜 엔진. 덩어리마다 steps에서 허락을 한 번 받는다.
+
+    줄은 1분마다 하나이고 줄 사이에 10초씩 쉰다. 조각 크기 30토큰이면 조각 하나가 두 줄(2분)이다.
+    """
+
+    def __init__(self, count: int = 20) -> None:
+        self.count = count
+        self.steps = threading.Semaphore(0)
+
+    def transcribe(
+        self,
+        media: Path,
+        hints: Sequence[str],
+        progress: Callable[[float], None] | None = None,
+        note: Callable[[str], None] | None = None,
+        lines: Callable[[list[TranscriptLine]], None] | None = None,
+    ) -> list[TranscriptLine]:
+        out = [TranscriptLine(99, i * 60.0, i * 60.0 + 50, f"말 {i}") for i in range(self.count)]
+        for at in range(0, self.count, 2):
+            assert self.steps.acquire(timeout=5)
+            if progress:
+                progress(at / self.count)
+            if lines:
+                lines(out[at : at + 2])
+        return out
+
+
+def test_reads_early_pieces_while_transcribing(
+    tmp_path: Path, sample: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from test_candidates import cand
+
+    engine = StreamEngine()
+    rt = runtime(tmp_path, engine, piece_tokens=30)
+    sid = rt.add_source(str(sample)).id
+    folder = tmp_path / "ws" / "sources" / sid
+    # 받아쓰기를 시작하기 전(소리 뽑기)에는 기다리지 않고 준비부터 하라고 한다.
+    monkeypatch.setattr(konuri.runtime, "PIECE_WAIT", 0.05)
+    with pytest.raises(ValueError, match="준비를 먼저|받아쓰는 중") as told:
+        rt.read_piece(sid, 1)
+    assert "준비를 먼저" in str(told.value)  # 작은 파일이라도 소리 뽑기가 이 호출보다 길다
+    for _ in range(8):  # 20줄 가운데 16줄(0~950초)을 받아썼다
+        engine.steps.release()
+    for _ in range(500):
+        if rt.job_status(sid).pieces_ready == 3:
+            break
+        time.sleep(0.01)
+    # 조각 3(줄 5~6)은 350초에 끝나고 받아쓰기가 그 뒤로 10분 더 갔다. 조각 4는 아직이다.
+    job = rt.job_status(sid)
+    assert (job.state, job.pieces_ready, job.pieces) == (JobState.RUNNING, 3, None)
+    assert not (folder / TRANSCRIPT_FILE).exists()
+
+    # 받아쓰기가 끝나기 전에 앞 조각을 읽고 후보를 쓴다.
+    early = [rt.read_piece(sid, n) for n in (1, 2, 3)]
+    assert [x.number for x in early[0].lines] == [1, 2] and early[0].signals
+    assert rt.write_candidate(sid, cand(first=1, last=2)).start == 0.0
+    assert rt.read_progress(sid).next_piece == 1
+
+    # 따라잡으면 기다린다. 오래 걸리면 어디까지 준비됐는지 알려 준다.
+    monkeypatch.setattr(konuri.runtime, "PIECE_WAIT", 0.3)
+    with pytest.raises(ValueError, match="3번까지 준비"):
+        rt.read_piece(sid, 4)
+    monkeypatch.setattr(konuri.runtime, "PIECE_WAIT", 5.0)
+    got: dict[str, Any] = {}
+    reader = threading.Thread(target=lambda: got.update(piece=rt.read_piece(sid, 4)))
+    reader.start()
+    time.sleep(0.3)
+    assert reader.is_alive()
+    engine.steps.release()  # 18줄: 조각 4가 준비된다
+    reader.join(5)
+    assert got["piece"].number == 4 and not reader.is_alive()
+
+    partial = (folder / TRANSCRIPT_PARTIAL).read_text(encoding="utf-8")
+    engine.steps.release()
+    done = wait_done(rt, sid)
+    assert (done.state, done.pieces_ready, done.pieces) == (JobState.DONE, 10, 10)
+    # 받아쓰는 동안 남긴 줄은 끝난 받아쓰기의 앞부분 그대로이고, 준비됐던 조각도 그대로다.
+    final = (folder / TRANSCRIPT_FILE).read_text(encoding="utf-8")
+    assert final.startswith(partial) and len(final.splitlines()) == 20
+    assert not (folder / TRANSCRIPT_PARTIAL).exists()
+    assert [rt.read_piece(sid, n) for n in (1, 2, 3, 4)] == [*early, got["piece"]]

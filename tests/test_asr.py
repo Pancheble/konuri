@@ -10,7 +10,7 @@ import pytest
 from test_memory import person, term
 from test_runtime import wait_done
 
-from konuri.contract import MemoryPlace
+from konuri.contract import MemoryPlace, TranscriptLine
 from konuri.materials import FileFetcher
 from konuri.materials.asr import RATE, Segment, SpeechEngine, default_engine
 from konuri.runtime import Runtime
@@ -186,6 +186,26 @@ def test_마지막_줄이_반만_남았으면_그_덩어리부터_다시_받아�
     assert not checkpoint.exists()
 
 
+def test_굳은_줄을_덩어리마다_넘기고_다_이으면_돌려주는_줄과_같다(tmp_path: Path) -> None:
+    media = audio(tmp_path / "audio.wav", [(0, 20), (30, 50), (60, 80)], 80)
+    with pytest.raises(RuntimeError, match="끊김"):
+        engine(Backend(fail=2)).transcribe(media, ())
+    got: list[list[TranscriptLine]] = []
+    lines = engine(Backend()).transcribe(media, (), lines=got.append)
+    assert len(got) == 3  # 이어 도는 앞 두 덩어리도 먼저 넘긴다
+    assert [x for g in got for x in g] == lines
+
+
+def test_화자_분리를_켜면_줄을_끝에서야_굳혀_넘기지_않는다(tmp_path: Path) -> None:
+    def nobody(media: Path) -> list[tuple[float, float, str]]:
+        return []
+
+    media = audio(tmp_path / "audio.wav", [(0, 20), (30, 50)], 50)
+    got: list[list[TranscriptLine]] = []
+    engine(Backend(), speakers=True, diarizer=nobody).transcribe(media, (), lines=got.append)
+    assert got == []
+
+
 def test_머리_줄이_깨졌으면_처음부터_다시_받아쓴다(tmp_path: Path) -> None:
     media = audio(tmp_path / "audio.wav", [(0, 20), (30, 50)], 50)
     (tmp_path / "audio.wav.asr.jsonl").write_text('{"engi', encoding="utf-8")
@@ -224,6 +244,7 @@ class Recorder:
         hints: Sequence[str],
         progress: Callable[[float], None] | None = None,
         note: Callable[[str], None] | None = None,
+        lines: Callable[[list[TranscriptLine]], None] | None = None,
     ) -> list[Any]:
         self.hints.append(list(hints))
         if note:

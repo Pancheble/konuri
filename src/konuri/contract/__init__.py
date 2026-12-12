@@ -73,6 +73,10 @@ class Job:
     """지금 하는 일(예: "받아쓰기 40%")."""
     error: str | None = None
     """실패한 이유와 대안(예: "파일로 넘겨 주세요")."""
+    pieces_ready: int = 0
+    """지금 읽을 수 있는 조각: 1번부터 이 번호까지. 받아쓰는 동안 늘어난다. 한 번 준비된 조각은 끝까지 그대로다."""
+    pieces: int | None = None
+    """조각 수. 받아쓰기가 끝나야 정해진다. None이면 아직 받아쓰는 중이다."""
 
 
 @dataclass(frozen=True)
@@ -313,6 +317,7 @@ class Progress:
     """어디까지 했는지. 끊긴 뒤에는 이것과 메모리의 목차, 원고 메모리만 다시 읽고 이어 간다(ADR-0011)."""
 
     pieces: int
+    """조각 수. 받아쓰는 동안은 지금까지 나온 조각 수라 늘어난다(끝났는지는 job_status의 pieces)."""
     next_piece: int | None
     """다음에 읽을 조각. 맨 아래 요약 마디가 덮지 않은 첫 조각이다. 다 읽었으면 None."""
     next_candidates: list[str]

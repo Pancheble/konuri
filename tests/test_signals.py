@@ -87,6 +87,7 @@ class Engine:
         hints: Sequence[str],
         progress: Callable[[float], None] | None = None,
         note: Callable[[str], None] | None = None,
+        lines: Callable[[list[TranscriptLine]], None] | None = None,
     ) -> list[TranscriptLine]:
         return self.lines
 

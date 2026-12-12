@@ -10,7 +10,9 @@ import json
 import math
 import re
 import threading
+import time
 from collections import Counter
+from itertools import takewhile
 from collections.abc import Callable, Collection, Sequence
 from pathlib import Path
 from typing import Any
@@ -63,13 +65,14 @@ from konuri.contract.workspace import (
     MEDIA_DIR,
     SOURCE_FILE,
     TRANSCRIPT_FILE,
+    TRANSCRIPT_PARTIAL,
     Workspace,
     file_name,
     source_id,
 )
 from konuri.materials import extract_audio
 from konuri.materials.capture import montage, scene_changes, write_png
-from konuri.materials.signals import SIGNALS, Analysis, loudness, split_pieces
+from konuri.materials.signals import NEARBY, SIGNALS, Analysis, loudness, split_pieces
 from konuri.runtime.query import query
 
 PIECE_TOKENS = 8000
@@ -80,6 +83,14 @@ QUERY_LIMIT = 200
 """재료에 묻는 SQL이 한 번에 돌려주는 줄 수의 기본값."""
 PAST_CLIPS = (50, 50)
 """스트리머 메모리가 비어 있을 때 받는 지난 클립 수의 기본값: (인기순, 최근순)."""
+READY_MARGIN = NEARBY
+"""받아쓰는 동안 조각이 준비됐다고 치려면 받아쓰기가 조각 끝에서 이만큼(초) 더 가 있어야 한다.
+
+조각 머리말의 신호 가운데 받아쓰기 끝자락을 넘어 이어지는 것(채팅이 몰린 줄 범위, 길게 말한 구간)이
+받아쓰기가 끝난 뒤와 같게 적히도록 둔 여유다(2026-12-12 주인 결정, #77).
+"""
+PIECE_WAIT = 300.0
+"""read_piece가 준비되지 않은 조각을 기다리는 가장 긴 시간(초). 넘으면 다시 부르라고 알려 준다."""
 TEMPORARY = "임시"
 """편집자가 말로만 한 기준을 그 자리에서 채점하는 임시 항목의 큰 갈래. 채점 기준에 파일이 없어도 받는다."""
 
@@ -133,6 +144,8 @@ class Runtime:
         self.past_clips = past_clips
         self._analyses: dict[str, tuple[tuple[int | None, ...], Analysis]] = {}
         self._threads: dict[str, threading.Thread] = {}
+        self._clips: dict[str, _ClipsFetch] = {}
+        self._loud: dict[Path, tuple[int, list[float]]] = {}
         for kind in MemoryKind:  # 편집자가 고칠 수 있게 기본 템플릿을 미리 넣어 둔다.
             self._template(kind)
         self._candidate_template()
@@ -193,6 +206,8 @@ class Runtime:
     def job_status(self, job_id: str) -> Job:
         """작업 상태 보기: 지금 단계와 진행 정도. 끝나면 줄 수와 조각 수를 알려 준다.
 
+        받아쓰는 동안에도 앞 조각부터 읽을 수 있다. pieces_ready가 지금 읽을 수 있는 조각(1번부터 그 번호까지)이고,
+        pieces는 받아쓰기가 끝나야 정해지는 조각 수다(None이면 아직 받아쓰는 중).
         세션이 끊겨 멈춘 작업은 여기서 하던 단계부터 다시 돈다.
         """
         job = self._read_job(job_id)
@@ -209,12 +224,40 @@ class Runtime:
             )
             self._threads[job_id] = thread
             thread.start()
-        return job
+        now = self._lines_now(job_id)
+        if now is None:
+            return job
+        lines, final = now
+        ready = self._ready(lines, final)
+        return dataclasses.replace(job, pieces_ready=ready, pieces=ready if final else None)
 
     # 재료
 
     def read_piece(self, source_id: str, number: int) -> Piece:
-        """조각 읽기(순서대로). number는 1부터 센다."""
+        """조각 읽기(순서대로). number는 1부터 센다.
+
+        받아쓰는 동안에도 준비된 조각(job_status의 pieces_ready까지)은 읽는다. 아직 준비되지 않은 조각이면
+        준비될 때까지 기다렸다가 준다. 몇 분 넘게 걸리면 지금 어디까지 준비됐는지 알려 주니 다시 부른다.
+        """
+        deadline = time.monotonic() + PIECE_WAIT
+        while True:
+            job = self.job_status(source_id)
+            if job.pieces is not None or number <= job.pieces_ready:
+                break
+            if job.state is JobState.FAILED:
+                raise ValueError(f"작업이 실패해서 {number}번 조각을 읽을 수 없어요: {job.error}")
+            if self._lines_now(source_id) is None:
+                # 소리를 뽑는 동안 기다리면 그 사이에 할 준비(지난 클립, 메모리)가 밀린다.
+                raise ValueError(
+                    f"아직 받아쓰기를 시작하지 않았어요(지금: {job.step}). "
+                    "지난 클립과 메모리를 읽는 준비를 먼저 하고 다시 불러 주세요."
+                )
+            if time.monotonic() >= deadline:
+                raise ValueError(
+                    f"{number}번 조각은 아직 받아쓰는 중이에요. 지금 {job.pieces_ready}번까지 준비됐어요"
+                    f"({job.step}). 잠시 뒤 다시 불러 주세요."
+                )
+            time.sleep(1)
         pieces = self._pieces(source_id)
         if not 1 <= number <= len(pieces):
             raise ValueError(f"조각은 1~{len(pieces)}번까지 있어요: {number}")
@@ -494,6 +537,7 @@ class Runtime:
         메모리와 후보를 먼저 쓰고 요약 마디를 마지막에 쓴다.
         """
         lines = self._transcript(source_id)
+        final = (self.workspace.source_dir(source_id) / TRANSCRIPT_FILE).exists()
         pieces = self._pieces(source_id)
         top = self.descend(source_id)
         todo, covered = list(top), set[int]()
@@ -506,14 +550,21 @@ class Runtime:
         next_piece = next(
             (n for n, p in enumerate(pieces, 1) if any(x.number not in covered for x in p)), None
         )
+        if next_piece is None and not final:  # 받아쓰는 동안 마지막 조각은 아직 자라는 중이다
+            next_piece = len(pieces) or 1
         found, broken = self._candidate_files(source_id)
         waiting: list[str] = []
-        if next_piece is not None:
+        if next_piece is not None and next_piece <= len(pieces):
             first, last = pieces[next_piece - 1][0].number, pieces[next_piece - 1][-1].number
             waiting = sorted(
                 c.name for c in found if c.lines.first <= last and c.lines.last >= first
             )
-        whole = len(top) == 1 and next_piece is None and top[0].lines == LineRange(1, len(lines))
+        whole = (
+            final
+            and len(top) == 1
+            and next_piece is None
+            and top[0].lines == LineRange(1, len(lines))
+        )
         digest = self.workspace.source_dir(source_id) / DIGEST_FILE
         return Progress(
             pieces=len(pieces),
@@ -949,6 +1000,9 @@ class Runtime:
         """
         if first < 1 or count < 1:
             raise ValueError(f"first와 count는 1부터예요: {first}, {count}")
+        running = self._clips.get(source_id)
+        if running:
+            running.join()  # 작업이 뒤에서 받는 중이면 같이 받지 않고 기다린다
         path = self.workspace.source_dir(source_id) / CLIPS_FILE
         if not path.exists():
             note = self._fetch_clips(source_id)
@@ -1104,13 +1158,19 @@ class Runtime:
                     raise RuntimeError("받아쓰기 엔진이 끼워져 있지 않아요")
                 progress(0)
                 hints = self._hints(job_id)
-                lines = self.extractor.transcribe(audio, hints, progress, notes.append)
-            part = transcript.with_name(transcript.name + ".part")
-            with open(part, "w", encoding="utf-8") as f:
-                for n, line in enumerate(lines, 1):
-                    row = dataclasses.asdict(dataclasses.replace(line, number=n))
-                    f.write(json.dumps(row, ensure_ascii=False) + "\n")
-            part.replace(transcript)
+                # 굳은 줄은 받아쓰는 대로 남겨, 에이전트가 끝나기 전에 앞 조각부터 읽는다(#77).
+                with open(folder / TRANSCRIPT_PARTIAL, "w", encoding="utf-8") as out:
+                    count = 0
+
+                    def keep(found: list[TranscriptLine]) -> None:
+                        nonlocal count
+                        out.write(_rows(found, count + 1))
+                        out.flush()
+                        count += len(found)
+
+                    lines = self.extractor.transcribe(audio, hints, progress, notes.append, keep)
+            _write_text(transcript, _rows(lines, 1))
+            (folder / TRANSCRIPT_PARTIAL).unlink(missing_ok=True)
         else:
             notes = []
             clips = self._start_clips(job_id)
@@ -1140,6 +1200,7 @@ class Runtime:
         ):
             return None
         fetch = _ClipsFetch(lambda: self._fetch_clips(job_id))
+        self._clips[job_id] = fetch
         fetch.start()
         return fetch
 
@@ -1157,8 +1218,9 @@ class Runtime:
         path = self.workspace.source_dir(job_id) / JOB_FILE
         if not path.exists():
             return None
-        data = _read_json(path)
-        return Job(**{**data, "state": JobState(data["state"])})
+        data: dict[str, Any] = _read_json(path)
+        data["state"] = JobState(data["state"])
+        return Job(**data)
 
     def _save_job(self, job: Job) -> None:
         _write_json(self.workspace.source_dir(job.id) / JOB_FILE, dataclasses.asdict(job))
@@ -1166,11 +1228,38 @@ class Runtime:
     # 재료 읽기
 
     def _transcript(self, source_id: str) -> list[TranscriptLine]:
-        path = self.workspace.source_dir(source_id) / TRANSCRIPT_FILE
-        if not path.exists():
+        """받아쓰기 줄. 받아쓰는 동안은 지금까지 굳은 줄이다(번호와 내용은 끝난 뒤에도 같다)."""
+        now = self._lines_now(source_id)
+        if now is None:
             raise ValueError(f"받아쓰기가 아직 없어요. 작업 상태를 확인해 주세요: {source_id}")
-        with open(path, encoding="utf-8") as f:
-            return [TranscriptLine(**json.loads(row)) for row in f]
+        return now[0]
+
+    def _lines_now(self, source_id: str) -> tuple[list[TranscriptLine], bool] | None:
+        """지금 있는 받아쓰기 줄과 받아쓰기가 끝났는지. 받아쓰기를 시작하기 전이면 None."""
+        folder = self.workspace.source_dir(source_id)
+        # 끝나는 순간 받는 중 파일이 지워질 수 있어서 끝난 파일을 한 번 더 본다.
+        for name, final in [
+            (TRANSCRIPT_FILE, True),
+            (TRANSCRIPT_PARTIAL, False),
+            (TRANSCRIPT_FILE, True),
+        ]:
+            try:
+                text = (folder / name).read_text(encoding="utf-8")
+            except FileNotFoundError:
+                continue
+            # 받아쓰는 동안은 마지막 줄을 쓰는 중일 수 있어서 줄바꿈으로 끝난 줄만 읽는다.
+            rows = [r for r in text.splitlines(keepends=True) if r.endswith("\n")]
+            return [TranscriptLine(**json.loads(r)) for r in rows], final
+        return None
+
+    def _ready(self, lines: list[TranscriptLine], final: bool) -> int:
+        """읽을 수 있는 조각 수. 받아쓰는 동안은 뒤에 다음 조각이 시작됐고 받아쓰기가 그 끝에서
+        READY_MARGIN초 더 간 조각까지다. 조각은 앞에서부터 잘라서 뒤 줄이 와도 앞 조각의 경계는 바뀌지 않는다."""
+        pieces = split_pieces(lines, self.piece_tokens)
+        if final:
+            return len(pieces)
+        end = lines[-1].end if lines else 0.0
+        return sum(1 for _ in takewhile(lambda p: p[-1].end + READY_MARGIN <= end, pieces[:-1]))
 
     def _pieces(self, source_id: str) -> list[list[TranscriptLine]]:
         return split_pieces(self._transcript(source_id), self.piece_tokens)
@@ -1189,23 +1278,38 @@ class Runtime:
         folder = self.workspace.source_dir(source_id)
         chat = folder / CHAT_FILE
         audio = folder / MEDIA_DIR / AUDIO_FILE
-        key = tuple(
-            p.stat().st_mtime_ns if p.exists() else None
-            for p in (folder / TRANSCRIPT_FILE, chat, audio)
+        now = self._lines_now(source_id)
+        if now is None:
+            raise ValueError(f"받아쓰기가 아직 없어요. 작업 상태를 확인해 주세요: {source_id}")
+        lines, final = now
+        # 받아쓰는 동안은 준비된 조각이 늘 때만 다시 잰다. 줄이 늘 때마다 재면 후보를 쓸 때마다 느려진다.
+        stage = (
+            (folder / TRANSCRIPT_FILE).stat().st_mtime_ns if final else -self._ready(lines, False)
         )
+        key = (stage, *(p.stat().st_mtime_ns if p.exists() else None for p in (chat, audio)))
         cached = self._analyses.get(source_id)
         if cached is None or cached[0] != key:
             found = Analysis(
-                self._transcript(source_id),
+                lines,
                 self.read_chat(source_id, -math.inf, math.inf),
                 self.signals,
-                loudness(audio) if audio.exists() else (),
+                self._loudness(audio),
             )
             _write_text(
                 folder / MEASURES_FILE,
                 "".join(json.dumps(row) + "\n" for row in found.measures),
             )
             cached = self._analyses[source_id] = (key, found)
+        return cached[1]
+
+    def _loudness(self, audio: Path) -> list[float]:
+        """소리 크기. 소리 파일이 그대로면 한 번 잰 것을 다시 쓴다(받아쓰는 동안 신호를 여러 번 다시 잰다)."""
+        if not audio.exists():
+            return []
+        mtime = audio.stat().st_mtime_ns
+        cached = self._loud.get(audio)
+        if cached is None or cached[0] != mtime:
+            cached = self._loud[audio] = (mtime, loudness(audio))
         return cached[1]
 
 
@@ -1748,8 +1852,17 @@ def _source(data: dict[str, Any]) -> Source:
     return Source(**kwargs)
 
 
+def _rows(lines: Sequence[TranscriptLine], first: int) -> str:
+    """받아쓰기 줄을 first부터 번호를 다시 매겨 transcript.jsonl의 줄로."""
+    return "".join(
+        json.dumps(dataclasses.asdict(dataclasses.replace(x, number=n)), ensure_ascii=False) + "\n"
+        for n, x in enumerate(lines, first)
+    )
+
+
 def _write_text(path: Path, text: str) -> None:
-    part = path.with_name(path.name + ".part")
+    # 받아쓰는 동안 작업 스레드와 도구가 같은 파일(measures.jsonl)을 함께 쓸 수 있어서 스레드마다 따로 쓴다.
+    part = path.with_name(f"{path.name}.{threading.get_ident()}.part")
     part.write_text(text, encoding="utf-8")
     part.replace(path)
 
