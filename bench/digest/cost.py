@@ -321,6 +321,21 @@ def report(a: dict[str, Any]) -> None:
         f"  시간: 말한 {sum(llm):.0f}초, 도구 기다림 {wait:.0f}초, 컴팩트 {compact:.0f}초, "
         f"전체 {res.get('duration_ms', 0) / 1000:.0f}초, API {res.get('duration_api_ms', 0) / 1000:.0f}초"
     )
+    small = [t["llm"] for t in turns if t["out"] < 500]
+    if small:
+        print(f"  출력 500토큰 아래 턴 {len(small)}개의 말한 시간: 중앙값 {statistics.median(small):.1f}초, 가장 긴 것 {max(small):.0f}초")
+    # 조각 하나: read_piece를 부른 턴부터 다음 read_piece를 부른 턴 앞까지(마지막 조각은 끝까지의 조각 안 턴)
+    starts = [i for i, t in enumerate(turns) if any(x[0] == "read_piece" for x in t["tools"])]
+    if starts:
+        last = max((i for i, t in enumerate(turns) if t["label"] != "조각 읽기 없음" and t["label"].split("(")[0] not in ("요약 나무 올리기", "둘씩 견주기", "메모리 정리", "정리 쓰기", "끝: 확인")), default=len(turns) - 1)
+        ends = [*starts[1:], last + 1]
+        secs = [sum(t["llm"] + t["wait"] for t in turns[i:j]) for i, j in zip(starts, ends)]
+        outs = [sum(t["out"] for t in turns[i:j]) for i, j in zip(starts, ends)]
+        print(
+            f"  조각 하나(읽기부터 다음 읽기 앞까지): {len(secs)}개, 중앙값 {statistics.median(secs):.0f}초, "
+            f"가장 짧은 {min(secs):.0f}초, 가장 긴 {max(secs):.0f}초, 출력 중앙값 {statistics.median(outs):,.0f}토큰"
+        )
+        print("  조각마다 초: " + " ".join(f"{x:.0f}" for x in secs))
     if len(turns) > 2:
         fit = statistics.linear_regression(out, llm)
         r = statistics.correlation(out, llm)
