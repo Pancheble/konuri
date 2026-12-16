@@ -6,6 +6,7 @@
 import contextlib
 import dataclasses
 import fcntl
+import glob
 import hashlib
 import json
 import math
@@ -283,14 +284,13 @@ class Runtime:
         number는 읽다 끊긴 조각(read_progress의 reading)을 다시 맡을 때만 준다. 그 조각을 넘겨받는다.
         돌려준 candidates는 그 조각에 이미 적혀 있는 후보이니 같은 장면을 또 쓰지 않는다.
         """
-        if "\n" in reader:
-            raise ValueError(f"이름은 한 줄로 써 주세요: {reader!r}")
+        reader = _reader(reader)
         deadline = time.monotonic() + PIECE_WAIT
         while True:
             job = self.job_status(source_id)
             if self._lines_now(source_id) is None:  # 받아쓰기 전이면 _wait_piece가 안내한다
                 self._wait_piece(job, "다음 조각", deadline)
-            got = self._claim(source_id, reader.strip(), number, job.pieces_ready)
+            got = self._claim(source_id, reader, number, job.pieces_ready)
             if got is not None:
                 break
             if job.pieces is not None:
@@ -720,6 +720,8 @@ class Runtime:
         읽었으니 이 위에 써도 된다. 편집자가 직접 고친 문서도 고친 그대로 읽는다.
         """
         path = self._memory_path(source_id, place, name)
+        if not path.parent.is_dir():  # 읽기만 하는데 폴더를 만들지 않는다
+            raise ValueError(f"없는 문서예요: {name}")
         with _locked(path.parent):  # 읽은 것을 적는 사이에 다른 쓰기가 끼어들면 안 된다
             if not path.exists():
                 _seen_path(path).unlink(
@@ -909,22 +911,28 @@ class Runtime:
         return self._memory_dir(source_id, place) / f"{file_name(name)}.md"
 
     def _docs(self, folder: Path, place: MemoryPlace) -> list[tuple[MemoryEntry, MemoryDoc]]:
-        docs = [_parse_memory(t, p) for p in folder.glob("*.md") if (t := _text_or_none(p))]
+        docs = [
+            _parse_memory(t, p) for p in folder.glob("*.md") if (t := _text_or_none(p)) is not None
+        ]
         return sorted(
             ((MemoryEntry(place, d.name, d.kind, d.description), d) for d in docs),
             key=lambda x: (x[0].kind, x[0].name),
         )
 
-    def _guard(self, path: Path, reread: str = "read_memory") -> None:
-        """편집자가 파일을 직접 고치거나 지웠으면 멈춘다. reread는 다시 읽는 도구 이름."""
-        seen = _seen_path(path)
+    def _guard(self, path: Path, reread: str = "read_memory", reader: str = "") -> None:
+        """reader가 마지막으로 읽거나 쓴 뒤에 파일이 바뀌었거나 지워졌으면 멈춘다. reread는 다시 읽는 도구 이름.
+
+        편집자가 직접 고친 것도, 다른 에이전트가 쓴 것도(후보는 reader마다 따로 본다, ADR-0015) 여기서 걸린다.
+        """
+        seen = _seen_path(path, reader)
         known = seen.read_text() if seen.exists() else None
         current = _sha(path.read_text(encoding="utf-8")) if path.exists() else None
         if current != known:
             what = "지웠어요" if current is None else "직접 고쳤어요"
             raise ValueError(
-                f"편집자가 이 파일을 {what}. 덮어쓰지 않으려고 멈췄어요. "
-                f"{reread}로 다시 읽고 그 위에 고쳐 써 주세요."
+                f"편집자가 이 파일을 {what}(나눠 읽으면 다른 에이전트가 썼을 수도 있어요). "
+                "덮어쓰지 않으려고 멈췄어요. 다른 것이면 이름을 바꿔 쓰고, "
+                f"이것을 고치는 것이면 {reread}로 다시 읽고 그 위에 고쳐 써 주세요."
             )
 
     def _check_memory(self, doc: MemoryDoc) -> list[str]:
@@ -974,7 +982,7 @@ class Runtime:
         ]
         return sorted(items, key=lambda i: (i.category, i.name))
 
-    def write_candidate(self, source_id: str, candidate: Candidate) -> Candidate:
+    def write_candidate(self, source_id: str, candidate: Candidate, reader: str = "") -> Candidate:
         """후보 쓰기(새로 쓰거나 고치기). 이름이 같은 후보를 통째로 바꾼다. 줄 번호로만 가리킨다.
 
         검사: 후보 템플릿(작업 폴더 templates/candidate.md)의 칸(`## 칸 이름`)이 body에 다 있고 비어 있지
@@ -986,7 +994,10 @@ class Runtime:
         순서(rank)와 편집자의 판정(used)은 여기서 바뀌지 않는다. rank_candidates와 mark_used로 남긴다.
         돌려준 후보에는 시각, 링크, 큰 갈래의 점수, 구간에서 잰 숫자가 채워져 있다.
         편집자가 파일을 직접 고치거나 지웠으면 덮어쓰지 않는다. read_candidate로 다시 읽은 뒤 쓴다.
+        reader는 쓰는 에이전트의 이름이다(나눠 읽을 때 claim_piece에 준 이름. 혼자 읽으면 안 준다).
+        다른 reader가 쓴 후보나, 읽은 뒤에 남이 고친(점수 포함) 후보는 덮지 않는다. read_candidate로 읽은 뒤 쓴다.
         """
+        reader = _reader(reader)
         lines = self._transcript(source_id)
         if candidate.quote is not None and not candidate.quote.strip():
             candidate = dataclasses.replace(candidate, quote=None)
@@ -997,7 +1008,6 @@ class Runtime:
             raise ValueError("후보를 쓰지 않았어요. 고칠 것:\n" + "\n".join(errors))
         path = self.workspace.candidate_path(source_id, candidate.name)
         with _locked(path.parent):
-            self._guard(path, "read_candidate")
             kept = (
                 _parse_candidate(path.read_text(encoding="utf-8"), path) if path.exists() else None
             )
@@ -1009,15 +1019,21 @@ class Runtime:
                     f"이름이 같은 다른 후보가 있어요({_span(kept.lines)}). 다른 장면이면 이름을 바꿔 쓰고, "
                     "이 후보의 구간을 옮기는 것이면 delete_candidate로 지운 뒤 다시 써 주세요."
                 )
+            self._guard(path, "read_candidate", reader)
             candidate = dataclasses.replace(
                 candidate, rank=kept.rank if kept else None, used=kept.used if kept else None
             )
-            return self._save_candidate(source_id, candidate, True)
+            return self._save_candidate(source_id, candidate, True, reader)
 
-    def _save_candidate(self, source_id: str, candidate: Candidate, seen: bool) -> Candidate:
-        """후보 파일을 쓴다. seen이 False면(순서, 판정만 바꿀 때) 편집자가 고쳐 둔 파일은 읽지 않은 채로 둔다."""
+    def _save_candidate(
+        self, source_id: str, candidate: Candidate, seen: bool, reader: str = ""
+    ) -> Candidate:
+        """후보 파일을 쓴다. seen이 False면(순서, 판정, 점수만 바꿀 때) 편집자가 고쳐 둔 파일은 읽지 않은 채로 둔다.
+
+        읽은 표시는 reader의 것만 고친다. 다른 reader는 다시 읽어야 이 후보를 고쳐 쓸 수 있다.
+        """
         path = self.workspace.candidate_path(source_id, candidate.name)
-        mark = _seen_path(path)
+        mark = _seen_path(path, reader)
         clean = (
             seen
             or not path.exists()
@@ -1031,29 +1047,39 @@ class Runtime:
             _write_text(mark, _sha(text))
         return filled
 
-    def read_candidate(self, source_id: str, name: str) -> Candidate:
-        """후보 읽기. 편집자가 직접 고친 파일도 고친 그대로 읽는다. 읽었으니 이 위에 써도 된다."""
+    def read_candidate(self, source_id: str, name: str, reader: str = "") -> Candidate:
+        """후보 읽기. 편집자가 직접 고친 파일도 고친 그대로 읽는다. 읽었으니 이 위에 써도 된다.
+
+        reader는 write_candidate에 줄 이름과 같게 준다(나눠 읽을 때만). 그 reader가 읽은 것으로 남는다.
+        """
+        reader = _reader(reader)
         path = self.workspace.candidate_path(source_id, name)
+        if not path.parent.is_dir():  # 읽기만 하는데 폴더를 만들지 않는다
+            raise ValueError(f"없는 후보예요: {name}")
         with _locked(path.parent):
             if not path.exists():
-                _seen_path(path).unlink(
-                    missing_ok=True
-                )  # 편집자가 지운 것을 봤으니 다시 써도 된다.
+                # 지운 것을 봤으니 다시 써도 된다.
+                _seen_path(path, reader).unlink(missing_ok=True)
                 raise ValueError(f"없는 후보예요: {name}")
             text = path.read_text(encoding="utf-8")
             candidate = _parse_candidate(text, path)
-            _write_text(_seen_path(path), _sha(text))
+            _write_text(_seen_path(path, reader), _sha(text))
         return self._filled(source_id, candidate)[0]
 
-    def delete_candidate(self, source_id: str, name: str) -> None:
-        """후보 지우기. 편집자가 직접 고친 후보는 read_candidate로 다시 읽은 뒤 지운다."""
+    def delete_candidate(self, source_id: str, name: str, reader: str = "") -> None:
+        """후보 지우기. 편집자나 다른 에이전트가 고친 후보는 read_candidate로 다시 읽은 뒤 지운다.
+
+        reader는 write_candidate에 준 이름과 같게 준다(나눠 읽을 때만).
+        """
+        reader = _reader(reader)
         path = self.workspace.candidate_path(source_id, name)
         if not path.exists():
             raise ValueError(f"없는 후보예요: {name}")
         with _locked(path.parent):
-            self._guard(path, "read_candidate")
+            self._guard(path, "read_candidate", reader)
             path.unlink()
-            _seen_path(path).unlink(missing_ok=True)
+            for mark in path.parent.glob(glob.escape(path.name) + ".seen*"):
+                mark.unlink(missing_ok=True)
 
     def list_candidates(
         self,
@@ -1992,8 +2018,16 @@ def _text_or_none(path: Path) -> str | None:
         return None
 
 
-def _seen_path(path: Path) -> Path:
-    return path.with_name(path.name + ".seen")
+def _seen_path(path: Path, reader: str = "") -> Path:
+    """런타임이 마지막으로 읽거나 쓴 파일의 sha256을 적는 곳. 후보는 reader마다 따로 둔다(ADR-0015)."""
+    return path.with_name(path.name + ".seen" + (f".{file_name(reader)}" if reader else ""))
+
+
+def _reader(reader: str) -> str:
+    """에이전트의 이름(claim_piece와 후보 도구의 reader). 한 줄이어야 하고 앞뒤 빈칸은 뗀다."""
+    if "\n" in reader:
+        raise ValueError(f"이름은 한 줄로 써 주세요: {reader!r}")
+    return reader.strip()
 
 
 def _check_span(lines: list[TranscriptLine], span: LineRange, quote: str | None) -> list[str]:
