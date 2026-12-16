@@ -17,7 +17,7 @@ from pathlib import Path
 from konuri.contract import MemoryKind, MemoryPlace
 from konuri.contract.workspace import AUDIO_FILE, MEDIA_DIR
 from konuri.materials.asr import SpeechEngine
-from konuri.runtime import Runtime
+from konuri.runtime import Runtime, hint_words
 
 VARIANTS = "받아쓰기에서 이렇게도 적힌다"
 REPEATED = 5
@@ -46,7 +46,7 @@ def count(text: str, names: dict[str, list[str]]) -> tuple[int, int]:
 
 def main(workspace: str, source_id: str, least: str = "3") -> None:
     rt = Runtime(Path(workspace), hints=True)
-    hints = rt._hints(source_id)  # pyright: ignore[reportPrivateUsage]
+    hints = hint_words(rt.read_memory_index(source_id, MemoryPlace.STREAMER))
     names = spellings(rt, source_id)
     picked = [
         c
