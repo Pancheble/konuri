@@ -282,3 +282,24 @@ def test_candidates_through_mcp(tmp_path: Path, sample: Path) -> None:
                 assert not (await client.call_tool(tool, args)).is_error, tool
 
     asyncio.run(go())
+
+
+def test_people_roundtrip_reject_merge_and_old_file(tmp_path: Path, sample: Path) -> None:
+    rt = runtime(tmp_path, FakeEngine())
+    sid = source(rt, sample)
+    for n in ("가짜A", "가짜B"):
+        rt.write_memory(sid, MemoryPlace.SOURCE, person(n))
+    with pytest.raises(ValueError, match="가짜C"):
+        rt.write_candidate(sid, cand(people=["가짜A", "가짜C"]))
+    assert rt.list_candidates(sid) == []
+    got = rt.write_candidate(sid, cand(people=["가짜A", "가짜B", "가짜A"]))
+    assert got.people == ["가짜A", "가짜B"]
+    assert rt.read_candidate(sid, "벌칙 노래").people == ["가짜A", "가짜B"]
+    assert [c.people for c in rt.list_candidates(sid)] == [["가짜A", "가짜B"]]
+    rt.merge_memory(sid, "가짜A", ["가짜B"])
+    assert rt.read_candidate(sid, "벌칙 노래").people == ["가짜A"]
+    # 칸이 없는 옛 후보도 읽히고, 비워 써도 된다.
+    rt.write_candidate(sid, cand())
+    path = tmp_path / "ws" / "sources" / sid / "candidates" / "벌칙 노래.md"
+    assert "people:" not in path.read_text(encoding="utf-8")
+    assert rt.read_candidate(sid, "벌칙 노래").people == []

@@ -850,7 +850,9 @@ class Runtime:
             # 메모리 → 후보 순서로만 잡는다(후보 잠금 안에서 메모리 잠금을 잡는 곳은 없다).
             # ponytail: 원고 메모리와 이 원고의 후보만 고친다. 스트리머·편집자 메모리의 링크는 다른 원고의 것일 수 있다.
             with self._candidates_locked(source_id):
-                self._relink(self.workspace.candidate_path(source_id, "_").parent, set(gone), into)
+                cands = self.workspace.candidate_path(source_id, "_").parent
+                self._relink(cands, set(gone), into)
+                self._rename_people(cands, set(gone), into)
             self._relink(folder, set(gone), into)
             docs = [_parse_memory(p.read_text(encoding="utf-8"), p) for p in paths]
             body = docs[0].body
@@ -869,6 +871,25 @@ class Runtime:
         for path in folder.glob("*.md"):
             was = path.read_text(encoding="utf-8")
             text = _LINK.sub(lambda m: f"[[{new}]]" if m[1].strip() in old else m[0], was)
+            if text != was:
+                seen = _seen_path(path)
+                clean = seen.exists() and seen.read_text() == _sha(was)
+                _write_text(path, text)
+                if clean:
+                    _write_text(seen, _sha(text))
+
+    def _rename_people(self, folder: Path, old: set[str], new: str) -> None:
+        """후보 파일 머리의 people 칸에서 옛 이름을 새 이름으로 바꾼다(겹치면 하나만). 편집자가 고친 파일은 읽지 않은 채로 둔다."""
+        for path in folder.glob("*.md"):
+            was = path.read_text(encoding="utf-8")
+            lines = was.split("\n")
+            end = lines.index("---", 1) if lines[0] == "---" and "---" in lines[1:] else 0
+            for i, line in enumerate(lines[:end]):
+                if line.startswith("people: "):
+                    names = [n.strip() for n in line[8:].split(",")]
+                    names = [new if n in old else n for n in names]
+                    lines[i] = "people: " + ", ".join(dict.fromkeys(names))
+            text = "\n".join(lines)
             if text != was:
                 seen = _seen_path(path)
                 clean = seen.exists() and seen.read_text() == _sha(was)
@@ -1012,7 +1033,15 @@ class Runtime:
         lines = self._transcript(source_id)
         if candidate.quote is not None and not candidate.quote.strip():
             candidate = dataclasses.replace(candidate, quote=None)
-        errors = self._check_candidate(candidate) + _check_span(
+        people = list(dict.fromkeys(candidate.people))
+        candidate = dataclasses.replace(candidate, people=people)
+        persons = {e.name for e in self.read_memory_index(source_id) if e.kind == MemoryKind.PERSON}
+        errors = [
+            f"나오는 사람 {p!r}의 person 문서가 메모리에 없어요. 있는 이름만 쓰거나, 모르면 비워 두세요"
+            for p in people
+            if p not in persons or "," in p
+        ]
+        errors += self._check_candidate(candidate) + _check_span(
             lines, candidate.lines, candidate.quote
         )
         if errors:
@@ -1885,6 +1914,7 @@ def _rubric_text(name: str, meaning: str, levels: tuple[str, str, str, str]) -> 
 # scores: 웃김/수위=2, 사건/사고=1  (있을 때)
 # no_match: <맞는 항목 없음의 말>  (있을 때)
 # quote: <인용>                   (있을 때)
+# people: 가짜A, 가짜B            (나오는 사람, 메모리 person 문서 이름. 있을 때)
 # rank: 1                         (둘씩 견줘 순서를 남겼을 때)
 # used: 씀                        (편집자가 썼으면 "씀", 뺐으면 "뺌")
 # ---
@@ -1906,6 +1936,8 @@ def _render_candidate(c: Candidate) -> str:
         head.append(f"no_match: {c.no_match}")
     if c.quote is not None:
         head.append(f"quote: {c.quote}")
+    if c.people:
+        head.append("people: " + ", ".join(c.people))
     if c.rank is not None:
         head.append(f"rank: {c.rank}")
     if c.used is not None:
@@ -1934,6 +1966,7 @@ def _parse_candidate(text: str, path: Path) -> Candidate:
             scores=scores,
             no_match=head.get("no_match"),
             quote=head.get("quote"),
+            people=[n.strip() for n in head.get("people", "").split(",") if n.strip()],
             rank=int(head["rank"]) if "rank" in head else None,
             used={v: k for k, v in _USED.items()}[head["used"].strip()] if "used" in head else None,
         )
