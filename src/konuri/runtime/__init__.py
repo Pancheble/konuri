@@ -16,7 +16,7 @@ import threading
 import time
 from collections import Counter
 from itertools import takewhile
-from collections.abc import Callable, Collection, Generator, Sequence
+from collections.abc import Callable, Collection, Generator, Iterable, Sequence
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -115,6 +115,17 @@ class _ClipsFetch(threading.Thread):
             self.note = self._fetch()
         except BaseException as e:
             self.error = e
+
+
+def hint_words(entries: Iterable[MemoryEntry]) -> list[str]:
+    """받아쓰기 엔진에 줄 낱말: `term`과 `person` 문서 이름에서 붙임표 앞만(ADR-0011, #72).
+
+    문서 이름은 `이름-설명` 꼴이라, 통째로 주면 받아쓰기가 붙임표와 쉼표를 따라 한다.
+    """
+    words = (
+        e.name.split("-")[0] for e in entries if e.kind in (MemoryKind.TERM, MemoryKind.PERSON)
+    )
+    return list(dict.fromkeys(w for w in words if w))
 
 
 class Runtime:
@@ -1490,14 +1501,10 @@ class Runtime:
         return fetch
 
     def _hints(self, source_id: str) -> list[str]:
-        """스트리머 메모리의 고유명사: `term`과 `person` 문서의 이름(ADR-0011).
-
-        힌트를 껐거나 스트리머가 없는 원고면 비어 있다.
-        """
+        """힌트를 껐거나 스트리머가 없는 원고면 비어 있다."""
         if not self.hints or MemoryPlace.STREAMER not in self._places(source_id):
             return []
-        entries = self.read_memory_index(source_id, MemoryPlace.STREAMER)
-        return [e.name for e in entries if e.kind in (MemoryKind.TERM, MemoryKind.PERSON)]
+        return hint_words(self.read_memory_index(source_id, MemoryPlace.STREAMER))
 
     def _read_job(self, job_id: str) -> Job | None:
         path = self.workspace.source_dir(job_id) / JOB_FILE

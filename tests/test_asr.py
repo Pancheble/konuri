@@ -252,7 +252,7 @@ class Recorder:
         return []
 
 
-@pytest.mark.parametrize(("on", "expected"), [(False, []), (True, ["토끼구름", "밥 하"])])
+@pytest.mark.parametrize(("on", "expected"), [(False, []), (True, ["토끼구름", "밥 하", "탈콥"])])
 def test_런타임은_힌트를_켜면_스트리머_메모리의_고유명사를_넘긴다(
     tmp_path: Path, sample: Path, on: bool, expected: list[str]
 ) -> None:
@@ -260,6 +260,8 @@ def test_런타임은_힌트를_켜면_스트리머_메모리의_고유명사를
     sid = wait_done(first, first.add_source(str(sample), "곰").id).source_id
     first.write_memory(sid, MemoryPlace.STREAMER, term())
     first.write_memory(sid, MemoryPlace.STREAMER, person("토끼구름"))
+    first.write_memory(sid, MemoryPlace.STREAMER, person("토끼구름-단짝"))
+    first.write_memory(sid, MemoryPlace.STREAMER, term("탈콥-샷건-퀘"))
     first.write_memory(sid, MemoryPlace.EDITOR, term("편집자만 아는 말"))
     again = tmp_path / "다른 원고.wav"
     again.write_bytes(sample.read_bytes())
