@@ -1,5 +1,6 @@
 """유튜브 자막: 지어낸 json3와 바꿔 끼운 자막 받기만 쓰고 네트워크를 타지 않는다."""
 
+import wave
 from pathlib import Path
 from typing import Any
 
@@ -70,6 +71,32 @@ def test_captions_replace_engine_when_on(tmp_path: Path, sample: Path) -> None:
     assert (folder / CAPTIONS_FILE).exists() and '"captions": "manual"' in (
         folder / SOURCE_FILE
     ).read_text()
+
+
+def minute_of_silence(path: Path) -> Path:
+    """1분짜리 조용한 wav(8kHz 모노). 자막이 분당 몇 줄인지 재는 데 쓴다."""
+    with wave.open(str(path), "wb") as f:
+        f.setnchannels(1)
+        f.setsampwidth(2)
+        f.setframerate(8000)
+        f.writeframes(b"\0\0" * 8000 * 60)
+    return path
+
+
+def test_sparse_captions_fall_back_to_engine(tmp_path: Path) -> None:
+    engine = FakeEngine(count=3)
+    f = fetcher(minute_of_silence(tmp_path / "긴 원고.wav"), ([CAPS[0]], "manual"))
+    rt, job = run(tmp_path, f, engine, on=True)  # 1분에 1줄: 드묾
+    assert job.state is JobState.DONE and engine.calls == 1
+    assert "자막이 드물어" in job.step and "받아쓰기 3줄" in job.step
+    assert (rt.workspace.source_dir(job.id) / CAPTIONS_FILE).exists()
+
+
+def test_captions_at_two_per_minute_are_kept(tmp_path: Path) -> None:
+    engine = FakeEngine()
+    f = fetcher(minute_of_silence(tmp_path / "긴 원고.wav"), (CAPS, "manual"))
+    _, job = run(tmp_path, f, engine, on=True)  # 1분에 2줄: 기준과 같으면 자막을 쓴다
+    assert job.state is JobState.DONE and engine.calls == 0
 
 
 def test_captions_kept_but_engine_runs_by_default(tmp_path: Path, sample: Path) -> None:
