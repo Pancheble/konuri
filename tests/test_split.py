@@ -409,6 +409,25 @@ def test_each_reader_keeps_what_others_wrote(tmp_path: Path, sample: Path) -> No
         rt.write_candidate(sid, cand("혼자", 2, 3), "r\n1")
 
 
+def test_reader_named_like_a_file_does_not_make_a_candidate(tmp_path: Path, sample: Path) -> None:
+    """reader 이름이 .md로 끝나도 읽은 표시(노래.md.seen.a.md)는 깨진 후보로 잡히지 않는다(#92)."""
+    rt, sid = split(tmp_path, sample)
+    rt.write_candidate(sid, cand("노래", 1, 3, scores={"웃김/수위": 2}), "a.md")
+    rt.read_candidate(sid, "노래", "a.md")
+    assert [c.name for c in rt.list_candidates(sid)] == ["노래"]
+    assert rt.read_progress(sid).broken == []
+
+
+def test_candidate_name_cannot_overlap_a_seen_mark(tmp_path: Path, sample: Path) -> None:
+    """후보 이름에 .md.seen이 들어가면 그 후보를 지울 때 다른 후보 파일이 같이 지워진다. 그래서 쓰지 못하게 한다(#92)."""
+    rt, sid = split(tmp_path, sample)
+    rt.write_candidate(sid, cand("노래", 1, 3, scores={"웃김/수위": 2}), "r1")
+    with pytest.raises(ValueError, match="\\.md\\.seen"):
+        rt.write_candidate(sid, cand("노래.md.seen.r1", 5, 6), "r2")
+    rt.delete_candidate(sid, "노래", "r1")
+    assert [c.name for c in rt.list_candidates(sid)] == []
+
+
 def test_reading_does_not_make_folders_and_empty_docs_are_broken(
     tmp_path: Path, sample: Path
 ) -> None:
