@@ -10,6 +10,12 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
+CONTRACT_VERSION = 2
+"""공개 인터페이스(타입, 도구, 작업 폴더 파일)의 모양이 바뀔 때마다 올리는 숫자. 1단계(v0.2.0)까지는 상수가 없었고 1로 친다.
+
+2: 후보에 나오는 사람(`Candidate.people`)이 더해졌다.
+"""
+
 
 class NotYetImplemented(NotImplementedError):
     """아직 만들지 않은 동작을 불렀다."""
@@ -268,6 +274,11 @@ class Candidate:
     """맞는 항목이 없을 때 그 말. 있으면 scores는 비운다."""
     quote: str | None = None
     """인용한 말. 런타임이 줄 범위의 원문에 있는지 맞춰 본다."""
+    people: list[str] = field(default_factory=list[str])
+    """이 장면에 나오는 사람: 메모리의 person 문서 이름. 글과 메모리로 짐작해 적고 모르면 비운다(화자 분리는 끈 채다).
+
+    없는 person 문서를 가리키면 `Runtime.write_candidate`가 거절한다. `merge_memory`로 문서를 합치면 이름도 따라 바뀐다.
+    """
     rank: int | None = None
     """둘씩 견줘 정한 위쪽 순서(1이 맨 위). `Runtime.rank_candidates`로만 바뀐다. 같은 점수 안에서 잰 숫자보다 먼저 본다."""
     used: bool | None = None
