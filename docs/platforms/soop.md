@@ -215,7 +215,7 @@ konuri가 쓰는 것은 [원고 정보](#원고-정보)와 [다시보기 채팅]
 | 원고 정보와 같은 `view` | 클립도 주소가 `vod.sooplive.com/player/{title_no}`이고 같은 API로 받는다. `file_type: "CLIP"`, 파일은 하나. `files[0].chat`이 `ChatLoadSplit.php`가 아니라 `vod-normal-kr-cdn-z01.sooplive.com/clip/…_c.xml?type=clip`(통째로 든 XML)이다. **클립이 나온 다시보기와 초가 같은 응답에 있다.** 아래(녹화 응답 `view-clip.json`) |
 | `GET stbbs.sooplive.com/api/chapter/Controllers/ChapterListController.php?nTitleNo={title_no}&szFileType=REVIEW` | 챕터. `data`는 방송 제목이 바뀐 시각(`{title, time_sec, time_stamp}`), `data_ai`는 숲이 AI로 뽑은 주제 목록. konuri의 주제 찾기에 참고가 될 수 있다 |
 | `POST stbbs.sooplive.com/api/get_vod_list.php` | 플레이어 옆 목록(`title_playlist`, `title_recommend`). 시청자가 만든 캐치가 섞여 있어 HAR에서는 뺐다 |
-| `POST stbbs.sooplive.com/api/bbs_memo_action.php` | 다시보기 댓글(시청자 닉네임이 들어 있다) |
+| `POST stbbs.sooplive.com/api/bbs_memo_action.php` | 다시보기 댓글. **로그인 없이 받아진다**(2026-12-16). 폼: `nStationNo`, `nBbsNo`(둘은 `vods/review` 목록 항목의 `station_no`, `bbs_no`), `nTitleNo`, `bj_id`, `nPageNo=1`, `nOrderNo=2`(최근 등록), `nBoardType=105`, `szAction=get`, `nVod=1`, `nLastNo=0`. 응답 `CHANNEL.DATA`: `total_cnt`, `list_data[]`(`p_comment_no`, `comment`, `reg_date`, `c_comment_cnt`(문자열), `user_id`, `user_nick`), `has_more`. 시청자 닉네임이 들어 있다. 세어 본 것은 [comments.md](../bench/comments.md) |
 | `POST item.m.sooplive.com/api/vod/starballoon/a/top` | 별풍선 순위 |
 
 ### 클립이 나온 다시보기와 초
