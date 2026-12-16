@@ -1187,6 +1187,9 @@ class Runtime:
         broken: list[str] = []
         folder = self.workspace.candidate_path(source_id, "_").parent
         for path in sorted(folder.glob("*.md")):
+            # 읽은 표시 파일이다(reader 이름이 .md로 끝나도 후보가 아니다)
+            if ".md.seen" in path.name:
+                continue
             if (text := _text_or_none(path)) is None:  # 읽기 전에 지워졌다
                 continue
             try:
@@ -1202,6 +1205,9 @@ class Runtime:
         errors: list[str] = []
         if not c.name.strip() or "\n" in c.name or "[[" in c.name or "]]" in c.name:
             errors.append(f"이름은 비우지 말고 [[ ]] 없이 한 줄로 써 주세요: {c.name!r}")
+        # 읽은 표시 파일(<이름>.md.seen…)과 이름이 겹치면 지울 때 남의 후보가 같이 지워진다
+        if ".md.seen" in c.name:
+            errors.append(f"이름에 '.md.seen'을 넣지 마세요(읽은 표시 파일과 겹쳐요): {c.name!r}")
         for t in c.tags:
             if not t.strip() or "," in t or "\n" in t:
                 errors.append(f"태그는 비우지 말고 쉼표 없이 한 줄로 써 주세요: {t!r}")
