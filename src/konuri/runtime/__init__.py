@@ -14,6 +14,7 @@ import os
 import re
 import threading
 import time
+import wave
 from collections import Counter
 from itertools import takewhile
 from collections.abc import Callable, Collection, Generator, Iterable, Sequence
@@ -1419,12 +1420,18 @@ class Runtime:
 
             clips = self._start_clips(job_id)  # 받아쓰기와 겹쳐 받는다
             captions = folder / CAPTIONS_FILE
-            use_captions = source.captions_as_transcript and captions.exists()
-            fallback = (
-                "자막이 없어 받아쓰기 엔진으로 했어요"
-                if source.captions_as_transcript and not use_captions
-                else ""
+            per_minute = _captions_per_minute(captions, audio) if captions.exists() else None
+            use_captions = (
+                source.captions_as_transcript
+                and per_minute is not None
+                and per_minute >= CAPTIONS_MIN_PER_MINUTE
             )
+            if not source.captions_as_transcript or use_captions:
+                fallback = ""
+            elif per_minute is None:
+                fallback = "자막이 없어 받아쓰기 엔진으로 했어요"
+            else:
+                fallback = f"자막이 드물어(분당 {per_minute:.1f}줄) 받아쓰기 엔진으로 했어요"
             last = ""
 
             def progress(done: float) -> None:
@@ -2201,6 +2208,22 @@ def _rows(lines: Sequence[TranscriptLine], first: int) -> str:
         json.dumps(dataclasses.asdict(dataclasses.replace(x, number=n)), ensure_ascii=False) + "\n"
         for n, x in enumerate(lines, first)
     )
+
+
+CAPTIONS_MIN_PER_MINUTE = (
+    2.0  # 자막 줄 수가 분당 이보다 적으면 드문 것으로 보고 엔진으로 받아쓴다(#106)
+)
+
+
+def _captions_per_minute(captions: Path, audio: Path) -> float:
+    """자막 줄 수를 원고 길이(분, 뽑은 소리의 길이)로 나눈다."""
+    with wave.open(str(audio), "rb") as w:
+        minutes = w.getnframes() / w.getframerate() / 60
+    with open(captions, encoding="utf-8") as f:
+        lines = sum(1 for _ in f)
+    return (
+        lines / minutes if minutes > 0 else math.inf
+    )  # ponytail: 길이를 모르면 자막을 그대로 쓴다
 
 
 def _write_text(path: Path, text: str) -> None:
