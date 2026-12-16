@@ -134,7 +134,7 @@ konuri가 쓰는 것은 [원고 정보](#원고-정보)와 [다시보기 채팅]
 | `/service/v1/channels/{channelId}/live-recommended` | 추천 방송 |
 | `/commercial/v1/channels/{channelId}/donation/rank/weekly`, `/monthly`, `/service/v1/channels/{channelId}/log-power/rank/…` | 후원·통나무 파워 순위(시청자 닉네임이 들어 있다) |
 | `apis.naver.com/nng_main/nng_comment_api/v1/type/CHANNEL_POST/id/{channelId}/comments?limit=10&offset=0&orderType=DESC&pagingType=PAGE` | 커뮤니티 글 |
-| `apis.naver.com/nng_main/nng_comment_api/v1/type/STREAMING_VIDEO/id/{videoNo}/comments?limit=30&offset=0&orderType=DESC&pagingType=PAGE` | 다시보기 댓글. 로그인 없이 받아진다(2026-12-16). `content.comments`에 `data[]`(`comment`: `commentId`, `content`, `createdDate`(`20261215105201`), `replyCount`, `parentCommentId`, `deleted`. `user`: 시청자), `totalCount`, `commentCount`, `page.next`가 있다. `totalCount`가 `data`로 받은 수보다 큰 영상이 많다(24개 가운데 22개, 까닭은 확인하지 않았다). 세어 본 것은 [comments.md](../bench/comments.md) |
+| `apis.naver.com/nng_main/nng_comment_api/v1/type/STREAMING_VIDEO/id/{videoNo}/comments?limit=30&offset=0&orderType=DESC&pagingType=PAGE` | 다시보기 댓글. 로그인 없이 받아진다(2026-12-16). `content.comments`에 `data[]`(`comment`: `commentId`, `content`, `createdDate`(`20261215105201`), `replyCount`, `parentCommentId`, `deleted`. `user`: 시청자), `totalCount`, `commentCount`, `page.next`가 있다. `totalCount`가 `data`로 받은 수보다 큰 영상이 22개(24개 가운데)다. 목록 응답에 없는 댓글이 있는 것으로 보인다(쪽 크기 10으로 받아도 같은 수였다). 그 댓글이 무엇인지와 로그인이 필요한지는 확인하지 않았다([comments.md](../bench/comments.md)). 세어 본 것은 [comments.md](../bench/comments.md) |
 
 ## 다시보기 목록
 
