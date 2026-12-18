@@ -2,9 +2,9 @@
 
 ## 프로젝트
 
-konuri는 편집자를 위한 AX 툴이다. 원고에서 편집자에게 필요한 하이라이트를 찾아 준다. 찾은 것은 원고마다 raw(JSON 파일 하나)로 내고, 사람이 읽는 형식은 뒤 단계의 플러그인이 맡는다(ADR-0018).
+konuri는 editor를 위한 AX 툴이다. source에서 editor에게 필요한 highlight를 찾아 준다. 찾은 것은 source마다 raw(JSON 파일 하나)로 내고, 사람이 읽는 형식은 뒤 단계의 plugin이 맡는다(ADR-0018).
 
-무엇을 만드는지는 `docs/prd/`에, 말은 `GLOSSARY.md`에, 결정의 이유는 `docs/adr/`에 있다.
+무엇을 만드는지는 `docs/prd/`에, 말은 `GLOSSARY.md`에, 결정의 이유는 `docs/adr/`에 있다. 용어집의 말은 영어이고 코드와 raw의 이름과 같다. 지난 문서와 MCP 절차의 글에 남은 옛 한국어 말은 `GLOSSARY.md`의 "옛 말"로 읽는다.
 
 ## 기획과 찾기
 

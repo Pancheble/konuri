@@ -1,10 +1,10 @@
 # konuri
 
-편집자가 원고에서 하이라이트를 찾도록 돕는 런타임과 MCP. 무엇을 만드는지는 `docs/prd/`, 말은 `GLOSSARY.md`에 있어요.
+editor가 source에서 highlight를 찾도록 돕는 runtime과 MCP. 무엇을 만드는지는 `docs/prd/`, 말은 `GLOSSARY.md`에 있어요.
 
 ## Claude Code에 연결하기
 
-런타임은 편집자 컴퓨터에서 돌고, Claude Code가 MCP(stdio)로 띄워요. [uv](https://docs.astral.sh/uv/)가 있어야 해요.
+runtime은 editor 컴퓨터에서 돌고, Claude Code가 MCP(stdio)로 띄워요. [uv](https://docs.astral.sh/uv/)가 있어야 해요.
 
 ```bash
 claude mcp add --scope user konuri -- uvx --from git+https://github.com/Pancheble/konuri konuri --workspace ~/konuri
@@ -22,19 +22,19 @@ claude mcp add --scope user konuri -- uv run --directory /path/to/konuri konuri 
 /mcp__konuri__make_raw /path/to/video.mp4
 ```
 
-에이전트가 원고를 넣고, 그 스트리머가 처음이면 지난 클립으로 메모리를 채운 뒤, 조각을 1번부터 끝까지 읽으며 조각마다 메모리, 후보, 요약 마디를 써요. 다 읽으면 후보를 둘씩 견줘 순서를 정하고, 런타임이 찾은 것을 빠짐없이 닿게 하는 raw(원고마다 JSON 파일 하나, `raw.json`, 모양은 `docs/raw.md`)를 만들어요. raw는 원고 폴더의 받아쓰기, 채팅, 캡처, 소리를 베끼지 않고 가리키니, 넘길 때는 원고 폴더를 통째로 넘겨요. raw는 사람이 읽는 문서가 아니에요. 2단계 동안은 에이전트에게 말로 물어서 봐요. 1단계의 정리 파일(`digest.md`)은 더 만들지 않아요. 읽다가 세션이 끊겨도 "이어서 해 줘"라고 하면 읽던 조각부터 이어 가요. 그다음은 말로 이어 가요: "뭐 더 없어?", "이 장면 앞뒤에 뭐라고 했어?", "후원 리액션 웃긴 데 찾아 줘", "벌칙 순으로 줄 세워 줘", "이건 빼 줘". 프롬프트를 못 부르는 에이전트도 같은 절차를 서버 안내로 받으니, "이 영상으로 raw 만들어 줘: /path/to/video.mp4"라고 말해도 돼요.
+agent가 source를 넣고, 그 streamer가 처음이면 지난 clip으로 memory를 채운 뒤, piece를 1번부터 끝까지 읽으며 piece마다 memory, candidate, 요약 마디를 써요. 다 읽으면 candidate를 둘씩 견줘 순서를 정하고, runtime이 찾은 것을 빠짐없이 닿게 하는 raw(source마다 JSON 파일 하나, `raw.json`, 모양은 `docs/raw.md`)를 만들어요. raw는 source 폴더의 transcript, chat, 캡처, 소리를 베끼지 않고 가리키니, 넘길 때는 source 폴더를 통째로 넘겨요. raw는 사람이 읽는 문서가 아니에요. 2단계 동안은 agent에게 말로 물어서 봐요. 1단계의 정리 파일(`digest.md`)은 더 만들지 않아요. 읽다가 세션이 끊겨도 "이어서 해 줘"라고 하면 읽던 piece부터 이어 가요. 그다음은 말로 이어 가요: "뭐 더 없어?", "이 scene 앞뒤에 뭐라고 했어?", "후원 리액션 웃긴 데 찾아 줘", "벌칙 순으로 줄 세워 줘", "이건 빼 줘". 프롬프트를 못 부르는 agent도 같은 절차를 서버 안내로 받으니, "이 영상으로 raw 만들어 줘: /path/to/video.mp4"라고 말해도 돼요.
 
 | 옵션 | 기본값 | 하는 일 |
 |---|---|---|
-| `--workspace` | `~/konuri` | 작업 폴더. 재료가 여기에 파일로 남아요(`docs/workspace.md`) |
-| `--piece-tokens` | `8000` | 조각 하나에 넣는 받아쓰기 토큰 수(글자 수로 어림) |
-| `--popular-clips`, `--recent-clips` | `50`, `50` | 스트리머 메모리가 비어 있을 때 받는 지난 클립 수(인기순, 최근순) |
-| `--engine` | 기계에 맞춰 | 받아쓰기 엔진. 애플 실리콘 맥은 `mlx-whisper`, 그 밖은 `faster-whisper` |
-| `--model` | Whisper large-v3-turbo | 받아쓰기 모델 |
+| `--workspace` | `~/konuri` | 작업 폴더. materials가 여기에 파일로 남아요(`docs/workspace.md`) |
+| `--piece-tokens` | `8000` | piece 하나에 넣는 transcript 토큰 수(글자 수로 어림) |
+| `--popular-clips`, `--recent-clips` | `50`, `50` | streamer memory가 비어 있을 때 받는 지난 clip 수(인기순, 최근순) |
+| `--engine` | 기계에 맞춰 | transcript 엔진. 애플 실리콘 맥은 `mlx-whisper`, 그 밖은 `faster-whisper` |
+| `--model` | Whisper large-v3-turbo | transcript 모델 |
 | `--speakers` | 꺼짐 | 화자 분리(pyannote community-1). `konuri[speakers]`로 깔고 Hugging Face에서 약관에 동의한 뒤 로그인해야 해요. 모델을 못 받으면 화자 없이 받아쓰고 작업 상태에 알려 줘요 |
-| `--hints` | 꺼짐 | 스트리머 메모리의 고유명사(`term`, `person` 문서 이름)를 받아쓰기에 힌트로 줘요. 재 보니 없는 말을 지어내서 기본은 꺼 뒀어요(ADR-0008) |
+| `--hints` | 꺼짐 | streamer memory의 고유명사(`term`, `person` 문서 이름)를 transcript에 힌트로 줘요. 재 보니 없는 말을 지어내서 기본은 꺼 뒀어요(ADR-0008) |
 
-- 처음 받아쓰기할 때 받아쓰기 모델을 내려받아요(약 1.6GB).
-- 받아쓰기는 말이 있는 곳만 30초씩 묶어 돌리고, 끊기면 하던 덩어리부터 이어서 돌아요. 맥에서 5시간 원고에 약 30분, 메모리 약 3.5GB가 들어요(`docs/bench/asr.md`).
-- Claude Code 세션이 끝나면 런타임도 꺼져요. 다시 붙어서 작업 상태를 물으면 끊긴 단계부터 이어서 돌아요.
-- 같은 원고를 다시 넣으면 이미 뽑은 재료를 그대로 써요.
+- 처음 받아쓸 때 transcript 모델을 내려받아요(약 1.6GB).
+- transcript는 말이 있는 곳만 30초씩 묶어 돌리고, 끊기면 하던 덩어리부터 이어서 돌아요. 맥에서 5시간 source에 약 30분, RAM 약 3.5GB가 들어요(`docs/bench/asr.md`).
+- Claude Code 세션이 끝나면 runtime도 꺼져요. 다시 붙어서 작업 상태를 물으면 끊긴 단계부터 이어서 돌아요.
+- 같은 source를 다시 넣으면 이미 뽑은 materials를 그대로 써요.
