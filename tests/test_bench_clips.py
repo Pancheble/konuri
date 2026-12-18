@@ -1,4 +1,4 @@
-"""측정대: 정리를 클립에 대 보기(#16). 재료와 클립은 모두 지어낸 것이고 네트워크를 타지 않는다."""
+"""측정대: 후보를 클립에 대 보기(#16). 재료와 클립은 모두 지어낸 것이고 네트워크를 타지 않는다."""
 
 import dataclasses
 import json
@@ -14,7 +14,7 @@ from test_runtime import FakeEngine, runtime
 from konuri.bench import clips as bench
 from konuri.bench.clips import Span
 from konuri.contract import Candidate, ChatMessage, LineRange, TranscriptLine
-from konuri.contract.workspace import CHAT_FILE, CLIPS_FILE, DIGEST_FILE, MEDIA_DIR
+from konuri.contract.workspace import CHAT_FILE, CLIPS_FILE, MEDIA_DIR
 from konuri.runtime import Runtime
 
 
@@ -169,7 +169,6 @@ def test_workspace_is_compared_and_rescored_in_a_copy(tmp_path: Path, sample: Pa
         sid, Candidate("하나", LineRange(4, 5), body, scores={"웃김/수위": 1}, quote="말 4")
     )
     rt.rank_candidates(sid, ["둘"])
-    rt.write_digest(sid)
     assert rt.read_chat(sid, 0, 100) == [ChatMessage(27.0, "가짜A", "ㅋㅋ", 1000)]
 
     rows = clip_rows((8.0, 9.0, "뒤쪽 클립"), (100.0, 130.0, "원고 밖"))
@@ -201,7 +200,6 @@ def test_workspace_is_compared_and_rescored_in_a_copy(tmp_path: Path, sample: Pa
     assert bench.strip_scores(tmp_path / "again", sid) == 2
     again = Runtime(tmp_path / "again")
     assert [(c.scores, c.rank) for c in again.list_candidates(sid)] == [({}, None), ({}, None)]
-    assert not (tmp_path / "again" / "sources" / sid / DIGEST_FILE).exists()
     assert [c.scores for c in rt.list_candidates(sid)] == [{"웃김/수위": 2}, {"웃김/수위": 1}]
     again.write_candidate(sid, Candidate("둘", LineRange(1, 2), body, scores={"웃김/수위": 3}))
     got = bench.agree(rt.list_candidates(sid), again.list_candidates(sid))

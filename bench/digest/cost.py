@@ -158,8 +158,8 @@ def phases(turns: list[dict[str, Any]]) -> list[str]:
                 out.append("요약 마디")
             else:
                 out.append("확인(query, read_chat 따위)")
-        elif "write_digest" in n:
-            out.append("정리 쓰기")
+        elif n & {"write_raw", "write_digest"}:  # write_digest는 정리를 없애기(#114) 전의 기록이다
+            out.append("raw 만들기")
         elif n & {"list_candidates", "rank_candidates"}:
             out.append("둘씩 견주기")
         elif n & {"write_node", "descend"}:
@@ -169,7 +169,7 @@ def phases(turns: list[dict[str, Any]]) -> list[str]:
         elif n & READ_TOOLS:
             out.append("끝: 확인(read_progress 따위)")
         else:
-            out.append("정리 쓰기")
+            out.append("raw 만들기")
     return out
 
 
@@ -329,7 +329,7 @@ def report(a: dict[str, Any]) -> None:
     # 조각 하나: read_piece를 부른 턴부터 다음 read_piece를 부른 턴 앞까지(마지막 조각은 끝까지의 조각 안 턴)
     starts = [i for i, t in enumerate(turns) if any(x[0] == "read_piece" for x in t["tools"])]
     if starts:
-        last = max((i for i, t in enumerate(turns) if t["label"] != "조각 읽기 없음" and t["label"].split("(")[0] not in ("요약 나무 올리기", "둘씩 견주기", "메모리 정리", "정리 쓰기", "끝: 확인")), default=len(turns) - 1)
+        last = max((i for i, t in enumerate(turns) if t["label"] != "조각 읽기 없음" and t["label"].split("(")[0] not in ("요약 나무 올리기", "둘씩 견주기", "메모리 정리", "raw 만들기", "끝: 확인")), default=len(turns) - 1)
         ends = [*starts[1:], last + 1]
         secs = [sum(t["llm"] + t["wait"] for t in turns[i:j]) for i, j in zip(starts, ends)]
         outs = [sum(t["out"] for t in turns[i:j]) for i, j in zip(starts, ends)]

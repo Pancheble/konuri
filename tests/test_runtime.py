@@ -179,8 +179,6 @@ def test_mcp_tools_are_wired(tmp_path: Path, sample: Path) -> None:
                 "write_node",
                 "read_node",
                 "descend",
-                "read_digest",
-                "write_digest",
                 "write_raw",
                 "read_source",
                 "read_progress",
@@ -218,7 +216,7 @@ def test_mcp_tools_are_wired(tmp_path: Path, sample: Path) -> None:
             content(await client.call_tool("write_node", {"source_id": job_id, "node": node}))
             top = await client.call_tool("descend", {"source_id": job_id})
             assert [n["id"] for n in content(top)["result"]] == ["n1"]
-            # 조각마다 메모리, 후보, 요약 마디를 쓰고, 정리는 런타임이 후보에서 만든다.
+            # 조각마다 메모리, 후보, 요약 마디를 쓰고, raw는 런타임이 후보에서 만든다.
             progress = content(await client.call_tool("read_progress", {"source_id": job_id}))
             assert (progress["pieces"], progress["next_piece"]) == (1, 1)
             body = "## 무슨 일\n인사함\n## 왜 재미있나\n모름\n## 근거\n반응 없음\n## 앞뒤\n없음"
@@ -232,11 +230,10 @@ def test_mcp_tools_are_wired(tmp_path: Path, sample: Path) -> None:
             assert not (
                 await client.call_tool("rank_candidates", {"source_id": job_id, "names": ["인사"]})
             ).is_error
-            content(await client.call_tool("write_digest", {"source_id": job_id}))
             marked = await client.call_tool("mark_used", {"source_id": job_id, "used": ["인사"]})
             assert not marked.is_error
-            read = content(await client.call_tool("read_digest", {"source_id": job_id}))["result"]
-            assert "| 0:00:02~0:00:04 | 인사함 |" in read and "씀" in read
+            raw = content(await client.call_tool("write_raw", {"source_id": job_id}))
+            assert raw["candidates"] == 1
             clips = content(await client.call_tool("read_clips", {"source_id": job_id}))
             assert clips["total"] == 0 and "채널이 없는 원고" in clips["note"]
             found = content(
@@ -257,8 +254,8 @@ def test_mcp_procedure_prompt(tmp_path: Path) -> None:
 
     async def go() -> None:
         async with Client(build_server(runtime(tmp_path, FakeEngine()))) as client:
-            assert [p.name for p in (await client.list_prompts()).prompts] == ["make_digest"]
-            got = await client.get_prompt("make_digest", {"location": "/a.mp4", "streamer": "곰"})
+            assert [p.name for p in (await client.list_prompts()).prompts] == ["make_raw"]
+            got = await client.get_prompt("make_raw", {"location": "/a.mp4", "streamer": "곰"})
             content = got.messages[0].content
             assert isinstance(content, TextContent)
             text = content.text

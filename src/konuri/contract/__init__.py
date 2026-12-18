@@ -10,11 +10,13 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-CONTRACT_VERSION = 3
+CONTRACT_VERSION = 4
 """공개 인터페이스(타입, 도구, 작업 폴더 파일)의 모양이 바뀔 때마다 올리는 숫자. 1단계(v0.2.0)까지는 상수가 없었고 1로 친다.
 
 2: 후보에 나오는 사람(`Candidate.people`)이 더해졌다.
 3: raw(`Runtime.write_raw`, 원고 폴더의 raw.json, `RawFile`)가 더해졌다.
+4: 정리(`Runtime.read_digest`, `Runtime.write_digest`, `Progress.digest`, digest.md, digest.seen, 정리 템플릿)가 빠졌다.
+   `Runtime.mark_used`는 아무것도 돌려주지 않는다. MCP 프롬프트 make_digest는 make_raw가 됐다.
 """
 
 
@@ -372,8 +374,6 @@ class Progress:
     """둘씩 견줘 순서를 매긴 후보 수."""
     top_node: str | None
     """요약 나무가 맨 위 마디 하나로 모였으면 그 id."""
-    digest: Path | None
-    """정리 파일. 아직 없으면 None."""
     new_memory: list[MemoryEntry]
     """이 원고에서 새로 적은 메모리 문서: 원고 메모리의 문서와, 이 원고가 처음 적은 스트리머·편집자 메모리의 문서."""
     broken: list[str]

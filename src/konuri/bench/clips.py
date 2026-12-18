@@ -1,4 +1,4 @@
-"""측정대: 정리를 그 원고에서 나온 클립에 대 본다(ADR-0009, #16).
+"""측정대: 후보를 그 원고에서 나온 클립에 대 본다(ADR-0009, #16).
 
     uv run python -m konuri.bench.clips fetch <작업 폴더> <원고 id> <클립 파일>
     uv run python -m konuri.bench.clips copy <작업 폴더> <새 작업 폴더>
@@ -31,8 +31,6 @@ from typing import Any
 from konuri.contract import Candidate, TranscriptLine
 from konuri.contract.workspace import (
     CLIPS_FILE,
-    DIGEST_FILE,
-    DIGEST_SEEN,
     MEDIA_DIR,
     TRANSCRIPT_FILE,
     Workspace,
@@ -63,7 +61,7 @@ RESCORE = """이 원고의 후보를 채점해 줘: {location}
    해당하는 항목을 0~3으로 scores에 적어 write_candidate로 다시 쓴다. name, lines, body, tags, quote는 그대로 둔다.
    맞는 항목이 없으면 scores를 비우고 no_match에 "맞는 항목 없음"과 어떤 재미인지를 한 줄로 적는다.
    "왜 재미있나"가 "모름"인 후보는 채점하지 않고 그대로 둔다.
-4. 후보를 한 번에 하나씩 차례로 채점한다. 순서를 남기거나(rank_candidates) 정리를 쓰지(write_digest) 않는다.
+4. 후보를 한 번에 하나씩 차례로 채점한다. 순서를 남기거나(rank_candidates) raw를 만들지(write_raw) 않는다.
 끝나면 채점한 후보 수만 알려 줘.
 """
 """다시 채점할 때 에이전트에게 주는 말. `strip`으로 점수를 지운 복사본에서 돌린다."""
@@ -455,15 +453,12 @@ def copy_workspace(src: Path, dst: Path) -> None:
 
 
 def strip_scores(workspace: Path, source_id: str) -> int:
-    """다시 채점하기 전에 점수, 맞는 항목 없음, 순서, 정리를 지운다. 복사한 작업 폴더에서만 쓴다."""
+    """다시 채점하기 전에 점수, 맞는 항목 없음, 순서를 지운다. 복사한 작업 폴더에서만 쓴다."""
     rt = Runtime(workspace)
     found = rt.list_candidates(source_id)
     rt.rank_candidates(source_id, [])
     for c in found:
         rt.write_candidate(source_id, dataclasses.replace(c, scores={}, no_match=None))
-    folder = rt.workspace.source_dir(source_id)
-    for name in (DIGEST_FILE, DIGEST_SEEN):
-        (folder / name).unlink(missing_ok=True)
     return len(found)
 
 

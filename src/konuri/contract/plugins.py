@@ -103,7 +103,7 @@ class MaterialExtractor(Protocol):
 
 
 class ReferenceSource(Protocol):
-    """참고 자료. 원고 밖에서 가져와 정리를 만들 때 같이 읽는 정보."""
+    """참고 자료. 원고 밖에서 가져와 후보를 쓸 때 같이 읽는 정보."""
 
     def gather(self, source: Source) -> str:
         """마크다운으로 돌려준다. 없으면 빈 문자열."""

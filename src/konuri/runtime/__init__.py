@@ -66,8 +66,6 @@ from konuri.contract.workspace import (
     CAPTURES_DIR,
     CHAT_FILE,
     CLIPS_FILE,
-    DIGEST_FILE,
-    DIGEST_SEEN,
     JOB_FILE,
     JOB_LOCK,
     MEASURES_FILE,
@@ -171,7 +169,6 @@ class Runtime:
         for kind in MemoryKind:  # 편집자가 고칠 수 있게 기본 템플릿을 미리 넣어 둔다.
             self._template(kind)
         self._candidate_template()
-        self._digest_template()
         self.read_rubric()
 
     # 원고와 작업
@@ -547,73 +544,16 @@ class Runtime:
         top = [n for n in nodes if n.id not in below]
         return sorted(top, key=lambda n: (n.lines.first, -n.lines.last, n.id))
 
-    # 정리(ADR-0012)
-
-    def read_digest(self, source_id: str) -> str:
-        """정리 읽기: 정리 파일의 글 그대로. 편집자가 직접 고친 파일이면 고친 그대로 읽는다.
-
-        정리는 런타임이 후보에서 만든 것이라 여기서 고치지 않는다. 편집자가 파일에서 바꾼 것(뺀 줄, 고친 말)은
-        후보에 옮기고(write_candidate, mark_used) write_digest로 다시 만든다. 읽었으니 그 위에 써도 된다.
-        """
-        folder = self.workspace.source_dir(source_id)
-        path = folder / DIGEST_FILE
-        if not path.exists():
-            raise ValueError(f"정리가 아직 없어요: {source_id}")
-        text = path.read_text(encoding="utf-8")
-        _write_text(folder / DIGEST_SEEN, _sha(text))  # 읽었으니 이 위에 써도 된다.
-        return text
-
-    def write_digest(self, source_id: str, item: str | None = None, by: str = "chat_surge") -> Path:
-        """정리 쓰기: 런타임이 후보 전부에서 정리를 만들어 마크다운 파일로 둔다. 후보를 다시 받아 적지 않는다.
-
-        모양은 정리 템플릿(작업 폴더 templates/digest.md)을 따른다: 맨 위에 태그별 개수, 후보 전부의 표
-        (시각, 무슨 일, 큰 갈래의 점수와 그 항목, 잰 숫자, 링크), 표 아래에 까닭 모름.
-        기본 순서는 가장 높은 큰 갈래 점수 순이고, 같은 점수 안에서는 rank_candidates로 남긴 순서, 그다음
-        잰 숫자 by(기본 chat_surge)가 큰 순이다. item(큰 갈래 "케미", 작은 항목 "웃김/수위", 임시 항목
-        "임시/벌칙")을 주면 그 점수 순으로 다시 줄 세운다. 그 점수가 없는 후보는 뒤에 기본 순서로 온다.
-        후보를 더하거나 고친 뒤에는 다시 불러 정리를 맞춘다.
-        편집자가 정리 파일을 직접 고쳤으면 덮어쓰지 않는다. read_digest로 읽어 바뀐 것을 후보에 옮긴 뒤 쓴다.
-        """
-        found = self.list_candidates(source_id, by=by)
-        if item is not None:
-            if all(_score(c, item) is None for c in found):
-                raise ValueError(
-                    f"그 항목으로 채점한 후보가 없어요: {item}. 임시 항목이면 먼저 후보의 scores에 "
-                    f'"{TEMPORARY}/이름"으로 점수를 매겨 주세요'
-                )
-            found.sort(
-                key=lambda c: -_or(_score(c, item), -1)
-            )  # 같은 점수 안에서는 기본 순서 그대로
-        folder = self.workspace.source_dir(source_id)
-        path = folder / DIGEST_FILE
-        seen = folder / DIGEST_SEEN
-        if path.exists() and (
-            not seen.exists() or _sha(path.read_text(encoding="utf-8")) != seen.read_text()
-        ):
-            raise ValueError(
-                "편집자가 정리 파일을 직접 고쳤어요. 덮어쓰지 않으려고 멈췄어요. "
-                "read_digest로 읽어 바뀐 것을 후보에 옮긴 뒤 다시 써 주세요."
-            )
-        text = _render_digest(
-            self._digest_template(),
-            found,
-            self._candidate_files(source_id)[1],
-            "가장 높은 점수" if item is None else f"{item} 점수",
-        )
-        _write_text(path, text)
-        _write_text(seen, _sha(text))
-        return path
-
     def mark_used(
         self,
         source_id: str,
         used: list[str] | None = None,
         dropped: list[str] | None = None,
         unmarked: list[str] | None = None,
-    ) -> Path | None:
+    ) -> None:
         """편집자의 판정 남기기: 최종 편집에 쓴 후보(used)와 뺀 후보(dropped)의 이름. unmarked는 표시를 지운다.
 
-        후보 파일에 남고, 정리가 있으면 다시 만들어 표시한다(돌려주는 것은 정리 파일. 없으면 None).
+        후보 파일에 남는다(raw에도 들어간다).
         까닭은 여기 적지 않는다. 편집자 메모리에 criteria 문서로 적는다.
         """
         marks = {
@@ -630,9 +570,6 @@ class Runtime:
                 )
             for name, mark in marks.items():
                 self._save_candidate(source_id, dataclasses.replace(found[name], used=mark), False)
-        if not (self.workspace.source_dir(source_id) / DIGEST_FILE).exists():
-            return None
-        return self.write_digest(source_id)
 
     def write_raw(self, source_id: str) -> RawFile:
         """raw 만들기: 원고 하나에서 찾은 것을 빠짐없이 JSON 파일 하나(원고 폴더의 raw.json)로 둔다(ADR-0018).
@@ -745,16 +682,8 @@ class Runtime:
         _write_text(path, json.dumps(raw, ensure_ascii=False))
         return RawFile(path, len(found), highlights)
 
-    def _digest_template(self) -> str:
-        """정리 템플릿. 작업 폴더에 없으면 기본 파일을 넣어 준다. 편집자가 고친 것을 따른다."""
-        path = self.workspace.digest_template_path()
-        if not path.exists():
-            path.parent.mkdir(parents=True, exist_ok=True)
-            _write_text(path, DIGEST_TEMPLATE)
-        return path.read_text(encoding="utf-8")
-
     def read_progress(self, source_id: str) -> Progress:
-        """어디까지 했는지 보기: 다음에 읽을 조각, 쌓인 후보와 메모리, 요약 나무와 정리가 됐는지.
+        """어디까지 했는지 보기: 다음에 읽을 조각, 쌓인 후보와 메모리, 요약 나무가 됐는지.
 
         세션이 끊기거나 대화가 줄어든 뒤에는 이것과 메모리의 목차, 원고 메모리만 다시 읽고 이어 간다.
         조각은 맨 아래 요약 마디(자식이 없는 마디)가 그 줄을 다 덮어야 읽은 것으로 친다. 그래서 조각을 읽으면
@@ -781,7 +710,6 @@ class Runtime:
             and next_piece is None
             and top[0].lines == LineRange(1, len(lines))
         )
-        digest = self.workspace.source_dir(source_id) / DIGEST_FILE
         claims = self._claims(source_id)
 
         def bare(n: int) -> bool:
@@ -798,7 +726,6 @@ class Runtime:
             unknown=sum(_unknown(c) for c in found),
             ranked=sum(c.rank is not None for c in found),
             top_node=top[0].id if whole else None,
-            digest=digest if digest.exists() else None,
             new_memory=[
                 e
                 for p in self._places(source_id)
@@ -1251,7 +1178,7 @@ class Runtime:
         안 주면 가장 높은 큰 갈래 점수로 본다. min_score는 그 점수의 아래 끝이다. 점수가 높은 순이고, 같은 점수
         안에서는 rank_candidates로 남긴 순서, 그다음 잰 숫자 by(measures의 이름, 기본 chat_surge)가 큰 순이다.
         점수가 없는 후보(까닭 모름, 맞는 항목 없음)는 item과 min_score를 안 줄 때만 맨 뒤에 온다.
-        머리가 깨진 후보 파일은 건너뛴다(read_progress의 broken과 정리 맨 아래에 나온다).
+        머리가 깨진 후보 파일은 건너뛴다(read_progress의 broken과 raw의 broken에 나온다).
         """
         if by not in MEASURES:
             raise ValueError(f"잰 숫자는 {', '.join(MEASURES)} 중 하나예요: {by}")
@@ -1278,7 +1205,7 @@ class Runtime:
         """위쪽 순서 남기기: 둘씩 견줘 정한 순서대로 후보 이름을 넘긴다(맨 위가 처음).
 
         부를 때마다 통째로 바꾼다. 넘기지 않은 후보의 순서는 지워지니, 항목마다 견준 것을 한 줄로 합쳐 넘긴다.
-        목록과 정리는 같은 점수 안에서 이 순서를 먼저 따르고, 순서가 없는 후보는 잰 숫자로 가른다.
+        목록은 같은 점수 안에서 이 순서를 먼저 따르고, 순서가 없는 후보는 잰 숫자로 가른다.
         """
         with self._candidates_locked(source_id):
             found = {c.name: c for c in self._candidates(source_id)}
@@ -1794,23 +1721,6 @@ CANDIDATE_TEMPLATE = """# 후보: 이 구간을 정리에 넣자는 제안. 칸�
 근거(채팅, 후원, 소리, 스트리머가 짚음, 편집자 기준), 앞뒤(같이 봐야 하는 곳: 복선, 다른 후보).
 """
 
-DIGEST_TEMPLATE = """<!-- 정리의 모양. 이 줄은 정리에 나오지 않는다. 표의 열을 더하거나 빼거나 순서를 바꾸면 정리가 따라 바뀐다. 쓸 수 있는 열: 시각, 이름, 줄, 태그, 점수, 잰 숫자, 링크, 편집자, 순서, 인용, 그리고 후보 템플릿의 칸 이름(무슨 일, 왜 재미있나, 근거, 앞뒤). 첫 표에는 채점한 후보가, 둘째 표에는 까닭 모름이 들어간다(표가 하나면 모두 그 표에). 표 밖의 글에는 {후보 수}, {하이라이트 수}, {까닭 모름 수}, {태그}, {순서}를 쓸 수 있다. -->
-# 정리
-
-후보 {후보 수}개(하이라이트 {하이라이트 수}개, 까닭 모름 {까닭 모름 수}개). 순서: {순서}.
-
-태그: {태그}
-
-| 시각 | 무슨 일 | 점수 | 잰 숫자 | 링크 | 편집자 |
-|---|---|---|---|---|---|
-
-## 까닭 모름
-
-| 시각 | 무슨 일 | 근거 | 잰 숫자 | 링크 | 편집자 |
-|---|---|---|---|---|---|
-"""
-"""정리의 기본 템플릿(ADR-0012). 작업 폴더에 넣어 준 뒤에는 편집자가 고친 파일을 따른다."""
-
 RUBRIC: dict[str, dict[str, tuple[str, tuple[str, str, str, str]]]] = {
     "웃김": {
         "리액션·귀여움": (
@@ -2275,101 +2185,6 @@ def _time_link(source: Source, start: float) -> str | None:
 def _clock(seconds: float) -> str:
     s = int(seconds)
     return f"{s // 3600}:{s // 60 % 60:02}:{s % 60:02}"
-
-
-# 정리는 런타임이 후보에서 만든다. 모양은 템플릿 파일(DIGEST_TEMPLATE)을 따른다.
-_TABLE_RULE = re.compile(r"\|\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?")
-
-
-def _score_cell(c: Candidate) -> str:
-    best: dict[str, tuple[int, str]] = {}
-    for key, value in c.scores.items():
-        category, _, name = key.partition("/")
-        if category not in best or value > best[category][0]:
-            best[category] = (value, name)
-    if best:
-        ranked = sorted(best.items(), key=lambda x: -x[1][0])
-        return ", ".join(f"{category} {v}({name})" for category, (v, name) in ranked)
-    if c.no_match is None:
-        return ""
-    return c.no_match if "맞는 항목 없음" in c.no_match else f"맞는 항목 없음: {c.no_match}"
-
-
-def _measure_cell(c: Candidate) -> str:
-    m = c.measures
-    out: list[str] = []
-    if m.get("chat_surge") is not None:
-        out.append(f"채팅 {m['chat_surge']:g}배({m['chatters']:g}명)")
-    if m.get("donations"):
-        out.append(f"후원 {m['donations']:g}건({m['donation_amount']:g})")
-    if abs(m.get("loudness_surge") or 0) >= 1:  # 1dB보다 작은 흔들림은 적지 않는다
-        out.append(f"소리 {m['loudness_surge']:+g}dB")
-    return ", ".join(out)
-
-
-def _cell(c: Candidate, column: str) -> str:
-    """표의 한 칸. 아는 열 이름이 아니면 후보 본문에서 그 이름의 칸을 꺼낸다."""
-    if column == "시각":
-        if c.start is None or c.end is None:
-            return ""
-        return f"{_clock(c.start)}~{_clock(math.ceil(c.end))}"
-    known = {
-        "이름": c.name,
-        "줄": f"{c.lines.first}~{c.lines.last}",
-        "태그": ", ".join(c.tags),
-        "점수": _score_cell(c),
-        "잰 숫자": _measure_cell(c),
-        "링크": f"[열기]({c.link})" if c.link else "",
-        "편집자": "" if c.used is None else _USED[c.used],
-        "순서": "" if c.rank is None else str(c.rank),
-        "인용": c.quote or "",
-    }
-    text = known[column] if column in known else _sections(c.body).get(column, "")
-    return " ".join(text.split()).replace("|", "\\|")
-
-
-def _render_digest(template: str, found: list[Candidate], broken: list[str], order: str) -> str:
-    """템플릿의 표마다 후보를 줄로 채운다. 첫 표는 채점한 후보, 둘째 표는 까닭 모름(표가 하나면 모두 그 표에)."""
-    tags = Counter(t for c in found for t in c.tags)
-    fills = {
-        "{후보 수}": str(len(found)),
-        "{하이라이트 수}": str(sum(max(c.categories.values(), default=0) >= 2 for c in found)),
-        "{까닭 모름 수}": str(sum(map(_unknown, found))),
-        "{태그}": ", ".join(
-            f"{t} {n}" for t, n in sorted(tags.items(), key=lambda x: (-x[1], x[0]))
-        )
-        or "없음",
-        "{순서}": order,
-    }
-    lines = [x for x in template.splitlines() if not x.strip().startswith("<!--")]
-    heads = [
-        i
-        for i, x in enumerate(lines[:-1])
-        if x.lstrip().startswith("|") and _TABLE_RULE.fullmatch(lines[i + 1].strip())
-    ]
-    groups = [[c for c in found if not _unknown(c)], [c for c in found if _unknown(c)]]
-    if len(heads) == 1:
-        groups = [groups[0] + groups[1]]
-    out: list[str] = []
-    skip = False  # 템플릿의 표에 적혀 있던 줄은 버린다
-    for i, line in enumerate(lines):
-        if i in heads:
-            columns = [x.strip() for x in line.strip().strip("|").split("|")]
-            n = heads.index(i)
-            out += [line, lines[i + 1]]
-            for c in groups[n] if n < len(groups) else []:
-                out.append("| " + " | ".join(_cell(c, column) for column in columns) + " |")
-            skip = True
-        elif skip and line.lstrip().startswith("|"):
-            continue
-        else:
-            skip = False
-            for key, value in fills.items():
-                line = line.replace(key, value)
-            out.append(line)
-    if broken:
-        out += ["", f"읽지 못한 후보 파일(머리가 깨졌어요): {', '.join(broken)}"]
-    return "\n".join(out).rstrip() + "\n"
 
 
 def _sha(text: str) -> str:

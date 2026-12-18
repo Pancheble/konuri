@@ -1,4 +1,4 @@
-"""런타임에 붙는 MCP 창구와 정리 만드는 절차."""
+"""런타임에 붙는 MCP 창구와 raw 만드는 절차."""
 
 import argparse
 import functools
@@ -114,10 +114,10 @@ body에는 칸 넷(무슨 일, 왜 재미있나, 근거, 앞뒤)을 `## 칸 이�
 """
 
 
-PROCEDURE = f"""# konuri로 정리 만드는 절차
+PROCEDURE = f"""# konuri로 raw 만드는 절차
 
 너는 편집자를 돕는 에이전트다. 원고를 처음부터 끝까지 읽어 편집자가 쓸 만한 장면을 후보로 쌓는다.
-판단은 에이전트가 하고, 런타임(konuri 도구)은 재료를 내주고, 재고, 검사하고, 보관한다. 정리는 런타임이 후보에서 만든다.
+판단은 에이전트가 하고, 런타임(konuri 도구)은 재료를 내주고, 재고, 검사하고, 보관한다. raw는 런타임이 후보에서 만든다.
 
 {_HOW}
 ## 0. 끊겨도 이어 가기
@@ -213,10 +213,9 @@ read_piece로 1번부터 하나씩 읽는다. 받아쓰기를 따라잡으면 re
    이어 붙은 문서는 서로 어긋나는 말이 있을 때만 고쳐 쓴다. 스트리머 메모리에 같은 것이 이미 있으면 그 문서에 합쳐 쓰고
    원고 쪽을 delete_memory로 지운다. 틀린 문서도 지운다. "모름"으로 둔 후보의 까닭을 그 뒤에 알게 됐으면 문서를 쓰고 후보를 고쳐 채점한다
    (read_memory가 그 문서를 가리키는 후보를 같이 알려 준다. 3번을 맡긴 에이전트가 돌아온 뒤에 고쳐 쓴다).
-5. 정리: write_digest를 부른다. 런타임이 후보 전부를 표로 만든다. 후보를 정리에 다시 받아 적지 않는다.
-   그다음 write_raw를 부른다. 런타임이 찾은 것 전부를 raw 파일 하나(JSON)로 만들고 자리와 개수만 돌려준다.
+5. raw: write_raw를 부른다. 런타임이 찾은 것 전부를 raw 파일 하나(JSON)로 만들고 자리와 개수만 돌려준다.
    raw 파일은 크니 열어 읽지 않는다.
-6. 알리기: 마지막에 read_progress를 다시 불러 정리 파일 경로, raw 파일 경로, 후보 수(candidates, highlights, unknown),
+6. 알리기: 마지막에 read_progress를 다시 불러 raw 파일 경로, 후보 수(candidates, highlights, unknown),
    새로 적은 메모리 문서(new_memory)를 편집자에게 짧게 알린다. 숫자는 직접 세지 말고 돌려준 그대로 말한다.
 
 ## 4. 편집자와 이어 가기
@@ -227,13 +226,13 @@ read_piece로 1번부터 하나씩 읽는다. 받아쓰기를 따라잡으면 re
 - "뭐 더 없어?": 후보가 드문 곳을 요약 나무에서 찾아 read_lines로 다시 읽고 후보를 더한다.
 - 특정 장면을 캐물으면: read_candidate로 후보를 읽고, read_lines로 앞뒤 줄을, read_chat으로 그 시각의 채팅을 본다.
   말만으로 안 보이면 capture로 화면을 본다. 채팅이나 화면이 없는 원고면 그렇다고 말하고 받아쓰기로 답한다.
-- 다시 줄 세우기: 있는 항목이면("케미 순으로") write_digest에 item을 준다. 편집자가 말로만 한 기준("벌칙 순으로")은
-  해당하는 후보에 "임시/벌칙"처럼 임시 항목으로 0~3을 매겨 score_candidates로 적고, write_digest에 그 item을 준다.
+- 다시 줄 세우기: 있는 항목이면("케미 순으로") list_candidates에 item을 주어 읽고 답한다. 편집자가 말로만 한 기준("벌칙 순으로")은
+  해당하는 후보에 "임시/벌칙"처럼 임시 항목으로 0~3을 매겨 score_candidates로 적고, list_candidates에 그 item을 준다.
 - 고치기(구간 늘리기·줄이기): read_candidate로 읽어 write_candidate로 고친다. 점수만 고칠 때는 score_candidates를 쓴다.
-  잘못 넣은 후보는 delete_candidate로 지운다. 고친 뒤 write_digest로 정리를, write_raw로 raw를 맞춘다.
-- 편집자가 쓴 후보와 뺀 후보를 알려 주면("이건 빼 줘"도 뺀 것이다) mark_used로 남긴다. 정리에 표시된다.
+  잘못 넣은 후보는 delete_candidate로 지운다. 고친 뒤 write_raw로 raw를 맞춘다.
+- 편집자가 쓴 후보와 뺀 후보를 알려 주면("이건 빼 줘"도 뺀 것이다) mark_used로 남기고 write_raw로 raw를 맞춘다.
   까닭을 물어서 편집자 메모리에 criteria 문서로 적는다. 다음 원고에서 그것이 기준이 된다.
-- 편집자가 정리 파일이나 후보, 문서를 직접 고쳤다고 거절되면 read_digest, read_candidate, read_memory로 다시 읽고
+- 편집자가 후보나 문서를 직접 고쳤다고 거절되면 read_candidate, read_memory로 다시 읽고
   그 위에 고친다. 편집자가 고친 것을 되돌리지 않는다.
 - 메모리에 무엇을 적었는지 그때그때 편집자에게 알린다. "이거 기억해"는 맞는 자리(스트리머에 대한 것은 streamer,
   편집자가 원하는 것은 editor)와 종류의 문서로 write_memory로 적고, 적었다고 알린다.
@@ -266,7 +265,7 @@ konuri 도구만 쓴다. 대화에 남은 것에 기대지 않고, 읽은 것은
 ## 4. 끝내기
 - 요약 마디를 쓰면 그 조각은 끝이다. 메인이 "맡을 조각이 없을 때까지"라고 했으면 claim_piece를 다시 불러 다음 조각을
   같은 방법으로 읽는다. 그런 말이 없으면 조각 하나만 읽는다.
-- 요약 나무 올리기, 둘씩 견주기, 스트리머 메모리, 정리 쓰기는 메인이 한다. 하지 않는다.
+- 요약 나무 올리기, 둘씩 견주기, 스트리머 메모리, raw 만들기는 메인이 한다. 하지 않는다.
 - 끝나면 한 줄로만 답한다: 읽은 조각 번호와 쓴 후보 수. 후보나 줄거리를 답에 다시 적지 않는다(메인은 도구로 확인한다).
 """
 """조각을 맡은 에이전트의 절차. 메인이 하위 에이전트마다 풀어 쓰면 그만큼 느려져서 도구(piece_guide)로 내준다."""
@@ -291,7 +290,7 @@ def _told(action: Callable[..., Any]) -> Callable[..., Any]:
 def build_server(runtime: Runtime) -> MCPServer:
     """런타임의 공개 인터페이스를 그대로 MCP 도구로 내보낸다. 만든 동작만 붙인다.
 
-    절차는 프롬프트 make_digest로 주고, 프롬프트를 안 띄우는 에이전트도 보도록 서버 안내에도 넣는다.
+    절차는 프롬프트 make_raw로 주고, 프롬프트를 안 띄우는 에이전트도 보도록 서버 안내에도 넣는다.
     """
     server = MCPServer("konuri", instructions=PROCEDURE)
     for action in (
@@ -306,8 +305,6 @@ def build_server(runtime: Runtime) -> MCPServer:
         runtime.write_node,
         runtime.read_node,
         runtime.descend,
-        runtime.read_digest,
-        runtime.write_digest,
         runtime.write_raw,
         runtime.read_source,
         runtime.read_progress,
@@ -348,11 +345,11 @@ def build_server(runtime: Runtime) -> MCPServer:
         return PIECE_GUIDE
 
     @server.prompt(
-        title="정리 만들기", description="원고를 넣고 끝까지 읽어 후보를 쌓고 정리를 만드는 절차"
+        title="raw 만들기", description="원고를 넣고 끝까지 읽어 후보를 쌓고 raw를 만드는 절차"
     )
-    def make_digest(location: str, streamer: str = "") -> str:  # pyright: ignore[reportUnusedFunction]
+    def make_raw(location: str, streamer: str = "") -> str:  # pyright: ignore[reportUnusedFunction]
         who = f" 스트리머는 {streamer}다." if streamer else ""
-        return f"{PROCEDURE}\n이 원고로 정리를 만들어 줘: {location}{who}"
+        return f"{PROCEDURE}\n이 원고로 raw를 만들어 줘: {location}{who}"
 
     return server
 

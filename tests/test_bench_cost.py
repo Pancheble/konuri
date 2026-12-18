@@ -40,7 +40,7 @@ def test_counts_turns_tools_and_compact(tmp_path: Path) -> None:
         _result("b", "2026-12-12T00:00:12Z", "{}"),
         json.dumps({"type": "system", "subtype": "compact_boundary", "written_at": "2026-12-12T00:00:20Z",
                     "compact_metadata": {"pre_tokens": 1500, "post_tokens": 100, "duration_ms": 8000}}),
-        _assistant("c", "2026-12-12T00:00:30Z", "write_digest", {}, 14000, 300),
+        _assistant("c", "2026-12-12T00:00:30Z", "write_raw", {}, 14000, 300),
         _result("c", "2026-12-12T00:00:30Z", "{}"),
         json.dumps({"type": "result", "duration_ms": 30000, "usage": {"output_tokens": 90}}),
     ]  # fmt: skip
