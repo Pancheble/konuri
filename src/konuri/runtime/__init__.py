@@ -572,16 +572,18 @@ class Runtime:
                 self._save_candidate(source_id, dataclasses.replace(found[name], used=mark), False)
 
     def write_raw(self, source_id: str) -> RawFile:
-        """raw 만들기: 원고 하나에서 찾은 것을 빠짐없이 JSON 파일 하나(원고 폴더의 raw.json)로 둔다(ADR-0018).
+        """raw 만들기: 원고 하나에서 찾은 것을 빠짐없이 JSON 파일 하나(원고 폴더의 raw.json)로 둔다(ADR-0018, ADR-0019).
 
-        후보 전부(점수와 상관없이 시작 시각 순), 채점 기준, 요약 나무, 후보마다 구간의 받아쓰기 줄·30초 창·채팅,
-        후보가 가리키는 메모리 문서가 들어간다. 모양은 docs/raw.md에 있다. 모델을 부르지 않는다.
-        부를 때마다 통째로 다시 쓴다. 고칠 것은 후보 파일에서 고친다.
-        돌려주는 것은 파일의 자리와 개수뿐이다(raw 전체는 크다).
+        후보 전부(점수와 상관없이 시작 시각 순), 채점 기준, 요약 나무, 메모리 문서 전부가 들어간다. 원고 폴더에
+        이미 있는 파일(받아쓰기, 채팅, 30초 창, 지난 클립, 캡처, 소리)은 베끼지 않고 가리킨다: 후보마다 구간에 든
+        줄을 파일의 줄 번호 범위로 적는다. 모양은 docs/raw.md에 있다. 모델을 부르지 않는다.
+        부를 때마다 통째로 다시 쓴다(사람이 열어 보게 들여쓴다). 고칠 것은 후보 파일에서 고친다.
+        돌려주는 것은 파일의 자리와 개수뿐이다.
         """
         folder = self.workspace.source_dir(source_id)
         source = self.read_source(source_id)
         lines = self._transcript(source_id)
+        said_in = TRANSCRIPT_FILE if (folder / TRANSCRIPT_FILE).exists() else TRANSCRIPT_PARTIAL
         rows: list[dict[str, Any]] = self._analysis(source_id).measures
         chat = self.read_chat(source_id, -math.inf, math.inf)
         found = sorted(
@@ -609,14 +611,16 @@ class Runtime:
         def entry(c: Candidate) -> dict[str, Any]:
             links = _links(c.body)
             body = _sections(c.body)
-            spoken: list[dict[str, Any]] = []
-            windows: list[dict[str, Any]] = []
-            said: list[dict[str, Any]] = []
+            spoken: list[dict[str, int]] = []
+            windows: list[dict[str, int]] = []
+            said: list[dict[str, int]] = []
             if c.start is not None and c.end is not None:  # 줄 범위가 틀린 후보는 시각이 없다
                 start, end = c.start, c.end
-                spoken = [dataclasses.asdict(x) for x in lines[c.lines.first - 1 : c.lines.last]]
-                windows = [r for r in rows if r["start"] < end and r["end"] > start]
-                said = [dataclasses.asdict(m) for m in chat if start <= _scene_time(m) <= end]
+                spoken = [dataclasses.asdict(c.lines)]
+                windows = _runs(
+                    i for i, r in enumerate(rows, 1) if r["start"] < end and r["end"] > start
+                )
+                said = _runs(i for i, m in enumerate(chat, 1) if start <= _scene_time(m) <= end)
             return {
                 "name": c.name,
                 "lines": dataclasses.asdict(c.lines),
@@ -630,8 +634,10 @@ class Runtime:
                 "people": c.people,
                 "rank": c.rank,
                 "used": c.used,
+                "file": self.workspace.candidate_path(source_id, c.name)
+                .relative_to(folder)
+                .as_posix(),
                 "sections": {k: body.get(k, "").strip() for k in sections},
-                "body": c.body,
                 "categories": c.categories,
                 "highlight": _highlight(c),
                 "unknown": _unknown(c),
@@ -648,11 +654,24 @@ class Runtime:
 
         entries = [entry(c) for c in found]
         wanted = {n for e in entries for n in e["memory"]}
-        memory = [
-            {"place": str(p), **dataclasses.asdict(d, dict_factory=_plain)}
-            for p, d in docs
-            if d.name in wanted
-        ]
+        # 메모리는 스트리머·편집자 자리가 원고 폴더 밖이라 가리키지 않고 담는다. 가리켜지지 않은 문서도 담는다.
+        # ponytail: 스트리머 메모리가 원고를 거듭하며 커지면 raw도 같이 커진다. 문제가 되면 그때 가른다.
+        memory = [{"place": str(p), **dataclasses.asdict(d, dict_factory=_plain)} for p, d in docs]
+
+        def file(name: str, count: int | None = None) -> dict[str, Any] | None:
+            if not (folder / name).exists():
+                return None
+            if count is None:
+                count = sum(1 for _ in open(folder / name, encoding="utf-8"))
+            return {"path": name, "count": count}
+
+        audio = f"{MEDIA_DIR}/{AUDIO_FILE}"
+        # 캡처 이름은 <첫 줄>-<끝 줄>-<장수 상한>이다(capture). 다른 이름의 파일은 런타임이 만든 것이 아니다.
+        captures = sorted(
+            ([int(x) for x in p.stem.split("-")], p)
+            for p in (folder / CAPTURES_DIR).glob("*.png")
+            if re.fullmatch(r"\d+-\d+-\d+", p.stem)
+        )
         tags = Counter(t for c in found for t in c.tags)
         highlights = sum(_highlight(c) for c in found)
         raw = {
@@ -673,13 +692,29 @@ class Runtime:
                 "top": [n.id for n in self.descend(source_id)],
                 "nodes": [when(n) for n in nodes],
             },
+            "files": {
+                "transcript": file(said_in, len(lines)),
+                "chat": file(CHAT_FILE, len(chat)),
+                "measures": file(MEASURES_FILE, len(rows)),
+                "clips": file(CLIPS_FILE),
+                "captions": file(CAPTIONS_FILE),
+                "audio": {"path": audio, "count": None} if (folder / audio).exists() else None,
+                "captures": [
+                    {
+                        "lines": {"first": first, "last": last},
+                        "image": p.relative_to(folder).as_posix(),
+                        "times": p.with_suffix(".json").relative_to(folder).as_posix(),
+                    }
+                    for (first, last, _), p in captures
+                ],
+            },
             "candidates": entries,
             "memory": memory,
             "missing_memory": sorted(wanted - {d.name for _, d in docs}),
             "broken": broken,
         }
         path = folder / RAW_FILE
-        _write_text(path, json.dumps(raw, ensure_ascii=False))
+        _write_text(path, json.dumps(raw, ensure_ascii=False, indent=2) + "\n")
         return RawFile(path, len(found), highlights)
 
     def read_progress(self, source_id: str) -> Progress:
@@ -1892,6 +1927,17 @@ def _highlight(c: Candidate) -> bool:
 def _scene_time(m: ChatMessage) -> float:
     """채팅의 장면 시각. 잰 숫자와 같은 기준이다: 채팅은 25초(LAG) 당기고 후원은 장면의 원인이라 당기지 않는다."""
     return m.time if m.amount is not None else m.time - LAG
+
+
+def _runs(numbers: Iterable[int]) -> list[dict[str, int]]:
+    """늘어나는 줄 번호들을 이어진 범위 `{first, last}`의 목록으로 묶는다."""
+    out: list[dict[str, int]] = []
+    for n in numbers:
+        if out and out[-1]["last"] == n - 1:
+            out[-1]["last"] = n
+        else:
+            out.append({"first": n, "last": n})
+    return out
 
 
 def _plain(items: list[tuple[str, Any]]) -> dict[str, Any]:
