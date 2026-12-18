@@ -10,10 +10,11 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-CONTRACT_VERSION = 2
+CONTRACT_VERSION = 3
 """공개 인터페이스(타입, 도구, 작업 폴더 파일)의 모양이 바뀔 때마다 올리는 숫자. 1단계(v0.2.0)까지는 상수가 없었고 1로 친다.
 
 2: 후보에 나오는 사람(`Candidate.people`)이 더해졌다.
+3: raw(`Runtime.write_raw`, 원고 폴더의 raw.json, `RawFile`)가 더해졌다.
 """
 
 
@@ -298,6 +299,16 @@ class Candidate:
     """
     missing_links: list[str] = field(default_factory=list[str])
     """`[[이름]]`으로 가리켰지만 아직 없는 메모리 문서나 후보. 받아 두지만 나중에 적을 것이다."""
+
+
+@dataclass(frozen=True)
+class RawFile:
+    """만든 raw 파일의 자리와 개수. raw 전체는 크니(채팅까지 담아 수 MB) 돌려주지 않는다(모양은 docs/raw.md)."""
+
+    path: Path
+    candidates: int
+    highlights: int
+    """큰 갈래의 점수가 2 이상인 후보 수."""
 
 
 @dataclass(frozen=True)

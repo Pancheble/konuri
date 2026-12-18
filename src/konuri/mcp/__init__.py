@@ -214,7 +214,9 @@ read_piece로 1번부터 하나씩 읽는다. 받아쓰기를 따라잡으면 re
    원고 쪽을 delete_memory로 지운다. 틀린 문서도 지운다. "모름"으로 둔 후보의 까닭을 그 뒤에 알게 됐으면 문서를 쓰고 후보를 고쳐 채점한다
    (read_memory가 그 문서를 가리키는 후보를 같이 알려 준다. 3번을 맡긴 에이전트가 돌아온 뒤에 고쳐 쓴다).
 5. 정리: write_digest를 부른다. 런타임이 후보 전부를 표로 만든다. 후보를 정리에 다시 받아 적지 않는다.
-6. 알리기: 마지막에 read_progress를 다시 불러 정리 파일 경로, 후보 수(candidates, highlights, unknown),
+   그다음 write_raw를 부른다. 런타임이 찾은 것 전부를 raw 파일 하나(JSON)로 만들고 자리와 개수만 돌려준다.
+   raw 파일은 크니 열어 읽지 않는다.
+6. 알리기: 마지막에 read_progress를 다시 불러 정리 파일 경로, raw 파일 경로, 후보 수(candidates, highlights, unknown),
    새로 적은 메모리 문서(new_memory)를 편집자에게 짧게 알린다. 숫자는 직접 세지 말고 돌려준 그대로 말한다.
 
 ## 4. 편집자와 이어 가기
@@ -228,7 +230,7 @@ read_piece로 1번부터 하나씩 읽는다. 받아쓰기를 따라잡으면 re
 - 다시 줄 세우기: 있는 항목이면("케미 순으로") write_digest에 item을 준다. 편집자가 말로만 한 기준("벌칙 순으로")은
   해당하는 후보에 "임시/벌칙"처럼 임시 항목으로 0~3을 매겨 score_candidates로 적고, write_digest에 그 item을 준다.
 - 고치기(구간 늘리기·줄이기): read_candidate로 읽어 write_candidate로 고친다. 점수만 고칠 때는 score_candidates를 쓴다.
-  잘못 넣은 후보는 delete_candidate로 지운다. 고친 뒤 write_digest로 정리를 맞춘다.
+  잘못 넣은 후보는 delete_candidate로 지운다. 고친 뒤 write_digest로 정리를, write_raw로 raw를 맞춘다.
 - 편집자가 쓴 후보와 뺀 후보를 알려 주면("이건 빼 줘"도 뺀 것이다) mark_used로 남긴다. 정리에 표시된다.
   까닭을 물어서 편집자 메모리에 criteria 문서로 적는다. 다음 원고에서 그것이 기준이 된다.
 - 편집자가 정리 파일이나 후보, 문서를 직접 고쳤다고 거절되면 read_digest, read_candidate, read_memory로 다시 읽고
@@ -306,6 +308,7 @@ def build_server(runtime: Runtime) -> MCPServer:
         runtime.descend,
         runtime.read_digest,
         runtime.write_digest,
+        runtime.write_raw,
         runtime.read_source,
         runtime.read_progress,
         runtime.mark_used,

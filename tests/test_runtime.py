@@ -181,6 +181,7 @@ def test_mcp_tools_are_wired(tmp_path: Path, sample: Path) -> None:
                 "descend",
                 "read_digest",
                 "write_digest",
+                "write_raw",
                 "read_source",
                 "read_progress",
                 "mark_used",

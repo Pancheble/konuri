@@ -16,6 +16,7 @@ import threading
 import time
 import wave
 from collections import Counter
+from datetime import UTC, datetime
 from itertools import takewhile
 from collections.abc import Callable, Collection, Generator, Iterable, Sequence
 from pathlib import Path
@@ -23,6 +24,7 @@ from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from konuri.contract import (
+    CONTRACT_VERSION,
     Candidate,
     Capture,
     ChatMessage,
@@ -36,6 +38,7 @@ from konuri.contract import (
     Piece,
     Progress,
     QueryResult,
+    RawFile,
     Reading,
     RubricItem,
     SearchResult,
@@ -69,6 +72,7 @@ from konuri.contract.workspace import (
     JOB_LOCK,
     MEASURES_FILE,
     MEDIA_DIR,
+    RAW_FILE,
     SOURCE_FILE,
     TRANSCRIPT_FILE,
     TRANSCRIPT_PARTIAL,
@@ -79,7 +83,7 @@ from konuri.contract.workspace import (
 )
 from konuri.materials import extract_audio
 from konuri.materials.capture import montage, scene_changes, write_png
-from konuri.materials.signals import NEARBY, SIGNALS, Analysis, loudness, split_pieces
+from konuri.materials.signals import LAG, NEARBY, SIGNALS, Analysis, loudness, split_pieces
 from konuri.runtime.query import query
 
 PIECE_TOKENS = 8000
@@ -630,6 +634,117 @@ class Runtime:
             return None
         return self.write_digest(source_id)
 
+    def write_raw(self, source_id: str) -> RawFile:
+        """raw 만들기: 원고 하나에서 찾은 것을 빠짐없이 JSON 파일 하나(원고 폴더의 raw.json)로 둔다(ADR-0018).
+
+        후보 전부(점수와 상관없이 시작 시각 순), 채점 기준, 요약 나무, 후보마다 구간의 받아쓰기 줄·30초 창·채팅,
+        후보가 가리키는 메모리 문서가 들어간다. 모양은 docs/raw.md에 있다. 모델을 부르지 않는다.
+        부를 때마다 통째로 다시 쓴다. 고칠 것은 후보 파일에서 고친다.
+        돌려주는 것은 파일의 자리와 개수뿐이다(raw 전체는 크다).
+        """
+        folder = self.workspace.source_dir(source_id)
+        source = self.read_source(source_id)
+        lines = self._transcript(source_id)
+        rows: list[dict[str, Any]] = self._analysis(source_id).measures
+        chat = self.read_chat(source_id, -math.inf, math.inf)
+        found = sorted(
+            self._filled(source_id), key=lambda c: (_or(c.start, math.inf), c.lines.first, c.name)
+        )
+        broken = self._candidate_files(source_id)[1]
+        nodes = [
+            self.read_node(source_id, p.stem)
+            for p in self.workspace.node_path(source_id, "_").parent.glob("*.json")
+        ]
+        nodes.sort(key=lambda n: (n.lines.first, -n.lines.last, n.id))
+        leaves = [n for n in nodes if not n.children]
+        names = {c.name for c in found}
+        docs = [
+            (p, d)
+            for p in self._places(source_id)
+            for _, d in self._docs(self._memory_dir(source_id, p), p)
+        ]
+        sections = list(_sections(self._candidate_template()))
+
+        def when(n: SummaryNode) -> dict[str, Any]:
+            first, last = lines[n.lines.first - 1], lines[min(n.lines.last, len(lines)) - 1]
+            return {**dataclasses.asdict(n), "start": first.start, "end": last.end}
+
+        def entry(c: Candidate) -> dict[str, Any]:
+            links = _links(c.body)
+            body = _sections(c.body)
+            spoken: list[dict[str, Any]] = []
+            windows: list[dict[str, Any]] = []
+            said: list[dict[str, Any]] = []
+            if c.start is not None and c.end is not None:  # 줄 범위가 틀린 후보는 시각이 없다
+                start, end = c.start, c.end
+                spoken = [dataclasses.asdict(x) for x in lines[c.lines.first - 1 : c.lines.last]]
+                windows = [r for r in rows if r["start"] < end and r["end"] > start]
+                said = [dataclasses.asdict(m) for m in chat if start <= _scene_time(m) <= end]
+            return {
+                "name": c.name,
+                "lines": dataclasses.asdict(c.lines),
+                "start": c.start,
+                "end": c.end,
+                "link": c.link,
+                "tags": c.tags,
+                "scores": c.scores,
+                "no_match": c.no_match,
+                "quote": c.quote,
+                "people": c.people,
+                "rank": c.rank,
+                "used": c.used,
+                "sections": {k: body.get(k, "").strip() for k in sections},
+                "body": c.body,
+                "categories": c.categories,
+                "highlight": _highlight(c),
+                "unknown": _unknown(c),
+                "measures": c.measures,
+                "node": next(
+                    (n.id for n in leaves if n.lines.first <= c.lines.first <= n.lines.last), None
+                ),
+                "transcript": spoken,
+                "windows": windows,
+                "chat": said,
+                "memory": sorted(links - names),
+                "candidate_links": sorted(links & names),
+            }
+
+        entries = [entry(c) for c in found]
+        wanted = {n for e in entries for n in e["memory"]}
+        memory = [
+            {"place": str(p), **dataclasses.asdict(d, dict_factory=_plain)}
+            for p, d in docs
+            if d.name in wanted
+        ]
+        tags = Counter(t for c in found for t in c.tags)
+        highlights = sum(_highlight(c) for c in found)
+        raw = {
+            "version": CONTRACT_VERSION,
+            "made_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            "source": {
+                **dataclasses.asdict(source),
+                "duration": _duration(folder / MEDIA_DIR / AUDIO_FILE, lines),
+            },
+            "counts": {
+                "candidates": len(found),
+                "highlights": highlights,
+                "unknown": sum(_unknown(c) for c in found),
+            },
+            "tags": dict(sorted(tags.items(), key=lambda x: (-x[1], x[0]))),
+            "rubric": [_rubric_entry(i) for i in self.read_rubric()],
+            "flow": {
+                "top": [n.id for n in self.descend(source_id)],
+                "nodes": [when(n) for n in nodes],
+            },
+            "candidates": entries,
+            "memory": memory,
+            "missing_memory": sorted(wanted - {d.name for _, d in docs}),
+            "broken": broken,
+        }
+        path = folder / RAW_FILE
+        _write_text(path, json.dumps(raw, ensure_ascii=False))
+        return RawFile(path, len(found), highlights)
+
     def _digest_template(self) -> str:
         """정리 템플릿. 작업 폴더에 없으면 기본 파일을 넣어 준다. 편집자가 고친 것을 따른다."""
         path = self.workspace.digest_template_path()
@@ -679,7 +794,7 @@ class Runtime:
             next_piece=next_piece,
             next_candidates=waiting,
             candidates=len(found),
-            highlights=sum(max(_categories(c.scores).values(), default=0) >= 2 for c in found),
+            highlights=sum(_highlight(c) for c in found),
             unknown=sum(_unknown(c) for c in found),
             ranked=sum(c.rank is not None for c in found),
             top_node=top[0].id if whole else None,
@@ -1857,6 +1972,37 @@ def _score(c: Candidate, item: str | None) -> int | None:
     if "/" in item:
         return c.scores.get(item)
     return max((v for k, v in c.scores.items() if k.split("/", 1)[0] == item), default=None)
+
+
+def _highlight(c: Candidate) -> bool:
+    """하이라이트: 큰 갈래의 점수가 2 이상인 후보."""
+    return max(_categories(c.scores).values(), default=0) >= 2
+
+
+def _scene_time(m: ChatMessage) -> float:
+    """채팅의 장면 시각. 잰 숫자와 같은 기준이다: 채팅은 25초(LAG) 당기고 후원은 장면의 원인이라 당기지 않는다."""
+    return m.time if m.amount is not None else m.time - LAG
+
+
+def _plain(items: list[tuple[str, Any]]) -> dict[str, Any]:
+    """메모리 문서를 raw에 넣을 때 읽을 때만 채우는 칸(linked_from, candidates)을 뺀다."""
+    return {k: v for k, v in items if k not in {"linked_from", "candidates"}}
+
+
+def _rubric_entry(item: RubricItem) -> dict[str, Any]:
+    """채점 기준 항목: 뜻(첫 `## ` 앞의 글, 제목 줄은 뺀다)과 단계마다의 문장(`## 0`~`## 3`)."""
+    head = "\n".join(takewhile(lambda x: not x.startswith("## "), item.text.splitlines()))
+    meaning = "\n".join(x for x in head.splitlines() if not x.startswith("# ")).strip()
+    levels = {k: v.strip() for k, v in _sections(item.text).items()}
+    return {"category": item.category, "name": item.name, "meaning": meaning, "levels": levels}
+
+
+def _duration(audio: Path, lines: Sequence[TranscriptLine]) -> float | None:
+    """원고 길이(초): 뽑은 소리의 길이. 소리 파일이 없으면 마지막 받아쓰기 줄의 끝, 줄도 없으면 None."""
+    if audio.exists():
+        with wave.open(str(audio), "rb") as w:
+            return w.getnframes() / w.getframerate()
+    return lines[-1].end if lines else None
 
 
 def _unknown(c: Candidate) -> bool:
