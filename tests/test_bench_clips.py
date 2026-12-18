@@ -118,7 +118,7 @@ def test_a_candidate_stands_where_its_quote_is() -> None:
     assert "| 3점 | 1 | 1/3 (33%) |" in public and "| 3점 | 2 | 2/3 (67%) |" in public
     assert "## 후보 구간에만 걸린 클립 (1곳)\n\n- 120~180초 (0:02:00): 가장 높은 후보 3점" in public
     assert "## 후보가 없는 클립 (1곳)\n\n- 900~930초" in public
-    assert "## 정리에만 있는 하이라이트 (0개)" in public  # 구간 전체로 본다
+    assert "## 클립과 겹치지 않는 highlight (0개)" in public  # 구간 전체로 본다
 
 
 def test_chance_is_what_random_candidates_would_catch() -> None:

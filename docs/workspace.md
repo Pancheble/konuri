@@ -1,71 +1,71 @@
 # 작업 폴더 구조
 
-런타임은 편집자 컴퓨터에서 돌고 재료, 후보, 메모리, raw를 작업 폴더에 파일로 둔다(ADR-0002). 데이터베이스는 쓰지 않는다. 코드에서는 `konuri.contract.workspace`가 이 구조를 따른다. 여기를 바꾸면 그쪽도 같이 고친다.
+runtime은 editor 컴퓨터에서 돌고 materials, candidate, memory, raw를 작업 폴더에 파일로 둔다(ADR-0002). 데이터베이스는 쓰지 않는다. 코드에서는 `konuri.contract.workspace`가 이 구조를 따른다. 여기를 바꾸면 그쪽도 같이 고친다.
 
 ```text
 <작업 폴더>/
   sources/
-    <원고 id>/            원고마다 폴더 하나
-      source.json         원고 정보(주소나 파일 경로, 스트리머, 플랫폼 주소면 플랫폼과 채널. 주소 원고의 스트리머는 말해 주지 않으면 채널 이름)
+    <source id>/            source마다 폴더 하나
+      source.json         source 정보(주소나 파일 경로, streamer, 플랫폼 주소면 플랫폼과 채널. 주소 source의 streamer는 말해 주지 않으면 채널 이름)
       job.json            작업 상태
       job.lock            작업을 돌리는 프로세스가 잡는 잠금
       media/              가져온 영상과 소리
         audio.wav         뽑은 소리(16kHz 모노)
         audio.wav.asr.jsonl  받아쓰는 동안 덩어리마다 받아쓴 단어(끊겼다 다시 돌면 여기서 잇는다. 다 쓰면 지운다)
-      transcript.jsonl    받아쓰기 줄, 한 줄에 하나
+      transcript.jsonl    transcript 줄, 한 줄에 하나
       transcript.partial.jsonl  받아쓰는 동안 굳은 줄(번호와 내용은 끝난 transcript.jsonl과 같다. 끝나면 지운다)
-      captions.jsonl      유튜브가 영상에 붙여 둔 한국어 자막, 한 줄에 하나(`start`, `end`, `text`). 유튜브 주소 원고에 자막이 있을 때만 있고, 어느 쪽인지는 `source.json`의 `captions`(`manual` 사람이 올린 것, `auto` 자동)에 남는다. 원고를 넣을 때 `captions_as_transcript`를 켜면 `transcript.jsonl`을 이것으로 만든다(기본은 끔). 자막이 분당 2줄 미만이면(드문 자막) 쓰지 않고 엔진으로 받아쓰며, 작업 상태에 그렇다고 남긴다. 이 파일은 그대로 둔다
-      chat.jsonl          채팅, 한 줄에 하나(원고의 재생 시각이 붙는다. 채팅이 없는 원고는 없다)
-      measures.jsonl      런타임이 30초마다 잰 숫자, 한 줄에 하나(아래 "잰 숫자". `query` 도구가 있으면 `measures` 표로 올린다)
-      summary/            요약 나무 마디, 마디마다 <마디 id>.json
+      captions.jsonl      유튜브가 영상에 붙여 둔 한국어 captions, 한 줄에 하나(`start`, `end`, `text`). 유튜브 주소 source에 captions가 있을 때만 있고, 어느 쪽인지는 `source.json`의 `captions`(`manual` 사람이 올린 것, `auto` 자동)에 남는다. source를 넣을 때 `captions_as_transcript`를 켜면 `transcript.jsonl`을 이것으로 만든다(기본은 끔). captions가 분당 2줄 미만이면(드문 captions) 쓰지 않고 엔진으로 받아쓰며, 작업 상태에 그렇다고 남긴다. 이 파일은 그대로 둔다
+      chat.jsonl          chat, 한 줄에 하나(source의 재생 시각이 붙는다. chat이 없는 source는 없다)
+      measures.jsonl      runtime이 30초마다 잰 숫자, 한 줄에 하나(아래 "잰 숫자". `query` 도구가 있으면 `measures` 표로 올린다)
+      summary/            summary tree 마디, 마디마다 <마디 id>.json
       captures/           화면 캡처 모음(<첫 줄>-<끝 줄>-<장수 상한>.png와 시각 .json)
-      clips.jsonl         지난 클립, 한 줄에 하나(제목, 만든 날, 길이, 그 구간의 채팅. 스트리머 메모리가 비어 있을 때 받아 둔다. 이 원고에서 나온 클립은 없다)
-      raw.json            raw: 찾은 것을 빠짐없이 닿게 하는 JSON 하나. 이 폴더의 다른 파일은 베끼지 않고 가리킨다(런타임이 write_raw로 통째로 다시 만든다. 모양은 docs/raw.md)
-      memory/             원고 메모리, 문서마다 <이름>.md 하나
-      candidates/         후보, 후보마다 <이름>.md 하나(옆에 <이름>.md.seen, 나눠 읽으면 <이름>.md.seen.<reader>도)
-      claims/             맡은 조각, 조각마다 <조각 번호> 하나(안에 맡은 에이전트의 이름. 여러 에이전트가 나눠 읽을 때만 생긴다)
+      clips.jsonl         지난 clip, 한 줄에 하나(제목, 만든 날, 길이, 그 구간의 chat. streamer memory가 비어 있을 때 받아 둔다. 이 source에서 나온 clip은 없다)
+      raw.json            raw: 찾은 것을 빠짐없이 닿게 하는 JSON 하나. 이 폴더의 다른 파일은 베끼지 않고 가리킨다(runtime이 write_raw로 통째로 다시 만든다. 모양은 docs/raw.md)
+      memory/             source memory, 문서마다 <이름>.md 하나
+      candidates/         candidate, candidate마다 <이름>.md 하나(옆에 <이름>.md.seen, 나눠 읽으면 <이름>.md.seen.<reader>도)
+      claims/             맡은 piece, piece마다 <piece 번호> 하나(안에 맡은 agent의 이름. 여러 agent가 나눠 읽을 때만 생긴다)
   streamers/
-    <스트리머>/
-      memory/             스트리머 메모리, 문서마다 <이름>.md 하나
-      editor/             편집자 메모리(이 스트리머의 원고에서 편집자가 원하는 것), 문서마다 <이름>.md 하나
+    <streamer>/
+      memory/             streamer memory, 문서마다 <이름>.md 하나
+      editor/             editor memory(이 streamer의 source에서 editor가 원하는 것), 문서마다 <이름>.md 하나
   templates/
-    memory/               메모리 문서의 종류마다 템플릿 하나(person.md, term.md, criteria.md, thread.md)
-    candidate.md          후보 템플릿(기본 칸: 무슨 일, 왜 재미있나, 근거, 앞뒤)
+    memory/               memory 문서의 종류마다 템플릿 하나(person.md, term.md, criteria.md, thread.md)
+    candidate.md          candidate 템플릿(기본 칸: 무슨 일, 왜 재미있나, 근거, 앞뒤)
     rubric/
-      <큰 갈래>/          채점 기준의 큰 갈래(기본: 웃김, 사건, 케미, 이야기)
+      <큰 갈래>/          rubric의 큰 갈래(기본: 웃김, 사건, 케미, 이야기)
         <항목>.md         작은 항목 하나: 뜻과 0~3 단계마다 한 문장
 ```
 
-- 원고 id는 주소나 파일 경로에서 만든다(`source_id`). 같은 원고를 다시 넣으면 같은 폴더를 쓰고, 이미 뽑은 재료를 다시 쓴다.
-- 후보와 메모리는 마크다운이라 편집자가 직접 열어 고친다. raw는 런타임이 후보에서 만든 것이라, 남길 것은 후보 파일에서 고친다(raw를 직접 고쳐도 다음에 만들 때 덮어쓴다).
-- 받는 쪽(형식 플러그인, 웹 화면, API)은 원고 폴더를 통째로 받는다(ADR-0019). raw가 가리키는 파일(`transcript.jsonl`, `chat.jsonl`, `measures.jsonl`, `clips.jsonl`, `captions.jsonl`, `media/audio.wav`, `captures/`, `candidates/`)의 모양과 줄 순서는 받는 쪽과의 약속이라, 바꾸면 `CONTRACT_VERSION`을 올리고 docs/raw.md도 고친다. 나머지 파일은 약속이 아니다.
-- 1단계에서 만든 작업 폴더에는 정리 파일(`digest.md`, `digest.seen`)과 정리 템플릿(`templates/digest.md`)이 남아 있을 수 있다. 런타임은 이것들을 지우지도 읽지도 않는다(#114).
-- 받아쓰기 원문(`transcript.jsonl`)은 자동으로 고치지 않는다(ADR-0006).
-- 메모리 문서는 머리(`---` 사이)에 `name`, `kind`, `description`이 있고, 스트리머 메모리와 편집자 메모리의 문서는 `source`(그 문서를 처음 적은 원고 id. 원고 메모리에서 올린 문서면 원래 원고)가 더 있다. 본문은 종류의 템플릿에 있는 칸(`## 칸 이름`)을 다 채운다. 런타임은 템플릿 파일에서 칸을 읽어 검사하니, 편집자가 템플릿을 고치면 검사가 따라 바뀐다. 템플릿이 없으면 런타임이 기본 파일을 넣는다.
-- 메모리 문서 옆의 `<이름>.md.seen`은 런타임이 마지막으로 쓰거나 읽은 문서의 sha256이다. 편집자가 직접 고치거나 지운 문서를 덮어쓰지 않으려고 둔다.
-- 후보 파일은 머리(`---` 사이)에 `name`, `lines`(받아쓰기 줄 범위, 예: `12~15`), `tags`(쉼표로 가른다), `scores`(`웃김/수위=2, 사건/방송 사고·버그=1`)가 있고, 있으면 `no_match`(맞는 항목 없음의 말), `quote`(인용), `people`(나오는 사람: 메모리 `person` 문서 이름, 쉼표로 가른다. 짐작이라 모르면 비운다. 칸이 없는 옛 후보도 읽힌다. `merge_memory`로 문서를 합치면 이 이름도 바뀐다), `rank`(둘씩 견줘 남긴 위쪽 순서, 1이 맨 위), `used`(편집자의 판정: `씀`이나 `뺌`)가 있다. 편집자가 말로만 한 기준은 채점 기준에 파일이 없어도 `임시/<이름>`으로 점수를 적는다. `time`과 `link`는 런타임이 줄 범위에서 채워 보여 주려고 적을 뿐 읽지 않는다. 본문은 후보 템플릿의 칸(`## 칸 이름`)을 다 채운다. 메모리처럼 템플릿 파일에서 칸을 읽어 검사하고, 옆의 `.seen`으로 편집자가 고친 파일을 덮어쓰지 않는다. 나눠 읽을 때 `reader`를 준 에이전트의 읽은 표시는 `.seen.<reader>`로 따로 두어서, 다른 에이전트가 쓰거나 고친 후보를 읽지 않고 덮지 못한다(ADR-0015). 후보 이름에는 `.md.seen`을 넣지 않는다(읽은 표시 파일과 이름이 겹친다). 후보 폴더에서 이름에 `.md.seen`이 든 파일은 읽은 표시로 보고 후보 목록에 넣지 않는다. 이름이 같은 후보가 이미 있는데 줄 범위가 겹치지 않으면 다른 장면으로 보고 쓰지 않는다(여러 에이전트가 다른 장면에 같은 이름을 붙였을 때 앞 후보를 잃지 않도록). 머리를 읽을 수 없게 된 후보 파일은 건너뛰고, 어느 파일인지를 진행 상황(`read_progress`)과 raw의 `broken`에 알려 준다.
-- 채점 기준은 `templates/rubric/<큰 갈래>/<항목>.md`이고 후보의 점수에는 `<큰 갈래>/<항목>`으로 쓴다. `rubric/` 폴더가 없을 때만 런타임이 기본 파일을 넣으니, 편집자가 항목 파일을 지우거나 더한 것은 그대로 남는다. 큰 갈래의 점수와 후보 구간에서 잰 숫자(`measures.jsonl`에서 모은 것)는 파일에 적지 않고 읽을 때 런타임이 낸다.
+- source id는 주소나 파일 경로에서 만든다(`source_id`). 같은 source를 다시 넣으면 같은 폴더를 쓰고, 이미 뽑은 materials를 다시 쓴다.
+- candidate와 memory는 마크다운이라 editor가 직접 열어 고친다. raw는 runtime이 candidate에서 만든 것이라, 남길 것은 candidate 파일에서 고친다(raw를 직접 고쳐도 다음에 만들 때 덮어쓴다).
+- 받는 쪽(형식 plugin, 웹 화면, API)은 source 폴더를 통째로 받는다(ADR-0019). raw가 가리키는 파일(`transcript.jsonl`, `chat.jsonl`, `measures.jsonl`, `clips.jsonl`, `captions.jsonl`, `media/audio.wav`, `captures/`, `candidates/`)의 모양과 줄 순서는 받는 쪽과의 약속이라, 바꾸면 `CONTRACT_VERSION`을 올리고 docs/raw.md도 고친다. 나머지 파일은 약속이 아니다.
+- 1단계에서 만든 작업 폴더에는 정리 파일(`digest.md`, `digest.seen`)과 정리 템플릿(`templates/digest.md`)이 남아 있을 수 있다. runtime은 이것들을 지우지도 읽지도 않는다(#114).
+- transcript 원문(`transcript.jsonl`)은 자동으로 고치지 않는다(ADR-0006).
+- memory 문서는 머리(`---` 사이)에 `name`, `kind`, `description`이 있고, streamer memory와 editor memory의 문서는 `source`(그 문서를 처음 적은 source id. source memory에서 올린 문서면 원래 source)가 더 있다. 본문은 종류의 템플릿에 있는 칸(`## 칸 이름`)을 다 채운다. runtime은 템플릿 파일에서 칸을 읽어 검사하니, editor가 템플릿을 고치면 검사가 따라 바뀐다. 템플릿이 없으면 runtime이 기본 파일을 넣는다.
+- memory 문서 옆의 `<이름>.md.seen`은 runtime이 마지막으로 쓰거나 읽은 문서의 sha256이다. editor가 직접 고치거나 지운 문서를 덮어쓰지 않으려고 둔다.
+- candidate 파일은 머리(`---` 사이)에 `name`, `lines`(transcript 줄 범위, 예: `12~15`), `tags`(쉼표로 가른다), `scores`(`웃김/수위=2, 사건/방송 사고·버그=1`)가 있고, 있으면 `no_match`(맞는 항목 없음의 말), `quote`(인용), `people`(나오는 사람: memory `person` 문서 이름, 쉼표로 가른다. 짐작이라 모르면 비운다. 칸이 없는 옛 candidate도 읽힌다. `merge_memory`로 문서를 합치면 이 이름도 바뀐다), `rank`(둘씩 견줘 남긴 위쪽 순서, 1이 맨 위), `used`(editor의 판정: `씀`이나 `뺌`)가 있다. editor가 말로만 한 기준은 rubric에 파일이 없어도 `임시/<이름>`으로 score를 적는다. `time`과 `link`는 runtime이 줄 범위에서 채워 보여 주려고 적을 뿐 읽지 않는다. 본문은 candidate 템플릿의 칸(`## 칸 이름`)을 다 채운다. memory처럼 템플릿 파일에서 칸을 읽어 검사하고, 옆의 `.seen`으로 editor가 고친 파일을 덮어쓰지 않는다. 나눠 읽을 때 `reader`를 준 agent의 읽은 표시는 `.seen.<reader>`로 따로 두어서, 다른 agent가 쓰거나 고친 candidate를 읽지 않고 덮지 못한다(ADR-0015). candidate 이름에는 `.md.seen`을 넣지 않는다(읽은 표시 파일과 이름이 겹친다). candidate 폴더에서 이름에 `.md.seen`이 든 파일은 읽은 표시로 보고 candidate 목록에 넣지 않는다. 이름이 같은 candidate가 이미 있는데 줄 범위가 겹치지 않으면 다른 scene으로 보고 쓰지 않는다(여러 agent가 다른 scene에 같은 이름을 붙였을 때 앞 candidate를 잃지 않도록). 머리를 읽을 수 없게 된 candidate 파일은 건너뛰고, 어느 파일인지를 진행 상황(`read_progress`)과 raw의 `broken`에 알려 준다.
+- rubric은 `templates/rubric/<큰 갈래>/<항목>.md`이고 candidate의 score에는 `<큰 갈래>/<항목>`으로 쓴다. `rubric/` 폴더가 없을 때만 runtime이 기본 파일을 넣으니, editor가 항목 파일을 지우거나 더한 것은 그대로 남는다. 큰 갈래의 score와 candidate 구간에서 잰 숫자(`measures.jsonl`에서 모은 것)는 파일에 적지 않고 읽을 때 runtime이 낸다.
 - 목차는 파일로 두지 않고 읽을 때마다 문서의 머리에서 만든다.
-- 여러 에이전트가 조각을 나눠 읽을 때(ADR-0015) 조각은 `claims/<조각 번호>` 파일을 없을 때만 만들어서 맡는다. 그래서 같은 조각을 둘이 맡지 못한다. 맡은 조각은 요약 나무의 맨 아래 마디가 그 줄을 다 덮으면 읽은 것이고, 그 전에는 읽는 중으로 본다. 맡은 에이전트가 죽어도 파일은 남고, 다른 에이전트가 번호를 줘서 넘겨받으면 이름이 바뀐다.
-- 후보 폴더와 메모리 폴더(원고, 스트리머, 편집자)에는 잠금 파일 `.lock`이 생긴다. 런타임이 문서를 읽고 고쳐 쓰는 동안 잡아서, 여러 에이전트(스레드든, 에이전트마다 따로 띄운 런타임이든)의 쓰기가 섞이지 않게 한다. 도는 중이 아닐 때만 지워도 된다(도는 중에 지우면 잠금이 둘로 갈려 쓰기가 섞일 수 있다).
-- 런타임은 파일을 `<이름>.<프로세스>.<스레드>.part`에 다 쓴 뒤 바꿔 끼운다. 쓰다 죽으면 `.part` 파일이 남을 수 있고, 지워도 된다.
-- 원고 id와 요약 나무 마디 id는 파일 이름이 되므로 `/`, `\`, `..`를 받지 않는다. 스트리머 이름과 메모리 문서 이름은 `/`를 `∕`(U+2215)로, `\`를 `＼`(U+FF3C)로 바꿔 파일 이름에 쓴다(`..`와 빈 이름은 받지 않는다).
+- 여러 agent가 piece를 나눠 읽을 때(ADR-0015) piece는 `claims/<piece 번호>` 파일을 없을 때만 만들어서 맡는다. 그래서 같은 piece를 둘이 맡지 못한다. 맡은 piece는 summary tree의 맨 아래 마디가 그 줄을 다 덮으면 읽은 것이고, 그 전에는 읽는 중으로 본다. 맡은 agent가 죽어도 파일은 남고, 다른 agent가 번호를 줘서 넘겨받으면 이름이 바뀐다.
+- candidate 폴더와 memory 폴더(source, streamer, editor)에는 잠금 파일 `.lock`이 생긴다. runtime이 문서를 읽고 고쳐 쓰는 동안 잡아서, 여러 agent(스레드든, agent마다 따로 띄운 runtime이든)의 쓰기가 섞이지 않게 한다. 도는 중이 아닐 때만 지워도 된다(도는 중에 지우면 잠금이 둘로 갈려 쓰기가 섞일 수 있다).
+- runtime은 파일을 `<이름>.<프로세스>.<스레드>.part`에 다 쓴 뒤 바꿔 끼운다. 쓰다 죽으면 `.part` 파일이 남을 수 있고, 지워도 된다.
+- source id와 summary tree 마디 id는 파일 이름이 되므로 `/`, `\`, `..`를 받지 않는다. streamer 이름과 memory 문서 이름은 `/`를 `∕`(U+2215)로, `\`를 `＼`(U+FF3C)로 바꿔 파일 이름에 쓴다(`..`와 빈 이름은 받지 않는다).
 
-## 채팅의 열
+## chat의 열
 
-`chat.jsonl` 한 줄은 `time`(원고의 재생 시각, 초), `author`(닉네임, 없으면 시청자 id), `text`, `amount`다. `amount`는 후원 크기이고 후원이 아니면 `null`이다. 단위가 플랫폼마다 달라서 치지직은 원, 숲은 별풍선 개수다(`docs/platforms/names.md`). `amount`가 없는 옛 파일도 그대로 읽는다.
+`chat.jsonl` 한 줄은 `time`(source의 재생 시각, 초), `author`(닉네임, 없으면 시청자 id), `text`, `amount`다. `amount`는 후원 크기이고 후원이 아니면 `null`이다. 단위가 플랫폼마다 달라서 치지직은 원, 숲은 별풍선 개수다(`docs/platforms/names.md`). `amount`가 없는 옛 파일도 그대로 읽는다.
 
 ## 잰 숫자
 
-`measures.jsonl`은 런타임이 받아쓰기를 마칠 때와 받아쓰기, 채팅, 소리 파일이 바뀐 뒤 신호를 다시 계산할 때 쓴다(`konuri.materials.signals`). 한 줄이 30초 창 하나다. 평소값은 앞뒤 10분의 움직이는 중앙값이다(ADR-0013).
+`measures.jsonl`은 runtime이 transcript를 마칠 때와 transcript, chat, 소리 파일이 바뀐 뒤 signal을 다시 계산할 때 쓴다(`konuri.materials.signals`). 한 줄이 30초 창 하나다. 평소값은 앞뒤 10분의 움직이는 중앙값이다(ADR-0013).
 
 | 열 | 뜻 |
 |---|---|
-| `start`, `end` | 창의 장면 시각(초). 채팅은 장면보다 늦으니 채팅 시각에서 25초 당겨 센다. 후원은 장면의 원인이라 당기지 않는다 |
-| `chatters`, `chatters_usual` | 채팅을 올린 사람 수(창 안에서 한 사람은 한 번)와 그 평소값 |
+| `start`, `end` | 창의 scene 시각(초). chat은 scene보다 늦으니 chat 시각에서 25초 당겨 센다. 후원은 scene의 원인이라 당기지 않는다 |
+| `chatters`, `chatters_usual` | chat을 올린 사람 수(창 안에서 한 사람은 한 번)와 그 평소값 |
 | `donations`, `donations_usual` | 후원 건수와 그 평소값 |
 | `donation_amount` | 창 안 후원 크기의 합. 단위는 `chat.jsonl`의 `amount`와 같다 |
 | `donation_size_usual` | 창 앞뒤 10분 안 후원 하나의 보통 크기(중앙값). 근처에 후원이 없으면 `null` |
 | `loudness`, `loudness_usual` | 창에서 가장 큰 1초의 크기(dBFS, 소리가 없으면 -100)와 그 평소값 |
 
-채팅이 없는 원고는 채팅과 후원 열이 `null`이고, 소리가 끝난 뒤의 창은 소리 열이 `null`이다.
+chat이 없는 source는 chat과 후원 열이 `null`이고, 소리가 끝난 뒤의 창은 소리 열이 `null`이다.

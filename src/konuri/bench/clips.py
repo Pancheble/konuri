@@ -195,7 +195,7 @@ class Comparison:
     """잡은 클립 묶음과, 그것을 잡은 후보 가운데 가장 높은 점수."""
     missed: list[Span]
     only: list[Candidate]
-    """정리에만 있는 하이라이트: 2점 이상인데 어느 클립과도 겹치지 않는 후보."""
+    """클립과 겹치지 않는 highlight: 2점 이상인데 어느 클립과도 겹치지 않는 후보."""
     items: dict[str, list[tuple[int, int]]]
     """항목마다 점수 0~3의 (클립과 겹친 후보 수, 후보 수). 큰 갈래와 "가장 높은 점수"도 있다."""
     evidence: dict[str, tuple[tuple[int, int], tuple[int, int]]]
@@ -288,7 +288,7 @@ def report(found: Comparison, names: bool = False, wide: Comparison | None = Non
     """대 본 결과를 마크다운으로. names를 켜면 클립 제목과 후보 이름도 적는다(레포에는 끈 것만 넣는다).
 
     wide를 주면 found는 인용한 줄의 앞뒤로 센 것이고 wide는 후보 구간 전체로 센 것이다. 구간 전체의 표를 같이 적고,
-    놓친 클립을 후보 구간에만 걸린 것과 후보가 없는 것으로 나누고, 정리에만 있는 하이라이트는 구간 전체로 본다.
+    놓친 클립을 후보 구간에만 걸린 것과 후보가 없는 것으로 나누고, 클립과 겹치지 않는 highlight는 구간 전체로 본다.
     """
 
     def where(s: Span) -> str:
@@ -338,7 +338,7 @@ def report(found: Comparison, names: bool = False, wide: Comparison | None = Non
         out += ["", f"## 후보가 없는 클립 ({len(none)}곳)", ""]
         out += [f"- {where(g)}" for g in none]
     only = (wide or found).only
-    out += ["", f"## 정리에만 있는 하이라이트 ({len(only)}개)", ""]
+    out += ["", f"## 클립과 겹치지 않는 highlight ({len(only)}개)", ""]
     out += [
         f"- {where(_span(c))}: {_top(c)}점" + (f" {c.link}" if names and c.link else "")
         for c in only
