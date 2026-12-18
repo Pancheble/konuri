@@ -187,8 +187,6 @@ def test_temporary_item_for_what_the_editor_only_said(tmp_path: Path, sample: Pa
     assert b.categories == {}  # 임시 항목은 큰 갈래의 점수(하이라이트인지)에 들지 않는다
     assert [c.name for c in rt.list_candidates(sid)] == ["a", "b"]
     assert [c.name for c in rt.list_candidates(sid, item="임시/벌칙")] == ["b", "a"]
-    text = rt.write_digest(sid, item="임시/벌칙").read_text(encoding="utf-8")
-    assert text.index("| 임시 3(벌칙) |") < text.index("| 웃김 3(수위), 임시 1(벌칙) |")
     with pytest.raises(ValueError, match="채점 기준에 없는 항목"):
         rt.write_candidate(sid, cand("c", 3, 3, scores={"임시/": 1}))
 
@@ -204,7 +202,6 @@ def test_broken_candidate_file_is_skipped_and_told(tmp_path: Path, sample: Path)
     assert [t.tag for t in rt.read_tags(sid)] == ["벌칙"]
     rt.write_candidate(sid, cand("b", 4, 4))
     assert rt.read_progress(sid).broken == ["깨진.md"]
-    assert "읽지 못한 후보 파일(머리가 깨졌어요): 깨진.md" in rt.write_digest(sid).read_text()
     with pytest.raises(ValueError, match="머리.*깨진.md"):
         rt.read_candidate(sid, "깨진")
 

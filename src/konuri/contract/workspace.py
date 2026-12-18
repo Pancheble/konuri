@@ -5,7 +5,6 @@
   streamers/<스트리머>/   스트리머 메모리(memory/)와 편집자 메모리(editor/)
   templates/memory/       메모리 문서의 종류마다 템플릿 하나
   templates/candidate.md  후보 템플릿
-  templates/digest.md     정리 템플릿
   templates/rubric/       채점 기준(큰 갈래 폴더 아래 항목마다 파일 하나)
 """
 
@@ -30,9 +29,6 @@ MEASURES_FILE = "measures.jsonl"
 """런타임이 30초마다 잰 숫자(채팅을 올린 사람 수, 후원, 소리 크기와 그 평소값). 재료에 묻는 도구가 읽는다."""
 SUMMARY_DIR = "summary"
 CAPTURES_DIR = "captures"
-DIGEST_FILE = "digest.md"
-DIGEST_SEEN = "digest.seen"
-"""런타임이 마지막으로 쓰거나 읽은 정리의 sha256. 편집자가 직접 고친 것을 덮어쓰지 않으려고 둔다."""
 RAW_FILE = "raw.json"
 """raw: 원고 하나에서 찾은 것을 빠짐없이 담은 JSON 하나(ADR-0018, 모양은 docs/raw.md). 런타임이 통째로 다시 쓴다."""
 CLIPS_FILE = "clips.jsonl"
@@ -89,9 +85,6 @@ class Workspace:
 
     def candidate_template_path(self) -> Path:
         return self.root / "templates" / "candidate.md"
-
-    def digest_template_path(self) -> Path:
-        return self.root / "templates" / "digest.md"
 
     def rubric_dir(self) -> Path:
         return self.root / "templates" / "rubric"
