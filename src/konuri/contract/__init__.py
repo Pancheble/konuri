@@ -10,13 +10,17 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-CONTRACT_VERSION = 4
+CONTRACT_VERSION = 5
 """공개 인터페이스(타입, 도구, 작업 폴더 파일)의 모양이 바뀔 때마다 올리는 숫자. 1단계(v0.2.0)까지는 상수가 없었고 1로 친다.
 
 2: 후보에 나오는 사람(`Candidate.people`)이 더해졌다.
 3: raw(`Runtime.write_raw`, 원고 폴더의 raw.json, `RawFile`)가 더해졌다.
 4: 정리(`Runtime.read_digest`, `Runtime.write_digest`, `Progress.digest`, digest.md, digest.seen, 정리 템플릿)가 빠졌다.
    `Runtime.mark_used`는 아무것도 돌려주지 않는다. MCP 프롬프트 make_digest는 make_raw가 됐다.
+5: raw가 원고 폴더의 파일을 베끼지 않고 가리킨다(ADR-0019). 후보의 `transcript`, `windows`, `chat`은 그 파일의
+   줄 번호 범위 목록이 됐고 `body`는 빠지고 `file`이 들어왔다. 맨 위에 `files`가 들어왔고 `memory`는 문서 전부다.
+   raw가 가리키는 원고 폴더의 파일(transcript.jsonl, chat.jsonl, measures.jsonl, clips.jsonl, captions.jsonl,
+   media/audio.wav, captures/, candidates/)의 모양과 줄 순서도 이 숫자에 든다.
 """
 
 
@@ -305,7 +309,7 @@ class Candidate:
 
 @dataclass(frozen=True)
 class RawFile:
-    """만든 raw 파일의 자리와 개수. raw 전체는 크니(채팅까지 담아 수 MB) 돌려주지 않는다(모양은 docs/raw.md)."""
+    """만든 raw 파일의 자리와 개수. raw 전체는 돌려주지 않는다(모양은 docs/raw.md)."""
 
     path: Path
     candidates: int

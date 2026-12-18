@@ -21,7 +21,7 @@ from konuri.contract import (
     MemoryPlace,
     SummaryNode,
 )
-from konuri.contract.workspace import CHAT_FILE
+from konuri.contract.workspace import CAPTURES_DIR, CHAT_FILE
 from konuri.mcp import build_server
 from konuri.runtime import Runtime
 
@@ -35,6 +35,12 @@ def cand(name: str, first: int, last: int, why: str = "웃김", **kw: Any) -> Ca
 
 def raw(rt: Runtime, sid: str) -> dict[str, Any]:
     return json.loads(rt.write_raw(sid).path.read_text(encoding="utf-8"))
+
+
+def follow(folder: Path, path: str, ranges: list[dict[str, int]]) -> list[dict[str, Any]]:
+    """raw가 가리키는 줄 번호 범위를 따라 원고 폴더의 파일에서 그 줄을 읽는다."""
+    rows = (folder / path).read_text(encoding="utf-8").splitlines()
+    return [json.loads(rows[n - 1]) for r in ranges for n in range(r["first"], r["last"] + 1)]
 
 
 def test_raw_holds_everything_found(tmp_path: Path, sample: Path) -> None:
@@ -71,10 +77,15 @@ def test_raw_holds_everything_found(tmp_path: Path, sample: Path) -> None:
     rt.write_node(sid, SummaryNode("p1", "앞", LineRange(1, 5)))
     rt.write_node(sid, SummaryNode("p2", "뒤", LineRange(6, 10)))
     rt.write_node(sid, SummaryNode("root", "전체", LineRange(1, 10), ["p1", "p2"]))
+    (folder / CAPTURES_DIR).mkdir()
+    for name in ["4-5-12", "2-3-12", "딴 그림"]:
+        (folder / CAPTURES_DIR / f"{name}.png").write_bytes(b"")
 
     made = rt.write_raw(sid)
     assert (made.path, made.candidates, made.highlights) == (folder / "raw.json", 4, 1)
-    got = raw(rt, sid)
+    text = made.path.read_text(encoding="utf-8")
+    assert text.startswith('{\n  "version"')  # 사람이 열어 보게 들여쓴다
+    got = json.loads(text)
 
     assert got["version"] == CONTRACT_VERSION
     assert got["made_at"].endswith("+00:00")
@@ -116,28 +127,42 @@ def test_raw_holds_everything_found(tmp_path: Path, sample: Path) -> None:
     assert (by["b"]["categories"], by["b"]["highlight"]) == ({"케미": 1}, False)
     assert (by["c"]["no_match"], by["d"]["unknown"]) == ("맞는 것 없음", True)
     assert a["node"] == "p1" and by["b"]["node"] == "p2"
-    assert [x["number"] for x in a["transcript"]] == [2, 3]
-    assert a["transcript"][0] == {
-        "number": 2,
-        "start": 2.0,
-        "end": 3.5,
-        "text": "말 1",
-        "speaker": None,
-        "uncertain": False,
-    }
-    assert [w["start"] for w in a["windows"]] == [0.0]
+    assert a["file"] == "candidates/a.md" and "body" not in a
+    assert (folder / a["file"]).read_text(encoding="utf-8").endswith(a["sections"]["앞뒤"] + "\n")
+
+    # 원고 폴더의 파일은 베끼지 않고 줄 번호 범위로 가리킨다. 따라가면 구간의 줄이 나온다.
+    files = got["files"]
+    assert files["transcript"] == {"path": "transcript.jsonl", "count": 10}
+    assert files["chat"] == {"path": "chat.jsonl", "count": 4}
+    assert files["measures"] == {"path": "measures.jsonl", "count": 1}
+    assert files["audio"] == {"path": "media/audio.wav", "count": None}
+    assert (files["clips"], files["captions"]) == (None, None)
+    assert files["captures"] == [
+        {
+            "lines": {"first": first, "last": last},
+            "image": f"captures/{first}-{last}-12.png",
+            "times": f"captures/{first}-{last}-12.json",
+        }
+        for first, last in [(2, 3), (4, 5)]
+    ]
+    assert a["transcript"] == [{"first": 2, "last": 3}]
+    said = follow(folder, files["transcript"]["path"], a["transcript"])
+    assert [x["text"] for x in said] == ["말 1", "말 2"]
+    assert follow(folder, files["measures"]["path"], a["windows"])[0]["start"] == 0.0
     assert a["measures"] == rt.read_candidate(sid, "a").measures  # 구간 전체에서 잰 숫자
-    assert [m["text"] for m in a["chat"]] == ["늦은 반응", "후원"]  # 시각은 원문 그대로
-    assert a["chat"][0]["time"] == 30.0 and a["chat"][1]["amount"] == 1000
-    assert [m["text"] for m in by["b"]["chat"]] == ["또 반응"]
-    assert by["d"]["chat"] == []
+    # 채팅은 25초 당긴 장면 시각, 후원은 시각 그대로로 런타임이 고른 줄이다. 이어지지 않으면 범위가 여럿이다.
+    assert a["chat"] == [{"first": 1, "last": 2}]
+    assert [m["text"] for m in follow(folder, CHAT_FILE, a["chat"])] == ["늦은 반응", "후원"]
+    assert by["b"]["chat"] == [{"first": 4, "last": 4}]
+    assert by["d"]["chat"] == [] and by["d"]["transcript"] == [{"first": 1, "last": 1}]
     assert a["memory"] == ["가짜A", "곰 습관", "없는 문서", "편집 기준"]
     assert a["candidate_links"] == ["c"]
 
-    # 가리키는 메모리 문서는 어느 자리에 있든 한 번씩만 들어간다. 찾지 못한 이름은 따로 적는다.
+    # 메모리 문서는 가리켜지지 않은 것까지 자리마다 다 들어간다. 찾지 못한 이름은 따로 적는다.
     assert sorted((m["place"], m["name"]) for m in got["memory"]) == [
         ("editor", "편집 기준"),
         ("source", "가짜A"),
+        ("source", "안 가리킴"),
         ("streamer", "곰 습관"),
     ]
     doc = next(m for m in got["memory"] if m["name"] == "가짜A")
@@ -155,6 +180,12 @@ def test_raw_holds_everything_found(tmp_path: Path, sample: Path) -> None:
     assert list(again["a"]["sections"]) == ["무슨 일", "왜 재미있나", "근거", "앞뒤", "한 줄"]
     assert again["a"]["sections"]["한 줄"] == ""
 
+    # 구간 안의 채팅이 파일에서 이어지지 않으면(사이에 이른 채팅) 범위가 여럿이다.
+    e = cand("e", 2, 6)
+    rt.write_candidate(sid, dataclasses.replace(e, body=e.body + "\n## 한 줄\n가짜"))
+    e = next(c for c in raw(rt, sid)["candidates"] if c["name"] == "e")
+    assert e["chat"] == [{"first": 1, "last": 2}, {"first": 4, "last": 4}]
+
 
 def test_raw_from_a_stage_1_workspace(tmp_path: Path, sample: Path) -> None:
     """1단계에서 만든 작업 폴더: 나오는 사람이 없는 옛 후보, 채팅·요약 나무·메모리가 없는 원고."""
@@ -171,8 +202,23 @@ def test_raw_from_a_stage_1_workspace(tmp_path: Path, sample: Path) -> None:
     (c,) = got["candidates"]
     assert (c["name"], c["people"], c["chat"], c["node"]) == ("옛 후보", [], [], None)
     assert c["sections"]["무슨 일"] == "일" and c["sections"]["왜 재미있나"] == ""
-    assert c["transcript"][0]["number"] == 2
+    assert c["transcript"] == [{"first": 2, "last": 2}]
+    assert (got["files"]["chat"], got["files"]["captures"]) == (None, [])
     assert (got["memory"], got["missing_memory"], got["broken"]) == ([], [], [])
+
+
+def test_raw_points_nowhere_for_a_candidate_outside_the_transcript(
+    tmp_path: Path, sample: Path
+) -> None:
+    rt = runtime(tmp_path, FakeEngine(count=3))
+    sid = source(rt, sample)
+    folder = tmp_path / "ws" / "sources" / sid / "candidates"
+    folder.mkdir(parents=True)
+    old = "---\nname: 밖\nlines: 8~9\nscores: 웃김/수위=2\n---\n\n## 무슨 일\n일\n"
+    (folder / "밖.md").write_text(old, encoding="utf-8")
+
+    (c,) = raw(rt, sid)["candidates"]
+    assert (c["start"], c["transcript"], c["windows"], c["chat"]) == (None, [], [], [])
 
 
 def test_mcp_write_raw_gives_only_place_and_counts(tmp_path: Path, sample: Path) -> None:
