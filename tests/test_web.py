@@ -13,6 +13,7 @@ import pytest
 from test_filter import make
 
 from konuri.runtime import Runtime
+from konuri.web.conditions import columns, to_sql
 from konuri.web.server import make_server
 
 URL = "https://chzzk.naver.com/video/1"
@@ -93,6 +94,22 @@ def test_filters_preview_and_run(web: tuple[Runtime, str, int]) -> None:
     path = Path(made["path"])
     assert (status, made["candidates"], made["total"]) == (200, 1, expected.total)
     assert json.loads(path.read_text())["candidates"] == expected.candidates
+
+
+def test_columns_and_conditions(web: tuple[Runtime, str, int]) -> None:
+    rt, sid, port = web
+    status, got = call(port, "GET", f"/api/columns?source={sid}")
+    raw = json.loads((rt.workspace.source_dir(sid) / "raw.json").read_text())
+    assert status == 200 and got == columns(raw)
+    tree: dict[str, Any] = {"where": {"op": "and", "items": []}, "order": [], "columns": ["name"]}
+    status, made = call(port, "POST", "/api/sql", {"tree": tree})
+    assert (status, made) == (200, {"sql": to_sql(tree)})
+    assert call(port, "POST", "/api/tree", {"sql": made["sql"]}) == (200, {"tree": tree})
+    assert call(port, "POST", "/api/tree", {"sql": "SELECT count(*) FROM candidates"}) == (
+        200,
+        {"tree": None},  # 코드로만 고치는 filter
+    )
+    assert call(port, "POST", "/api/sql", {"tree": tree | {"columns": []}})[0] == 400
 
 
 def test_errors_are_runtimes_words(web: tuple[Runtime, str, int]) -> None:

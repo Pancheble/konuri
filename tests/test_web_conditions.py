@@ -51,6 +51,7 @@ def tree(*items: dict[str, Any], op: str = "and") -> dict[str, Any]:
         (cond("highlight", "=", True), ["a 벌칙"]),
         (cond("used", "=", False), ["b 노래"]),
         (cond("unknown", "!=", False), ["d 인사"]),
+        (cond("used", "!=", False), ["d 인사", "a 벌칙", "c 게임"]),  # 판정 없는 것도 남는다
         (cond("used", "empty"), ["d 인사", "c 게임"]),
         (cond("used", "not_empty"), ["a 벌칙", "b 노래"]),
         # 여러 값
@@ -148,6 +149,33 @@ def test_reads_hand_written_shapes() -> None:
     }
 
 
+def test_reads_is_and_bool_numbers(tmp_path: Path, sample: Path) -> None:
+    rt, sid = make(tmp_path, sample)
+    # docs/filter.md의 첫 예시 filter
+    sql = (
+        'SELECT name, start, "end", link, quote, people\nFROM candidates\n'
+        'WHERE "categories.케미" >= 2 AND used IS NOT 0 AND NOT is_empty(people)\nORDER BY start'
+    )
+    t = from_sql(sql)
+    assert t is not None and t["where"]["items"][1] == cond("used", "!=", False)
+    assert (
+        rt.filter_candidates(sid, to_sql(t)).candidates == rt.filter_candidates(sid, sql).candidates
+    )
+    assert from_sql(
+        "SELECT * FROM candidates WHERE rank IS NULL AND highlight = 1 AND used IS 1"
+    ) == {
+        "where": {
+            "op": "and",
+            "items": [cond("rank", "empty"), cond("highlight", "=", True), cond("used", "=", True)],
+        },
+        "order": [],
+        "columns": None,
+    }
+    assert from_sql("SELECT * FROM candidates WHERE quote IS NOT NULL")["where"]["items"] == [  # pyright: ignore[reportOptionalSubscript]
+        cond("quote", "not_empty")
+    ]
+
+
 @pytest.mark.parametrize(
     "sql",
     [
@@ -165,7 +193,7 @@ def test_reads_hand_written_shapes() -> None:
         'SELECT name FROM candidates WHERE 3 IN ("categories.웃김")',
         # 화면이 쓰지 않는 모양
         "SELECT name FROM candidates WHERE a = 1 AND b = 2 OR c = 3",
-        "SELECT name FROM candidates WHERE used IS NOT 0",
+        "SELECT name FROM candidates WHERE name IS NOT 'x'",
         "SELECT name FROM candidates WHERE name LIKE '%a_b%'",
         "SELECT name FROM candidates WHERE name NOT LIKE 'a%'",
         "SELECT name FROM candidates WHERE NOT start > 1",

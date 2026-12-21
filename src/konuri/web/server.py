@@ -17,6 +17,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from konuri.contract.workspace import RAW_FILE
 from konuri.runtime import Runtime
+from konuri.web.conditions import columns, from_sql, to_sql
 
 PORT = 8130
 TIME_COLUMNS = ("start", "end")
@@ -129,6 +130,19 @@ def _preview(rt: Runtime, q: dict[str, Any]) -> dict[str, Any]:
     return {"candidates": got.candidates, "total": got.total, "links": links}
 
 
+def _columns(rt: Runtime, q: dict[str, Any]) -> list[dict[str, Any]]:
+    raw = json.loads(rt.write_raw(q["source"]).path.read_text(encoding="utf-8"))
+    return columns(raw)
+
+
+def _to_sql(_: Runtime, q: dict[str, Any]) -> dict[str, Any]:
+    return {"sql": to_sql(q["tree"])}
+
+
+def _from_sql(_: Runtime, q: dict[str, Any]) -> dict[str, Any]:
+    return {"tree": from_sql(q["sql"])}
+
+
 def _run(rt: Runtime, q: dict[str, Any]) -> dict[str, Any]:
     got = rt.run_filter(q["source"], q["name"])
     return {"path": str(got.path), "candidates": got.candidates, "total": got.total}
@@ -141,6 +155,9 @@ ROUTES = {
     ("POST", "/api/filter"): _write_filter,
     ("POST", "/api/preview"): _preview,
     ("POST", "/api/run"): _run,
+    ("GET", "/api/columns"): _columns,
+    ("POST", "/api/sql"): _to_sql,
+    ("POST", "/api/tree"): _from_sql,
 }
 
 

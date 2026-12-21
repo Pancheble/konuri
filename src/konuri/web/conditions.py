@@ -15,9 +15,11 @@
 |---|---|
 | 글 | "=", "!=", "contains", "not_contains", "starts", "ends" |
 | 숫자 | "=", "!=", ">", "<", ">=", "<=" |
-| 참·거짓 | "=", "!=" (값이 true나 false) |
+| 참·거짓 | "=", "!=" (값이 true나 false. "!="는 `IS NOT`이라 판정 없는 것(NULL)도 남긴다) |
 | 여러 값 | "has", "not_has" |
 | 모두 | "empty", "not_empty" |
+
+`IS NULL`, `IS NOT NULL`은 "empty", "not_empty"로 읽는다. 참·거짓 열의 1과 0은 true와 false로 읽는다.
 
 묶음은 겹쳐 쓴다. 조건이 하나뿐인 묶음은 "그리고"와 "또는"이 같은 뜻이라 SQL에서 되돌리면 "and"로 나온다.
 """
@@ -34,7 +36,7 @@ _LIKE = {"contains": "%{}%", "not_contains": "%{}%", "starts": "{}%", "ends": "%
 _FUNCS = {"has": "has", "not_has": "has", "empty": "is_empty", "not_empty": "is_empty"}
 _KEYWORDS = {
     "SELECT", "FROM", "WHERE", "AND", "OR", "NOT", "LIKE", "ESCAPE",
-    "ORDER", "BY", "ASC", "DESC", "TRUE", "FALSE",
+    "ORDER", "BY", "ASC", "DESC", "TRUE", "FALSE", "IS", "NULL",
 }  # fmt: skip
 _TOKEN = re.compile(
     r"""\s*(?:
@@ -155,7 +157,10 @@ def _condition(cond: dict[str, Any]) -> str:
         pattern = _literal(_LIKE[op].format(escaped))
         return f"{column} {'NOT ' if op == 'not_contains' else ''}LIKE {pattern} ESCAPE '\\'"
     if op in _COMPARE:
-        return f"{column} {op} {_literal(cond['value'])}"
+        value = cond["value"]
+        if op == "!=" and isinstance(value, bool):  # 판정 없는 것(NULL)도 "거짓이 아니다"에 든다
+            return f"{column} IS NOT {_literal(value)}"
+        return f"{column} {op} {_literal(value)}"
     raise ValueError(f"모르는 조건이에요: {op}")
 
 
@@ -291,6 +296,16 @@ class _Parser:
         if negated:
             raise _CodeOnly
         column = self.column()
+        if self.word("IS"):
+            is_not = self.word("NOT") is not None
+            if self.word("NULL"):
+                return {"column": column, "op": "not_empty" if is_not else "empty"}
+            got = _compare(column, "!=" if is_not else "=", self.literal())
+            if not isinstance(
+                got["value"], bool
+            ):  # 참·거짓 밖의 IS는 !=와 뜻이 달라 화면이 쓰지 않는다
+                raise _CodeOnly
+            return got
         not_like = self.word("NOT") is not None
         if self.word("LIKE"):
             return self.like(column, not_like)
@@ -299,7 +314,7 @@ class _Parser:
         kind, op = self.take()
         if kind != "op" or op not in (*_COMPARE, "<>"):
             raise _CodeOnly
-        return {"column": column, "op": "!=" if op == "<>" else op, "value": self.literal()}
+        return _compare(column, "!=" if op == "<>" else op, self.literal())
 
     def function(self, name: str, negated: bool) -> dict[str, Any]:
         self.at += 2  # 이름과 (
@@ -366,6 +381,16 @@ class _Parser:
                 raise _CodeOnly
             op = "not_contains"
         return {"column": column, "op": op, "value": "".join(c for c, _ in body)}
+
+
+def _compare(column: str, op: str, value: Any) -> dict[str, Any]:
+    if (
+        _KINDS.get(column.split(".")[0]) == BOOL
+        and value in (0, 1)
+        and not isinstance(value, float)
+    ):
+        value = bool(value)
+    return {"column": column, "op": op, "value": value}
 
 
 def _unquote(text: str) -> str:
