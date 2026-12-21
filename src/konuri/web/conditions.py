@@ -20,6 +20,7 @@
 | 모두 | "empty", "not_empty" |
 
 `IS NULL`, `IS NOT NULL`은 "empty", "not_empty"로 읽는다. 참·거짓 열의 1과 0은 true와 false로 읽는다.
+참·거짓 열의 `!= 0`, `<> 1`처럼 값을 뒤집는 `!=`는 "="로 읽는다(`used != 0`은 `used = 1`과 같다).
 
 묶음은 겹쳐 쓴다. 조건이 하나뿐인 묶음은 "그리고"와 "또는"이 같은 뜻이라 SQL에서 되돌리면 "and"로 나온다.
 """
@@ -314,7 +315,15 @@ class _Parser:
         kind, op = self.take()
         if kind != "op" or op not in (*_COMPARE, "<>"):
             raise _CodeOnly
-        return _compare(column, "!=" if op == "<>" else op, self.literal())
+        got = _compare(column, "!=" if op == "<>" else op, self.literal())
+        if (
+            got["op"] == "!="
+            and _KINDS.get(column.split(".")[0]) == BOOL
+            and isinstance(got["value"], bool)
+        ):
+            # 참·거짓 열의 값은 1, 0, NULL뿐이라 "!= 0"은 "이다 참"이다(판정 없는 것을 뺀다, docs/filter.md)
+            return {"column": column, "op": "=", "value": not got["value"]}
+        return got
 
     def function(self, name: str, negated: bool) -> dict[str, Any]:
         self.at += 2  # 이름과 (

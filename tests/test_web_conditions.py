@@ -177,6 +177,33 @@ def test_reads_is_and_bool_numbers(tmp_path: Path, sample: Path) -> None:
 
 
 @pytest.mark.parametrize(
+    ("hand", "value", "expected"),
+    [
+        ("used != 0", True, ["a 벌칙"]),
+        ("used <> 0", True, ["a 벌칙"]),
+        ("used != FALSE", True, ["a 벌칙"]),
+        ("used != 1", False, ["b 노래"]),
+        ("used <> 1", False, ["b 노래"]),
+        ("used != TRUE", False, ["b 노래"]),
+    ],
+)
+def test_hand_written_not_equal_on_bool_keeps_meaning(
+    tmp_path: Path, sample: Path, hand: str, value: bool, expected: list[str]
+) -> None:
+    rt, sid = make(tmp_path, sample)  # 판정 없는 d, c는 두 SQL 모두에서 빠진다
+    sql = f"SELECT name FROM candidates WHERE {hand}"
+    t = from_sql(sql)
+    assert t == {
+        "where": {"op": "and", "items": [cond("used", "=", value)]},
+        "order": [],
+        "columns": ["name"],
+    }
+    assert [c["name"] for c in rt.filter_candidates(sid, sql).candidates] == expected
+    assert t is not None
+    assert [c["name"] for c in rt.filter_candidates(sid, to_sql(t)).candidates] == expected
+
+
+@pytest.mark.parametrize(
     "sql",
     [
         # 다른 표와 묶기
