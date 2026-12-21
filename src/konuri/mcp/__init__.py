@@ -2,6 +2,7 @@
 
 import argparse
 import functools
+import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
@@ -360,8 +361,13 @@ def build_server(runtime: Runtime) -> MCPServer:
 
 
 def main(argv: Sequence[str] | None = None) -> None:
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if argv[:1] == ["web"]:
+        from konuri.web.server import main as web
+
+        return web(argv[1:])
     parser = argparse.ArgumentParser(
-        prog="konuri", description="konuri 런타임을 MCP(stdio)로 띄운다"
+        prog="konuri", description="konuri 런타임을 MCP(stdio)로 띄운다. 화면은 konuri web"
     )
     parser.add_argument("--workspace", type=Path, default=Path.home() / "konuri", help="작업 폴더")
     parser.add_argument("--piece-tokens", type=int, default=PIECE_TOKENS, help="조각 크기(토큰)")

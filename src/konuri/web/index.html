@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>konuri</title>
+<style>
+  :root { color-scheme: light dark; --line: #8884; --muted: #888; --accent: #2a6df4; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.5 system-ui, sans-serif; display: grid; grid-template-columns: 300px 1fr; height: 100vh; }
+  aside { border-right: 1px solid var(--line); overflow: auto; }
+  aside h2, main h2 { font-size: 13px; color: var(--muted); margin: 12px 12px 6px; font-weight: 600; }
+  .source { display: block; width: 100%; text-align: left; padding: 8px 12px; border: 0; border-bottom: 1px solid var(--line); background: none; color: inherit; font: inherit; cursor: pointer; }
+  .source:hover { background: #8881; }
+  .source.on { background: #2a6df422; }
+  .source b { display: block; }
+  .source small { display: block; color: var(--muted); word-break: break-all; }
+  main { overflow: auto; padding: 0 16px 16px; }
+  .bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+  textarea { width: 100%; min-height: 120px; font: 13px/1.5 ui-monospace, monospace; padding: 8px; resize: vertical; }
+  select, input, button { font: inherit; padding: 4px 8px; }
+  button.primary { background: var(--accent); color: white; border: 1px solid var(--accent); border-radius: 4px; }
+  #error { white-space: pre-wrap; color: #d33; margin: 8px 0; }
+  #note { color: var(--muted); margin: 8px 0; }
+  table { border-collapse: collapse; width: 100%; margin-top: 8px; }
+  th, td { border: 1px solid var(--line); padding: 4px 6px; text-align: left; vertical-align: top; }
+  th { position: sticky; top: 0; background: Canvas; white-space: nowrap; }
+  td.time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  td pre { margin: 0; font: inherit; white-space: pre-wrap; }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<aside>
+  <h2>source</h2>
+  <div id="sources"></div>
+</aside>
+<main>
+  <h2 id="title">source를 골라 주세요</h2>
+  <div class="bar">
+    <label>저장한 filter <select id="saved"><option value="">새 filter</option></select></label>
+    <input id="name" placeholder="filter 이름">
+    <button id="save">저장</button>
+    <button id="write">결과 파일로 쓰기</button>
+  </div>
+  <textarea id="sql" spellcheck="false"></textarea>
+  <div class="bar">
+    <button id="preview" class="primary">돌려 보기</button>
+    <small style="color: var(--muted)">⌘/Ctrl + Enter</small>
+  </div>
+  <div id="error"></div>
+  <div id="note"></div>
+  <div id="result"></div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const DEFAULT_SQL = 'SELECT name, start, "end", link, quote\nFROM candidates\nORDER BY start';
+const TIME = ["start", "end"];
+let source = null;
+let savedSql = {};
+
+async function api(method, path, body) {
+  const res = await fetch(path, method === "GET" ? {} : {
+    method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error);
+  return data;
+}
+
+function clock(s) {
+  s = Math.floor(s);
+  const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60;
+  return `${h}:${String(m).padStart(2, "0")}:${String(x).padStart(2, "0")}`;
+}
+
+function el(tag, text, attrs = {}) {
+  const e = document.createElement(tag);
+  if (text != null) e.textContent = text;
+  Object.assign(e, attrs);
+  return e;
+}
+
+function show(msg, error = false) {
+  $("error").textContent = error ? msg : "";
+  $("note").textContent = error ? "" : msg;
+}
+
+async function loadSources() {
+  const list = await api("GET", "/api/sources");
+  const box = $("sources");
+  box.replaceChildren();
+  if (!list.length) box.append(el("p", "작업 폴더에 source가 없어요", { style: "padding: 0 12px" }));
+  for (const s of list) {
+    const b = el("button", null, { className: "source" });
+    b.append(el("b", s.streamer || "(streamer 모름)"));
+    b.append(el("small", s.location));
+    b.append(el("small", s.raw
+      ? `${s.duration != null ? clock(s.duration) : "길이 모름"} · candidate ${s.candidates}개`
+      : "raw 아직 없음"));
+    b.onclick = () => pick(s, b);
+    box.append(b);
+  }
+}
+
+function pick(s, button) {
+  source = s;
+  document.querySelectorAll(".source").forEach((x) => x.classList.toggle("on", x === button));
+  $("title").textContent = `${s.streamer || "(streamer 모름)"} · ${s.location}`;
+  if (!s.raw) show("이 source는 raw가 아직 없어요. 돌려 보면 candidate 파일에서 raw를 다시 만들어 걸러요.");
+  preview();
+}
+
+async function loadFilters(select) {
+  const names = await api("GET", "/api/filters");
+  const box = $("saved");
+  box.replaceChildren(el("option", "새 filter", { value: "" }));
+  for (const n of names) box.append(el("option", n, { value: n }));
+  box.value = select || "";
+}
+
+async function pickFilter() {
+  const name = $("saved").value;
+  $("name").value = name;
+  if (!name) return;
+  try {
+    const f = await api("GET", `/api/filter?name=${encodeURIComponent(name)}`);
+    savedSql[name] = f.sql.trim();
+    $("sql").value = f.sql.trim();
+    preview();
+  } catch (e) { show(e.message, true); }
+}
+
+function cell(col, value, link) {
+  const td = el("td");
+  if (value == null) return td;
+  if (TIME.includes(col) && typeof value === "number") {
+    td.className = "time";
+    if (link) td.append(el("a", clock(value), { href: link, target: "_blank", rel: "noopener" }));
+    else td.textContent = clock(value);
+  } else if (col === "link" && typeof value === "string") {
+    td.append(el("a", "열기", { href: value, target: "_blank", rel: "noopener" }));
+  } else if (Array.isArray(value)) {
+    td.textContent = value.map((v) => typeof v === "object" ? JSON.stringify(v) : v).join(", ");
+  } else if (typeof value === "object") {
+    td.append(el("pre", Object.entries(value).map(([k, v]) =>
+      `${k}: ${typeof v === "object" && v !== null ? JSON.stringify(v) : v ?? ""}`).join("\n")));
+  } else {
+    td.append(el("pre", String(value)));
+  }
+  return td;
+}
+
+async function preview() {
+  if (!source) return show("왼쪽에서 source를 골라 주세요", true);
+  show("도는 중…");
+  try {
+    const got = await api("POST", "/api/preview", { source: source.id, sql: $("sql").value });
+    show(`candidate ${got.total}개 가운데 ${got.candidates.length}개`);
+    const cols = got.candidates.length ? Object.keys(got.candidates[0]) : [];
+    const table = el("table");
+    const head = el("tr");
+    for (const c of cols) head.append(el("th", c));
+    table.appendChild(el("thead")).append(head);
+    const body = table.appendChild(el("tbody"));
+    got.candidates.forEach((row, i) => {
+      const tr = el("tr");
+      for (const c of cols) tr.append(cell(c, row[c], got.links[i][c]));
+      body.append(tr);
+    });
+    $("result").replaceChildren(table);
+  } catch (e) {
+    $("result").replaceChildren();
+    show(e.message, true);
+  }
+}
+
+async function save() {
+  const name = $("name").value.trim();
+  if (!name) { show("filter 이름을 적어 주세요", true); return null; }
+  const sql = $("sql").value.trim();
+  const exists = [...$("saved").options].some((o) => o.value === name);
+  if (exists && savedSql[name] !== sql
+      && !confirm(`'${name}' filter가 이미 있어요. 지금 SQL로 덮어쓸까요?`)) return null;
+  try {
+    await api("POST", "/api/filter", { name, sql });
+    savedSql[name] = sql;
+    await loadFilters(name);
+    show(`'${name}' filter를 저장했어요`);
+    return name;
+  } catch (e) { show(e.message, true); return null; }
+}
+
+async function write() {
+  if (!source) return show("왼쪽에서 source를 골라 주세요", true);
+  const name = $("name").value.trim();
+  if (!name) return show("결과 파일은 filter 이름으로 써요. filter 이름을 적어 주세요", true);
+  if (savedSql[name] !== $("sql").value.trim() && !(await save())) return;
+  try {
+    const got = await api("POST", "/api/run", { source: source.id, name });
+    show(`결과 파일을 썼어요(candidate ${got.total}개 가운데 ${got.candidates}개): ${got.path}`);
+  } catch (e) { show(e.message, true); }
+}
+
+$("saved").onchange = pickFilter;
+$("preview").onclick = preview;
+$("save").onclick = save;
+$("write").onclick = write;
+$("sql").onkeydown = (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); preview(); } };
+$("sql").value = DEFAULT_SQL;
+loadSources().catch((e) => show(e.message, true));
+loadFilters().catch((e) => show(e.message, true));
+</script>
+</body>
+</html>
