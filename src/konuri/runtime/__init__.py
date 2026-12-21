@@ -30,6 +30,8 @@ from konuri.contract import (
     ChatMessage,
     Claim,
     CondensedChat,
+    Filtered,
+    FilteredFile,
     Job,
     JobState,
     LineRange,
@@ -66,6 +68,7 @@ from konuri.contract.workspace import (
     CAPTURES_DIR,
     CHAT_FILE,
     CLIPS_FILE,
+    FILTERS_DIR,
     JOB_FILE,
     JOB_LOCK,
     MEASURES_FILE,
@@ -580,6 +583,13 @@ class Runtime:
         부를 때마다 통째로 다시 쓴다(사람이 열어 보게 들여쓴다). 고칠 것은 후보 파일에서 고친다.
         돌려주는 것은 파일의 자리와 개수뿐이다.
         """
+        raw = self._raw(source_id)
+        path = self.workspace.source_dir(source_id) / RAW_FILE
+        _write_text(path, json.dumps(raw, ensure_ascii=False, indent=2) + "\n")
+        return RawFile(path, raw["counts"]["candidates"], raw["counts"]["highlights"])
+
+    def _raw(self, source_id: str) -> dict[str, Any]:
+        """raw의 내용. 파일은 쓰지 않는다(write_raw가 쓴다)."""
         folder = self.workspace.source_dir(source_id)
         source = self.read_source(source_id)
         lines = self._transcript(source_id)
@@ -713,9 +723,111 @@ class Runtime:
             "missing_memory": sorted(wanted - {d.name for _, d in docs}),
             "broken": broken,
         }
-        path = folder / RAW_FILE
-        _write_text(path, json.dumps(raw, ensure_ascii=False, indent=2) + "\n")
-        return RawFile(path, len(found), highlights)
+        return raw
+
+    # filter(ADR-0020, ADR-0021). 모양은 docs/filter.md에 있다.
+
+    def write_filter(self, name: str, sql: str) -> Path:
+        """filter 저장하기: SQL SELECT 문 하나를 작업 폴더의 filters/<name>.sql로 둔다. 같은 이름이면 덮어쓴다.
+
+        editor가 말로 한 것("케미 2점 이상만, 시각이랑 인용만")을 SQL로 적는다. 어떤 candidate를 받을지는 WHERE,
+        어떤 key를 받을지는 SELECT 뒤의 이름, 순서는 ORDER BY다. 표는 candidates(candidate 하나에 한 줄)이고
+        그 source의 chat, transcript, measures 표도 같이 쓸 수 있다(query와 같다).
+        - 열 이름은 raw의 candidate key 이름이다: name, start, "end", link, quote, rank, used, highlight, unknown,
+          node, file, no_match. 참·거짓은 1과 0, 없는 값은 NULL이다(used IS NULL은 판정 없음).
+        - 안에 값이 든 key는 점으로 이은 이름을 큰따옴표로 감싼다: "categories.케미", "scores.웃김/수위",
+          "measures.chat_surge", "sections.왜 재미있나", "lines.first". 그 칸이 없는 candidate는 NULL이다.
+        - 여러 값이 든 key(tags, people, memory, candidate_links)는 has(tags, '벌칙')으로 값이 있는지,
+          is_empty(people)로 비었는지 묻는다(NOT을 붙이면 반대). is_empty는 빈 글과 NULL에도 쓴다.
+        - 글: = , != , LIKE '%말%'(들어 있다), LIKE '말%'(시작한다), LIKE '%말'(끝난다).
+        예: SELECT name, start, "end", link, quote FROM candidates
+            WHERE "categories.케미" >= 2 AND NOT is_empty(people) ORDER BY start
+        이름에 /, \\, ..는 쓸 수 없다. 저장할 때 SQL을 돌려 보지는 않으니 run_filter로 돌려 확인한다.
+        """
+        path = self.workspace.filter_path(name)
+        if not sql.strip():
+            raise ValueError("빈 filter예요. SELECT 문 하나를 적어 주세요")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _write_text(path, sql.strip() + "\n")
+        return path
+
+    def read_filter(self, name: str) -> str:
+        """filter 읽기: 저장한 filter의 SQL."""
+        path = self.workspace.filter_path(name)
+        if not path.exists():
+            raise ValueError(f"없는 filter예요: {name}. list_filters로 이름을 봐요")
+        return path.read_text(encoding="utf-8")
+
+    def list_filters(self) -> list[str]:
+        """filter 목록: 작업 폴더에 저장한 filter의 이름(가나다순)."""
+        folder = self.workspace.root / FILTERS_DIR
+        return sorted(p.stem for p in folder.glob("*.sql"))
+
+    def filter_candidates(self, source_id: str, sql: str) -> Filtered:
+        """source 하나에 SQL을 돌려 걸러진 candidate를 받는다. 파일을 쓰지 않는다(저장 전에 미리 보기).
+
+        raw를 candidate 파일에서 다시 만들어 거른다. 모델을 부르지 않는다.
+        """
+        return self._filter(source_id, self._raw(source_id), sql)
+
+    def run_filter(self, source_id: str, name: str) -> FilteredFile:
+        """filter 돌리기: 저장한 filter를 source 하나에 돌려 source 폴더의 filtered/<name>.json으로 쓴다.
+
+        raw부터 다시 만들어(raw.json도 다시 쓴다) 거르므로, candidate를 고치거나 판정을 남긴 뒤 write_raw를 따로
+        부르지 않아도 된다. 부를 때마다 통째로 다시 쓴다. 돌려주는 것은 파일의 자리와 개수뿐이다.
+        SQL이 틀렸으면 무엇이 틀렸는지 알려 주니 write_filter로 고쳐 다시 돌린다.
+        """
+        sql = self.read_filter(name)
+        path = self.workspace.filtered_path(source_id, name)
+        raw = self._raw(source_id)
+        got = self._filter(source_id, raw, sql)
+        folder = self.workspace.source_dir(source_id)
+        _write_text(folder / RAW_FILE, json.dumps(raw, ensure_ascii=False, indent=2) + "\n")
+        result = {
+            "version": CONTRACT_VERSION,
+            "made_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            "source": raw["source"],
+            "filter": {"name": name, "sql": sql},
+            "counts": {"kept": len(got.candidates), "total": got.total},
+            "candidates": got.candidates,
+        }
+        path.parent.mkdir(exist_ok=True)
+        _write_text(path, json.dumps(result, ensure_ascii=False, indent=2) + "\n")
+        return FilteredFile(path, len(got.candidates), got.total)
+
+    def _filter(self, source_id: str, raw: dict[str, Any], sql: str) -> Filtered:
+        found: list[dict[str, Any]] = raw["candidates"]
+        # 점으로 이은 열은 rubric과 candidate 템플릿에서 정한다. candidate가 하나도 없어도 filter가 돈다.
+        known = {
+            "lines": ["first", "last"],
+            "categories": [i["category"] for i in raw["rubric"]],
+            "scores": [f"{i['category']}/{i['name']}" for i in raw["rubric"]],
+            "measures": list(_measures([], 0.0, 0.0)),
+            "sections": list(_sections(self._candidate_template())),
+        }
+        inner = {
+            k: list(dict.fromkeys([*v, *(x for c in found for x in c[k])]))
+            for k, v in known.items()
+        }
+        columns = [*_FILTER_KEYS, *(f"{k}.{x}" for k, v in inner.items() for x in v)]
+
+        def row(c: dict[str, Any]) -> list[Any]:
+            plain = [
+                json.dumps(c[k], ensure_ascii=False) if isinstance(c[k], list | dict) else c[k]
+                for k in _FILTER_KEYS
+            ]
+            return [*plain, *(c[k].get(x) for k, v in inner.items() for x in v)]
+
+        folder = self.workspace.source_dir(source_id)
+        got = query(
+            self._transcript(source_id),
+            folder / CHAT_FILE,
+            folder / MEASURES_FILE,
+            sql,
+            None,
+            {"candidates": (columns, [row(c) for c in found])},
+        )
+        return Filtered([_unfold(got.columns, r) for r in got.rows], len(found))
 
     def read_progress(self, source_id: str) -> Progress:
         """어디까지 했는지 보기: 다음에 읽을 조각, 쌓인 후보와 메모리, 요약 나무가 됐는지.
@@ -1894,6 +2006,61 @@ MEASURES = (
     "loudness_surge",
 )
 """후보에 붙이는 잰 숫자의 이름(`Candidate.measures`)."""
+
+
+_FILTER_KEYS = (
+    "name",
+    "lines",
+    "start",
+    "end",
+    "link",
+    "tags",
+    "scores",
+    "no_match",
+    "quote",
+    "people",
+    "rank",
+    "used",
+    "file",
+    "sections",
+    "categories",
+    "highlight",
+    "unknown",
+    "measures",
+    "node",
+    "transcript",
+    "windows",
+    "chat",
+    "memory",
+    "candidate_links",
+)
+"""filter의 candidates 표에 그대로 올리는 raw의 candidate key. 목록과 묶음은 JSON 글로 올린다."""
+_NESTED = ("lines", "categories", "scores", "measures", "sections")
+"""안에 값이 든 key. "categories.케미"처럼 점으로 이은 열로도 닿는다."""
+_LISTS = ("tags", "people", "memory", "candidate_links", "transcript", "windows", "chat")
+"""여러 값이 든 key. has(tags, '벌칙')과 is_empty(people)로 묻는다."""
+_BOOLS = ("used", "highlight", "unknown")
+
+
+def _unfold(columns: list[str], values: list[Any]) -> dict[str, Any]:
+    """SQL이 돌려준 줄을 raw의 모양으로 되돌린다. raw의 key와 이름이 같은 열은 raw의 값 그대로,
+    점으로 이은 열은 안쪽에, 셈해서 만든 열은 붙인 이름 그대로 둔다."""
+    out: dict[str, Any] = {}
+    whole = set(columns)  # 묶음을 통째로 골랐으면 그 값이 raw 그대로다(SELECT *)
+    for column, value in zip(columns, values, strict=True):
+        key, dot, inner = column.partition(".")
+        if dot and key in _NESTED:
+            if key not in whole:
+                out.setdefault(key, {})[inner] = value
+        elif column in (*_LISTS, *_NESTED) and isinstance(value, str):
+            with contextlib.suppress(ValueError):  # 같은 이름으로 셈한 글이면 그대로 둔다
+                value = json.loads(value)
+            out[column] = value
+        elif column in _BOOLS and value in (0, 1):
+            out[column] = bool(value)
+        else:
+            out[column] = value
+    return out
 
 
 def _or[T](value: T | None, default: T) -> T:

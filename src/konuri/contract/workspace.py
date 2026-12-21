@@ -6,6 +6,7 @@
   templates/memory/       메모리 문서의 종류마다 템플릿 하나
   templates/candidate.md  후보 템플릿
   templates/rubric/       채점 기준(큰 갈래 폴더 아래 항목마다 파일 하나)
+  filters/<이름>.sql      filter(SELECT 문 하나, ADR-0021)
 """
 
 import hashlib
@@ -39,6 +40,10 @@ EDITOR_MEMORY_DIR = "editor"
 """스트리머 폴더 안의 편집자 메모리."""
 CANDIDATES_DIR = "candidates"
 """원고 폴더 안의 후보, 후보마다 <이름>.md 하나."""
+FILTERS_DIR = "filters"
+"""작업 폴더 안의 filter, filter마다 <이름>.sql 하나."""
+FILTERED_DIR = "filtered"
+"""원고 폴더 안의 filter 결과, filter마다 <이름>.json 하나. 런타임이 통째로 다시 쓴다."""
 CLAIMS_DIR = "claims"
 """원고 폴더 안의 맡은 조각, 조각마다 <조각 번호> 하나(안에 맡은 에이전트의 이름). 나눠 읽을 때만 생긴다."""
 WRITE_LOCK = ".lock"
@@ -88,6 +93,19 @@ class Workspace:
 
     def rubric_dir(self) -> Path:
         return self.root / "templates" / "rubric"
+
+    def filter_path(self, name: str) -> Path:
+        return self.root / FILTERS_DIR / f"{_filter_name(name)}.sql"
+
+    def filtered_path(self, source_id: str, name: str) -> Path:
+        return self.source_dir(source_id) / FILTERED_DIR / f"{_filter_name(name)}.json"
+
+
+def _filter_name(name: str) -> str:
+    # filter 이름은 파일 이름이 된다. 남이 준 filter도 받으니 바꿔 쓰지 않고 막는다.
+    if any(x in name for x in ("/", "\\", "..")):
+        raise ValueError(f"filter 이름에 /, \\, ..는 쓸 수 없어요: {name!r}")
+    return _safe_name(name)
 
 
 def file_name(name: str) -> str:

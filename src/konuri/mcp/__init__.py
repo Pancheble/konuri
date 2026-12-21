@@ -234,6 +234,7 @@ read_piece로 1번부터 하나씩 읽는다. 받아쓰기를 따라잡으면 re
   까닭을 물어서 편집자 메모리에 criteria 문서로 적는다. 다음 원고에서 그것이 기준이 된다.
 - 편집자가 후보나 문서를 직접 고쳤다고 거절되면 read_candidate, read_memory로 다시 읽고
   그 위에 고친다. 편집자가 고친 것을 되돌리지 않는다.
+- 원하는 것만 받고 싶다고 하면("케미 2점 이상만, 시각이랑 인용만") SQL SELECT 하나로 적어 write_filter로 이름을 붙여 저장하고 run_filter로 돌려 결과 파일 경로와 개수를 알린다. 저장한 것은 list_filters와 read_filter로 보고 다른 원고에도 이름으로 다시 쓴다.
 - 메모리에 무엇을 적었는지 그때그때 편집자에게 알린다. "이거 기억해"는 맞는 자리(스트리머에 대한 것은 streamer,
   편집자가 원하는 것은 editor)와 종류의 문서로 write_memory로 적고, 적었다고 알린다.
 """
@@ -325,6 +326,10 @@ def build_server(runtime: Runtime) -> MCPServer:
         runtime.score_candidates,
         runtime.read_tags,
         runtime.read_clips,
+        runtime.write_filter,
+        runtime.read_filter,
+        runtime.list_filters,
+        runtime.run_filter,
     ):
         server.add_tool(_told(action))
 
