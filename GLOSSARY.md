@@ -29,11 +29,15 @@ _Avoid_: 장면, 클립, 구간, 컷
 _Avoid_: 주제, 챕터, 토픽, 코너
 
 **raw**:
-konuri가 **source** 하나에서 찾은 것을 빠짐없이 닿게 하는 값이고, konuri의 일은 여기까지다. source마다 JSON 파일 하나이고 **runtime**이 **candidate** 파일에서 만든다. **candidate** 전부, 방송의 흐름(**summary tree**), **memory** 문서가 들어가고, source 폴더에 이미 있는 **transcript**, **chat**, **runtime**이 잰 숫자, 캡처, 소리는 베끼지 않고 가리킨다. 받는 쪽은 source 폴더를 통째로 받는다. 사람이 읽는 문서가 아니다. 사람이 읽는 형식으로 다듬는 일은 뒤 단계의 **plugin**이 맡는다(ADR-0018, ADR-0019).
+konuri가 **source** 하나에서 찾은 것을 빠짐없이 닿게 하는 값이고, konuri의 일은 여기까지다. source마다 JSON 파일 하나이고 **runtime**이 **candidate** 파일에서 만든다. **candidate** 전부, 방송의 흐름(**summary tree**), **memory** 문서가 들어가고, source 폴더에 이미 있는 **transcript**, **chat**, **runtime**이 잰 숫자, 캡처, 소리는 베끼지 않고 가리킨다. 받는 쪽은 source 폴더를 통째로 받는다. 사람이 읽는 문서가 아니다. 원하는 것만 받으려면 **filter**를 건다(ADR-0018, ADR-0019, ADR-0020).
 _Avoid_: 정리, 요약, 리포트, 하이라이트 목록
 
+**filter**:
+**editor**가 **raw**에서 원하는 것만 받으려고 적어 두는 것. SQL SELECT 문 하나이고 **raw**의 key 이름을 그대로 쓴다. 어떤 **candidate**를, 어떤 key만, 어떤 순서로 받을지를 정한다. **runtime**이 filter와 **raw**를 보고 결과 JSON을 쓰고, konuri의 **runtime**이 하는 일은 거기까지다. 고르는 것은 filter이고 konuri는 추려 주지 않는다. **plugin**이 아니다(ADR-0020, ADR-0021).
+_Avoid_: 필터, 형식, 뷰, 쿼리, 템플릿
+
 **candidate**:
-**agent**가 **source**를 읽으면서 쓸 만할 수 있다고 따로 적어 둔 **scene**. 하나에 파일 하나이고, 무슨 일인지, 왜 재미있는지, **evidence**, 앞뒤를 정해진 칸에 적는다. 누가 나오는지는 짐작해 적는다. 가능성이 있으면 넉넉히 다 넣는다.
+**agent**가 **source**를 읽으면서 쓸 만할 수 있다고 따로 적어 둔 **scene**. 하나에 파일 하나이고, 무슨 일인지, 왜 재미있는지, **evidence**, 앞뒤를 정해진 칸에 적는다. 누가 나오는지는 짐작해 적고, 적지 않았으면 비어 있다(아무도 안 나오는 것과 짐작하지 못한 것을 가르지 않는다). 가능성이 있으면 넉넉히 다 넣는다.
 _Avoid_: 후보, 하이라이트 후보, 픽
 
 **highlight**:
@@ -113,7 +117,7 @@ _Avoid_: 요약 나무, 색인, 메모, 요약본
 ### konuri의 부분
 
 **runtime**:
-**source**를 처리하고 **candidate**, **memory**, **raw**를 보관하는 konuri의 본체. MCP 같은 창구가 여기에 붙는다.
+**source**를 처리하고 **candidate**, **memory**, **raw**를 보관하고 **filter**를 돌리는 konuri의 본체. MCP 같은 창구와 웹이 여기에 붙는다.
 _Avoid_: 런타임, 서버, 백엔드, 코어
 
 **agent**:
@@ -129,7 +133,7 @@ _Avoid_: 메인 에이전트, 메인
 _Avoid_: 조각을 맡은 에이전트, 서브 에이전트
 
 **plugin**:
-**runtime**의 정해진 자리에 끼우는 확장. 자리는 **source** 가져오기, **materials** 뽑기, **reference** 세 가지다. **raw**를 받아 **editor**가 원하는 형식으로 바꾸는 자리는 뒤 단계에서 더한다(ADR-0018).
+**raw**를 뽑는 쪽(알고리즘)에서 **runtime**의 정해진 자리에 끼우는 확장. 자리는 **source** 가져오기, **materials** 뽑기, **reference** 세 가지다. **raw**를 받아 보여 주는 쪽(**filter**, 웹)은 plugin이 아니다(2026-12-21 주인 결정, ADR-0020).
 _Avoid_: 플러그인, 확장, 애드온, 모듈
 
 ## 옛 말
