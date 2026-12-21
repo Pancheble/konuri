@@ -201,6 +201,10 @@ def test_mcp_tools_are_wired(tmp_path: Path, sample: Path) -> None:
                 "merge_memory",
                 "score_candidates",
                 "piece_guide",
+                "write_filter",
+                "read_filter",
+                "list_filters",
+                "run_filter",
             }
             added = await client.call_tool("add_source", {"location": str(sample)})
             job_id: str = content(added)["id"]

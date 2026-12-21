@@ -10,7 +10,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-CONTRACT_VERSION = 5
+CONTRACT_VERSION = 6
 """공개 인터페이스(타입, 도구, 작업 폴더 파일)의 모양이 바뀔 때마다 올리는 숫자. 1단계(v0.2.0)까지는 상수가 없었고 1로 친다.
 
 2: 후보에 나오는 사람(`Candidate.people`)이 더해졌다.
@@ -21,6 +21,8 @@ CONTRACT_VERSION = 5
    줄 번호 범위 목록이 됐고 `body`는 빠지고 `file`이 들어왔다. 맨 위에 `files`가 들어왔고 `memory`는 문서 전부다.
    raw가 가리키는 원고 폴더의 파일(transcript.jsonl, chat.jsonl, measures.jsonl, clips.jsonl, captions.jsonl,
    media/audio.wav, captures/, candidates/)의 모양과 줄 순서도 이 숫자에 든다.
+6: filter(ADR-0021)가 더해졌다. 작업 폴더의 filters/<이름>.sql, source 폴더의 filtered/<이름>.json(`FilteredFile`),
+   filter가 쓰는 `candidates` 표의 열 이름과 함수(has, is_empty)가 이 숫자에 든다. 모양은 docs/filter.md에 있다.
 """
 
 
@@ -315,6 +317,27 @@ class RawFile:
     candidates: int
     highlights: int
     """큰 갈래의 점수가 2 이상인 후보 수."""
+
+
+@dataclass(frozen=True)
+class Filtered:
+    """source 하나에 filter의 SQL을 돌려 걸러진 candidate. 파일을 쓰지 않는다(모양은 docs/filter.md)."""
+
+    candidates: list[dict[str, Any]]
+    """SELECT가 고른 열만, SELECT가 정한 순서로. raw의 key와 이름이 같은 열은 raw의 값 그대로다."""
+    total: int
+    """거르기 전 candidate 수."""
+
+
+@dataclass(frozen=True)
+class FilteredFile:
+    """filter를 돌려 쓴 결과 파일의 자리와 개수. 결과 전체는 돌려주지 않는다(모양은 docs/filter.md)."""
+
+    path: Path
+    candidates: int
+    """남은 candidate 수."""
+    total: int
+    """거르기 전 candidate 수."""
 
 
 @dataclass(frozen=True)

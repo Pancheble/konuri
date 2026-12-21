@@ -22,7 +22,18 @@ claude mcp add --scope user konuri -- uv run --directory /path/to/konuri konuri 
 /mcp__konuri__make_raw /path/to/video.mp4
 ```
 
-agent가 source를 넣고, 그 streamer가 처음이면 지난 clip으로 memory를 채운 뒤, piece를 1번부터 끝까지 읽으며 piece마다 memory, candidate, 요약 마디를 써요. 다 읽으면 candidate를 둘씩 견줘 순서를 정하고, runtime이 찾은 것을 빠짐없이 닿게 하는 raw(source마다 JSON 파일 하나, `raw.json`, 모양은 `docs/raw.md`)를 만들어요. raw는 source 폴더의 transcript, chat, 캡처, 소리를 베끼지 않고 가리키니, 넘길 때는 source 폴더를 통째로 넘겨요. raw는 사람이 읽는 문서가 아니에요. 2단계 동안은 agent에게 말로 물어서 봐요. 1단계의 정리 파일(`digest.md`)은 더 만들지 않아요. 읽다가 세션이 끊겨도 "이어서 해 줘"라고 하면 읽던 piece부터 이어 가요. 그다음은 말로 이어 가요: "뭐 더 없어?", "이 scene 앞뒤에 뭐라고 했어?", "후원 리액션 웃긴 데 찾아 줘", "벌칙 순으로 줄 세워 줘", "이건 빼 줘". 프롬프트를 못 부르는 agent도 같은 절차를 서버 안내로 받으니, "이 영상으로 raw 만들어 줘: /path/to/video.mp4"라고 말해도 돼요.
+agent가 source를 넣고, 그 streamer가 처음이면 지난 clip으로 memory를 채운 뒤, piece를 1번부터 끝까지 읽으며 piece마다 memory, candidate, 요약 마디를 써요. 다 읽으면 candidate를 둘씩 견줘 순서를 정하고, runtime이 찾은 것을 빠짐없이 닿게 하는 raw(source마다 JSON 파일 하나, `raw.json`, 모양은 `docs/raw.md`)를 만들어요. raw는 source 폴더의 transcript, chat, 캡처, 소리를 베끼지 않고 가리키니, 넘길 때는 source 폴더를 통째로 넘겨요. raw는 사람이 읽는 문서가 아니에요. 원하는 것만 받으려면 filter를 걸어요(아래). 1단계의 정리 파일(`digest.md`)은 더 만들지 않아요. 읽다가 세션이 끊겨도 "이어서 해 줘"라고 하면 읽던 piece부터 이어 가요. 그다음은 말로 이어 가요: "뭐 더 없어?", "이 scene 앞뒤에 뭐라고 했어?", "후원 리액션 웃긴 데 찾아 줘", "벌칙 순으로 줄 세워 줘", "이건 빼 줘". 프롬프트를 못 부르는 agent도 같은 절차를 서버 안내로 받으니, "이 영상으로 raw 만들어 줘: /path/to/video.mp4"라고 말해도 돼요.
+
+### filter로 원하는 것만 받기
+
+agent에게 말하면("케미 2점 이상만, 시각이랑 인용만") agent가 그것을 filter로 저장하고 돌려요. 결과는 source 폴더의 `filtered/<filter 이름>.json`이에요. filter는 작업 폴더의 `filters/<이름>.sql`에 있는 SQL SELECT 문 하나라, 직접 써도 되고 파일을 복사해 남에게 줘도 돼요. 이름으로 다른 source에도 그대로 써요. 돌릴 때마다 raw부터 다시 만드니 candidate를 고친 뒤에 raw를 따로 만들 필요가 없고, 모델을 부르지 않아 돈이 들지 않아요. 쓸 수 있는 열과 함수, 결과의 모양, 예시는 `docs/filter.md`에 있어요.
+
+```sql
+SELECT name, start, "end", link, quote, people
+FROM candidates
+WHERE "categories.케미" >= 2 AND used IS NOT 0 AND NOT is_empty(people)
+ORDER BY start
+```
 
 | 옵션 | 기본값 | 하는 일 |
 |---|---|---|

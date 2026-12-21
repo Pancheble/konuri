@@ -48,10 +48,29 @@ def _deny(action: int, *_: Any) -> int:
     return sqlite3.SQLITE_OK if action in _ALLOWED else sqlite3.SQLITE_DENY
 
 
+def _items(values: Any) -> list[Any]:
+    """여러 값이 든 열(JSON 목록 글)의 값들. 목록이 아니면 그 값 하나로 본다."""
+    try:
+        got = json.loads(values)
+    except (TypeError, ValueError):
+        return [] if values is None else [values]
+    return got if isinstance(got, list) else [got]  # pyright: ignore[reportUnknownVariableType]
+
+
+def _has(values: Any, value: Any) -> int:
+    """has(tags, '벌칙'): 여러 값이 든 열에 그 값이 있으면 1."""
+    return int(value in _items(values))
+
+
+def _is_empty(value: Any) -> int:
+    """is_empty(people): 없는 값(NULL), 빈 글, 빈 목록, 빈 묶음이면 1."""
+    return int(value is None or value in ("", "[]", "{}"))
+
+
 def _table(
     db: sqlite3.Connection, name: str, columns: list[str], rows: Iterable[list[Any]]
 ) -> None:
-    cols = ", ".join(f'"{c}"' for c in columns)
+    cols = ", ".join('"' + c.replace('"', '""') + '"' for c in columns)
     db.execute(f"CREATE TABLE {name} ({cols})")
     db.executemany(f"INSERT INTO {name} VALUES ({', '.join('?' * len(columns))})", rows)
 
@@ -101,22 +120,42 @@ def _image(lines: list[TranscriptLine], chat: Path, measures: Path) -> bytes:
         return _images[chat][1]
 
 
+Table = tuple[list[str], list[list[Any]]]
+"""더 올릴 표 하나: 열 이름과 줄들."""
+
+
 def query(
-    lines: list[TranscriptLine], chat: Path, measures: Path, sql: str, limit: int
+    lines: list[TranscriptLine],
+    chat: Path,
+    measures: Path,
+    sql: str,
+    limit: int | None,
+    tables: dict[str, Table] | None = None,
 ) -> QueryResult:
-    """sql을 읽기 전용으로 돌려 최대 limit줄을 돌려준다. SQL의 오류는 ValueError로 그대로 알린다."""
+    """sql을 읽기 전용으로 돌려 최대 limit줄(None이면 전부)을 돌려준다. SQL의 오류는 ValueError로 그대로 알린다.
+
+    tables는 재료의 표 셋 옆에 더 올릴 표다(filter의 candidates).
+    """
     image = _image(lines, chat, measures)
     db = sqlite3.connect(":memory:")
     try:
         db.deserialize(image)
+        for name, (columns, rows) in (tables or {}).items():
+            _table(db, name, columns, rows)
+        if tables:
+            # 큰따옴표로 감싼 없는 열("categories.없는 갈래")을 글로 읽지 않고 없는 열이라고 알린다.
+            db.setconfig(sqlite3.SQLITE_DBCONFIG_DQS_DML, False)
         db.create_window_function("median", 1, _Median)
+        db.create_function("has", 2, _has, deterministic=True)
+        db.create_function("is_empty", 1, _is_empty, deterministic=True)
         db.set_authorizer(_deny)  # 올린 뒤부터 읽기만 허락한다.
         deadline = time.monotonic() + TIME_LIMIT
         db.set_progress_handler(lambda: int(time.monotonic() > deadline), 10000)
         cursor = db.execute(sql)
-        got = cursor.fetchmany(limit + 1)
+        got = cursor.fetchall() if limit is None else cursor.fetchmany(limit + 1)
         columns = [c[0] for c in cursor.description or []]
-        return QueryResult(columns, [list(r) for r in got[:limit]], len(got) > limit)
+        cut = limit is not None and len(got) > limit
+        return QueryResult(columns, [list(r) for r in got[:limit]], cut)
     except sqlite3.Error as e:
         raise ValueError(_explain(e)) from e
     finally:
