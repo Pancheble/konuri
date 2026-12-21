@@ -38,7 +38,7 @@ runtime은 editor 컴퓨터에서 돌고 materials, candidate, memory, raw를 �
 
 - source id는 주소나 파일 경로에서 만든다(`source_id`). 같은 source를 다시 넣으면 같은 폴더를 쓰고, 이미 뽑은 materials를 다시 쓴다.
 - candidate와 memory는 마크다운이라 editor가 직접 열어 고친다. raw는 runtime이 candidate에서 만든 것이라, 남길 것은 candidate 파일에서 고친다(raw를 직접 고쳐도 다음에 만들 때 덮어쓴다).
-- 받는 쪽(형식 plugin, 웹 화면, API)은 source 폴더를 통째로 받는다(ADR-0019). raw가 가리키는 파일(`transcript.jsonl`, `chat.jsonl`, `measures.jsonl`, `clips.jsonl`, `captions.jsonl`, `media/audio.wav`, `captures/`, `candidates/`)의 모양과 줄 순서는 받는 쪽과의 약속이라, 바꾸면 `CONTRACT_VERSION`을 올리고 docs/raw.md도 고친다. 나머지 파일은 약속이 아니다.
+- 받는 쪽(raw로 무언가를 만드는 사람, 웹)은 source 폴더를 통째로 받는다(ADR-0019). raw가 가리키는 파일(`transcript.jsonl`, `chat.jsonl`, `measures.jsonl`, `clips.jsonl`, `captions.jsonl`, `media/audio.wav`, `captures/`, `candidates/`)의 모양과 줄 순서는 받는 쪽과의 약속이라, 바꾸면 `CONTRACT_VERSION`을 올리고 docs/raw.md도 고친다. 나머지 파일은 약속이 아니다.
 - 1단계에서 만든 작업 폴더에는 정리 파일(`digest.md`, `digest.seen`)과 정리 템플릿(`templates/digest.md`)이 남아 있을 수 있다. runtime은 이것들을 지우지도 읽지도 않는다(#114).
 - transcript 원문(`transcript.jsonl`)은 자동으로 고치지 않는다(ADR-0006).
 - memory 문서는 머리(`---` 사이)에 `name`, `kind`, `description`이 있고, streamer memory와 editor memory의 문서는 `source`(그 문서를 처음 적은 source id. source memory에서 올린 문서면 원래 source)가 더 있다. 본문은 종류의 템플릿에 있는 칸(`## 칸 이름`)을 다 채운다. runtime은 템플릿 파일에서 칸을 읽어 검사하니, editor가 템플릿을 고치면 검사가 따라 바뀐다. 템플릿이 없으면 runtime이 기본 파일을 넣는다.

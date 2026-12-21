@@ -2,7 +2,7 @@
 
 ## 프로젝트
 
-konuri는 editor를 위한 AX 툴이다. source에서 editor에게 필요한 highlight를 찾아 준다. 찾은 것은 source마다 raw(JSON 파일 하나)로 내고, 사람이 읽는 형식은 뒤 단계의 plugin이 맡는다(ADR-0018).
+konuri는 editor를 위한 AX 툴이다. source에서 editor에게 필요한 highlight를 찾아 준다. 찾은 것은 source마다 raw(JSON 파일 하나)로 내고, editor는 filter로 raw에서 원하는 것만 받는다. runtime의 일은 그 결과 JSON까지이고, 사람이 보는 것은 결과를 받는 쪽인 웹이다(ADR-0018, ADR-0020, ADR-0022).
 
 무엇을 만드는지는 `docs/prd/`에, 말은 `GLOSSARY.md`에, 결정의 이유는 `docs/adr/`에 있다. 용어집의 말은 영어이고 코드와 raw의 이름과 같다. 지난 문서와 MCP 절차의 글에 남은 옛 한국어 말은 `GLOSSARY.md`의 "옛 말"로 읽는다.
 
@@ -64,7 +64,7 @@ konuri는 editor를 위한 AX 툴이다. source에서 editor에게 필요한 hig
 |---|---|
 | 접두사 | Conventional Commits: feat, fix, docs, refactor, test, chore, ci, perf |
 | 커밋 제목 | `접두사(범위): 요약`. 범위는 선택(소문자, 숫자, 하이픈). 요약은 한국어, 50자 안쪽(글자 수로 셈), 끝 마침표 없음 |
-| 범위 이름 | 구성 요소 이름(PRD의 "구성 요소"): `contract`, `platforms`, `runtime`, `materials`, `mcp`, `bench` |
+| 범위 이름 | 구성 요소 이름(PRD의 "구성 요소"): `contract`, `platforms`, `runtime`, `materials`, `mcp`, `bench`, `web` |
 | 커밋 본문 | 왜 바꿨는지. 마지막 줄에 `Refs #이슈` |
 | 깨지는 변경 | 제목에 `!`, 본문에 `BREAKING CHANGE:` |
 | 브랜치 이름 | `접두사/이슈번호-짧은-영문-설명` |
@@ -82,7 +82,7 @@ konuri는 editor를 위한 AX 툴이다. source에서 editor에게 필요한 hig
 | 머지 방식 | 스쿼시 머지만. 머지하면 브랜치 삭제. 스쿼시 커밋의 제목은 PR 제목, 본문은 PR 본문 |
 | 비밀 값 검사 | secret scanning과 push 보호를 켠다 |
 | PR | 제목은 커밋 제목 형식. 본문은 템플릿(무엇을 바꿨나 / 왜(`Closes #`) / 확인한 방법 / 남긴 결정). 작업 중이면 초안 PR. 제목 접두사에 맞는 `type:*` 라벨을 붙인다(릴리즈 노트가 이 라벨로 묶인다) |
-| 라벨 | `type:*`(접두사마다), `size:s`·`size:m`·`size:l`·`size:x`(이슈마다), `ready-for-agent`(사람 없이 에이전트가 바로 할 수 있는 이슈에만), `area:*`(범위 이름마다), `stage:1`·`stage:2`(단계마다) |
+| 라벨 | `type:*`(접두사마다), `size:s`·`size:m`·`size:l`·`size:x`(이슈마다), `ready-for-agent`(사람 없이 에이전트가 바로 할 수 있는 이슈에만), `area:*`(범위 이름마다), `stage:1`·`stage:2`·`stage:3`(단계마다) |
 | 프로젝트 보드 | [konuri](https://github.com/users/Pancheble/projects/13): Todo, In Progress, In Review, Done. 이슈 자동 추가, 닫히거나 머지되면 Done |
 | 브랜치 규칙 | dev: 삭제·강제 push 금지, PR 필수(승인 0명), 한 줄 기록, 필수 검사 `pr-title`과 CI(포맷·타입·테스트). main: 삭제·강제 push 금지, 한 줄 기록 |
 

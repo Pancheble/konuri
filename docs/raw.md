@@ -2,7 +2,7 @@
 
 raw는 source 하나에서 찾은 것을 빠짐없이 닿게 하는 JSON 파일 하나다(ADR-0018, ADR-0019). source 폴더의 `raw.json`에 있다(`docs/workspace.md`).
 
-- 묶음의 단위는 source 폴더(`sources/<source id>/`)다. 받는 사람(형식 plugin, 웹 화면, API를 만드는 사람)은 raw 하나가 아니라 source 폴더를 통째로 받는다.
+- 묶음의 단위는 source 폴더(`sources/<source id>/`)다. 받는 사람(raw로 무언가를 만드는 사람)은 raw 하나가 아니라 source 폴더를 통째로 받는다. 원하는 것만 받으려면 filter를 건다(ADR-0020, [PRD 0003](prd/0003-stage-3-filter-and-web.md)).
 - source 폴더에 파일로 있는 materials(transcript, chat, 30초 창, 지난 clip, captions, 캡처, 소리)는 베끼지 않고 가리킨다. 어느 파일인지는 맨 위 `files`에, candidate마다 구간에 든 줄은 그 파일의 줄 번호 범위로 적는다. 아래 "가리키는 법".
 - runtime이 `write_raw`로 만들고 모델을 부르지 않는다(ADR-0001). 만드는 데 쓰는 것은 candidate 파일, summary tree, 잰 숫자, transcript, chat, memory다.
 - 부를 때마다 통째로 다시 쓴다. 직접 고친 raw는 지키지 않는다. 고칠 것은 candidate 파일에서 고치고 다시 만든다. transcript나 chat을 다시 받으면 raw도 다시 만든다(가리키는 줄이 달라진다).
@@ -118,7 +118,7 @@ candidate 파일의 머리와 본문 칸 전부에 runtime이 계산한 것과 �
 | `scores` | 항목(`큰 갈래/항목`)마다 0~3. editor가 말로만 한 기준은 `임시/<이름>`이다 |
 | `no_match` | "맞는 항목 없음"의 말 |
 | `quote` | 인용 |
-| `people` | 나오는 사람(memory `person` 문서 이름). agent의 짐작이고, 칸이 없던 옛 candidate는 빈 목록 |
+| `people` | 나오는 사람(memory `person` 문서 이름). agent의 짐작이고, 칸이 없던 옛 candidate는 빈 목록. 빈 목록은 "적지 않았다"이고 아무도 안 나오는 것과 짐작하지 못한 것을 가르지 않는다. 피하려면 받는 쪽이 거른다(ADR-0020) |
 | `rank` | 둘씩 견줘 남긴 위쪽 순서(1이 맨 위) |
 | `used` | editor의 판정: `true` 씀, `false` 뺌, `null` 판정 없음 |
 | `file` | candidate 파일(`candidates/<이름>.md`). 본문 그대로(템플릿에 없는 칸도)는 여기서 읽는다 |
