@@ -161,7 +161,7 @@ async function preview() {
     const table = el("table");
     const head = el("tr");
     for (const c of cols) head.append(el("th", c));
-    table.append(el("thead")).append(head);
+    table.appendChild(el("thead")).append(head);
     const body = table.appendChild(el("tbody"));
     got.candidates.forEach((row, i) => {
       const tr = el("tr");
