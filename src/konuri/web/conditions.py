@@ -1,0 +1,372 @@
+"""조건의 나무와 filter의 SQL을 서로 바꾸기(ADR-0021, ADR-0022). runtime 안쪽을 부르지 않고 docs/filter.md의 열과
+함수만 쓴다. 나무는 화면과 주고받는 값일 뿐 저장하지 않고, 받는 쪽과의 약속도 아니다.
+
+나무의 모양(JSON):
+
+    {
+      "where": {"op": "and" | "or", "items": [조건이나 묶음, ...]},
+      "order": [{"column": "start", "desc": false}, ...],
+      "columns": ["name", "start", ...] | null      # null이면 전부(SELECT *)
+    }
+
+조건은 {"column": 열, "op": 조건, "value": 값}이다. "empty", "not_empty"에는 "value"가 없다.
+
+| 종류 | op |
+|---|---|
+| 글 | "=", "!=", "contains", "not_contains", "starts", "ends" |
+| 숫자 | "=", "!=", ">", "<", ">=", "<=" |
+| 참·거짓 | "=", "!=" (값이 true나 false) |
+| 여러 값 | "has", "not_has" |
+| 모두 | "empty", "not_empty" |
+
+묶음은 겹쳐 쓴다. 조건이 하나뿐인 묶음은 "그리고"와 "또는"이 같은 뜻이라 SQL에서 되돌리면 "and"로 나온다.
+"""
+
+import math
+import re
+from collections import Counter
+from typing import Any
+
+TEXT, NUMBER, BOOL, LIST = "text", "number", "bool", "list"
+
+_COMPARE = ("=", "!=", ">", "<", ">=", "<=")
+_LIKE = {"contains": "%{}%", "not_contains": "%{}%", "starts": "{}%", "ends": "%{}"}
+_FUNCS = {"has": "has", "not_has": "has", "empty": "is_empty", "not_empty": "is_empty"}
+_KEYWORDS = {
+    "SELECT", "FROM", "WHERE", "AND", "OR", "NOT", "LIKE", "ESCAPE",
+    "ORDER", "BY", "ASC", "DESC", "TRUE", "FALSE",
+}  # fmt: skip
+_TOKEN = re.compile(
+    r"""\s*(?:
+      (?P<ident>"(?:[^"]|"")*")
+    | (?P<string>'(?:[^']|'')*')
+    | (?P<number>-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)
+    | (?P<word>[A-Za-z_][A-Za-z0-9_]*)
+    | (?P<op>!=|<>|>=|<=|[=<>(),*])
+    )""",
+    re.X,
+)
+
+# 열의 종류(docs/filter.md의 "candidates의 열"). 안에 값이 든 열은 점 앞의 이름으로 정한다.
+_KINDS = {
+    **dict.fromkeys(("name", "link", "quote", "no_match", "node", "file", "sections"), TEXT),
+    **dict.fromkeys(("start", "end", "rank", "lines", "categories", "scores", "measures"), NUMBER),
+    **dict.fromkeys(("used", "highlight", "unknown"), BOOL),
+    **dict.fromkeys(("tags", "people", "memory", "candidate_links"), LIST),
+}
+_NESTED = ("lines", "categories", "scores", "measures", "sections")
+
+
+def columns(raw: dict[str, Any]) -> list[dict[str, Any]]:
+    """source의 raw(raw.json의 내용)에서 filter에 쓸 열과 그 종류(text, number, bool, list)를 알아낸다.
+
+    값이 정해진 열(tags, people, "categories.<큰 갈래>")은 그 source에 있는 값의 목록("values")도 준다.
+    tags는 많은 순, people은 많은 순(같으면 가나다순), 큰 갈래는 작은 값부터다.
+    """
+    found: list[dict[str, Any]] = raw.get("candidates", [])
+    inner: dict[str, list[str]] = {
+        "lines": ["first", "last"],
+        "categories": [i["category"] for i in raw.get("rubric", [])],
+        "scores": [f"{i['category']}/{i['name']}" for i in raw.get("rubric", [])],
+        "measures": [],
+        "sections": [],
+    }
+    for key, names in inner.items():
+        for c in found:
+            names.extend(_inner(c, key))
+        inner[key] = list(dict.fromkeys(names))
+
+    people = Counter(p for c in found for p in c.get("people", []))
+    out: list[dict[str, Any]] = []
+    for key, kind in _KINDS.items():
+        if key not in _NESTED:
+            out.append({"name": key, "kind": kind})
+    for key in ("tags", "people"):
+        values = (
+            list(raw.get("tags", {}))
+            if key == "tags"
+            else sorted(people, key=lambda p: (-people[p], p))
+        )
+        next(c for c in out if c["name"] == key)["values"] = values
+    for key in _NESTED:
+        for name in inner[key]:
+            column: dict[str, Any] = {"name": f"{key}.{name}", "kind": _KINDS[key]}
+            if key == "categories":
+                scores = {_inner(c, key).get(name) for c in found}
+                column["values"] = sorted(v for v in scores if v is not None)
+            out.append(column)
+    return out
+
+
+def _inner(candidate: dict[str, Any], key: str) -> dict[str, Any]:
+    return candidate.get(key) or {}
+
+
+# 나무에서 SQL로
+
+
+def to_sql(tree: dict[str, Any]) -> str:
+    """조건의 나무를 filter의 SQL로 바꾼다. 늘 된다. 나무가 모양에 맞지 않으면 ValueError.
+
+    값은 SQL 글로 감싸 넣어서 따옴표나 SQL로 읽힐 글자가 들어 있어도 값으로만 들어간다.
+    """
+    picked = tree.get("columns")
+    select = "*" if picked is None else ", ".join(_ident(c) for c in picked)
+    if picked is not None and not picked:
+        raise ValueError("볼 key가 비었어요. 전부 보려면 null로 둬요")
+    sql = f"SELECT {select}\nFROM candidates"
+    where: dict[str, Any] = tree.get("where") or {"op": "and", "items": []}
+    if where["items"]:
+        sql += f"\nWHERE {_group(where, root=True)}"
+    order: list[dict[str, Any]] = tree.get("order") or []
+    if order:
+        sql += "\nORDER BY " + ", ".join(
+            _ident(o["column"]) + (" DESC" if o.get("desc") else "") for o in order
+        )
+    return sql
+
+
+def _group(group: dict[str, Any], root: bool = False) -> str:
+    op = group.get("op")
+    if op not in ("and", "or"):
+        raise ValueError(f"묶음은 and나 or예요: {op}")
+    items = group["items"]
+    if not items:
+        raise ValueError("빈 묶음이에요")
+    text = f" {op.upper()} ".join(_group(i) if "items" in i else _condition(i) for i in items)
+    return text if root else f"({text})"
+
+
+def _condition(cond: dict[str, Any]) -> str:
+    column, op = _ident(cond["column"]), cond.get("op")
+    if op in _FUNCS:
+        if op.endswith("empty"):
+            args = column
+        elif isinstance(cond.get("value"), str):
+            args = f"{column}, {_literal(cond['value'])}"
+        else:
+            raise ValueError(f"{op}의 값은 글이에요: {cond.get('value')!r}")
+        return ("NOT " if op.startswith("not_") else "") + f"{_FUNCS[op]}({args})"
+    if op in _LIKE:
+        value = cond["value"]
+        if not isinstance(value, str):
+            raise ValueError(f"{op}의 값은 글이에요: {value!r}")
+        escaped = value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        pattern = _literal(_LIKE[op].format(escaped))
+        return f"{column} {'NOT ' if op == 'not_contains' else ''}LIKE {pattern} ESCAPE '\\'"
+    if op in _COMPARE:
+        return f"{column} {op} {_literal(cond['value'])}"
+    raise ValueError(f"모르는 조건이에요: {op}")
+
+
+def _ident(name: Any) -> str:
+    if not isinstance(name, str) or not name:
+        raise ValueError(f"열 이름은 글이에요: {name!r}")
+    return '"' + name.replace('"', '""') + '"'
+
+
+def _literal(value: Any) -> str:
+    if isinstance(value, bool):
+        return "TRUE" if value else "FALSE"
+    if isinstance(value, int | float):
+        if not math.isfinite(value):
+            raise ValueError(f"셀 수 없는 숫자예요: {value}")
+        return repr(value)
+    if isinstance(value, str):
+        return "'" + value.replace("'", "''") + "'"
+    raise ValueError(f"값으로 쓸 수 없어요: {value!r}")
+
+
+# SQL에서 나무로
+
+
+class _CodeOnly(Exception):
+    """화면이 쓰지 않는 모양의 SQL."""
+
+
+def from_sql(sql: str) -> dict[str, Any] | None:
+    """filter의 SQL을 조건의 나무로 되돌린다. 화면이 쓰지 않는 모양(다른 표와 묶기, 셈해서 만든 열, 모르는 함수,
+    틀린 SQL)이면 None: "코드로만 고치는 filter"다. 틀렸는지는 돌릴 때 알린다.
+    """
+    try:
+        return _Parser(sql).select()
+    except _CodeOnly:
+        return None
+
+
+class _Parser:
+    def __init__(self, sql: str) -> None:
+        text = sql.strip().removesuffix(";")
+        self.tokens: list[tuple[str, str]] = []
+        at = 0
+        while (m := _TOKEN.match(text, at)) and m.end() > at:
+            kind = m.lastgroup or ""
+            self.tokens.append((kind, m.group(kind)))
+            at = m.end()
+        if text[at:].strip():
+            raise _CodeOnly
+        self.at = 0
+
+    def peek(self, ahead: int = 0) -> tuple[str, str]:
+        at = self.at + ahead
+        return self.tokens[at] if at < len(self.tokens) else ("end", "")
+
+    def take(self) -> tuple[str, str]:
+        token = self.peek()
+        if token[0] == "end":
+            raise _CodeOnly
+        self.at += 1
+        return token
+
+    def word(self, *words: str) -> str | None:
+        """다음이 그 낱말(대소문자 가리지 않음)이면 먹고 돌려준다."""
+        kind, text = self.peek()
+        if kind == "word" and text.upper() in words:
+            self.at += 1
+            return text.upper()
+        return None
+
+    def expect(self, kind: str, text: str) -> None:
+        got = self.take()
+        if got[0] != kind or (got[1].upper() if kind == "word" else got[1]) != text:
+            raise _CodeOnly
+
+    def select(self) -> dict[str, Any]:
+        self.expect("word", "SELECT")
+        picked: list[str] | None = None
+        if self.peek() == ("op", "*"):
+            self.at += 1
+        else:
+            picked = [self.column()]
+            while self.peek() == ("op", ","):
+                self.at += 1
+                picked.append(self.column())
+        self.expect("word", "FROM")
+        if self.take() != ("word", "candidates"):
+            raise _CodeOnly
+        where: dict[str, Any] = {"op": "and", "items": []}
+        if self.word("WHERE"):
+            where = self.expr()
+        order: list[dict[str, Any]] = []
+        if self.word("ORDER"):
+            self.expect("word", "BY")
+            while True:
+                column = self.column()
+                order.append({"column": column, "desc": self.word("ASC", "DESC") == "DESC"})
+                if self.peek() != ("op", ","):
+                    break
+                self.at += 1
+        if self.peek()[0] != "end":
+            raise _CodeOnly
+        return {"where": where, "order": order, "columns": picked}
+
+    def column(self) -> str:
+        kind, text = self.take()
+        if kind == "ident" and len(text) > 2:
+            return text[1:-1].replace('""', '"')
+        if kind == "word" and text.upper() not in _KEYWORDS and self.peek() != ("op", "("):
+            return text
+        raise _CodeOnly
+
+    def expr(self) -> dict[str, Any]:
+        items = [self.term()]
+        op: str | None = None
+        while joined := self.word("AND", "OR"):
+            if op not in (None, joined):  # 괄호 없이 AND와 OR을 섞은 것은 화면이 쓰지 않는다
+                raise _CodeOnly
+            op = joined
+            items.append(self.term())
+        return {"op": (op or "AND").lower(), "items": items}
+
+    def term(self) -> dict[str, Any]:
+        if self.peek() == ("op", "("):
+            self.at += 1
+            group = self.expr()
+            self.expect("op", ")")
+            return group
+        negated = self.word("NOT") is not None
+        kind, text = self.peek()
+        if kind == "word" and self.peek(1) == ("op", "("):
+            return self.function(text, negated)
+        if negated:
+            raise _CodeOnly
+        column = self.column()
+        not_like = self.word("NOT") is not None
+        if self.word("LIKE"):
+            return self.like(column, not_like)
+        if not_like:
+            raise _CodeOnly
+        kind, op = self.take()
+        if kind != "op" or op not in (*_COMPARE, "<>"):
+            raise _CodeOnly
+        return {"column": column, "op": "!=" if op == "<>" else op, "value": self.literal()}
+
+    def function(self, name: str, negated: bool) -> dict[str, Any]:
+        self.at += 2  # 이름과 (
+        prefix = "not_" if negated else ""
+        if name == "has":
+            column = self.column()
+            self.expect("op", ",")
+            kind, text = self.take()
+            if kind != "string":
+                raise _CodeOnly
+            self.expect("op", ")")
+            return {"column": column, "op": prefix + "has", "value": _unquote(text)}
+        if name == "is_empty":
+            column = self.column()
+            self.expect("op", ")")
+            return {"column": column, "op": prefix + "empty"}
+        raise _CodeOnly
+
+    def literal(self) -> Any:
+        kind, text = self.take()
+        if kind == "string":
+            return _unquote(text)
+        if kind == "number":
+            return float(text) if any(c in text for c in ".eE") else int(text)
+        if kind == "word" and text.upper() in ("TRUE", "FALSE"):
+            return text.upper() == "TRUE"
+        raise _CodeOnly
+
+    def like(self, column: str, negated: bool) -> dict[str, Any]:
+        kind, text = self.take()
+        if kind != "string":
+            raise _CodeOnly
+        pattern = _unquote(text)
+        escape = False
+        if self.word("ESCAPE"):
+            kind, text = self.take()
+            if (kind, text) != ("string", "'\\'"):
+                raise _CodeOnly
+            escape = True
+        chars: list[tuple[str, bool]] = []  # (글자, 글자 그대로인지)
+        i = 0
+        while i < len(pattern):
+            if escape and pattern[i] == "\\":
+                if i + 1 == len(pattern):
+                    raise _CodeOnly
+                chars.append((pattern[i + 1], True))
+                i += 2
+            else:
+                chars.append((pattern[i], False))
+                i += 1
+        lead, trail = chars[:1] == [("%", False)], chars[-1:] == [("%", False)]
+        if lead and trail and len(chars) >= 2:
+            op, body = "contains", chars[1:-1]
+        elif trail:
+            op, body = "starts", chars[:-1]
+        elif lead:
+            op, body = "ends", chars[1:]
+        else:
+            raise _CodeOnly
+        if any(c in "%_" and not plain for c, plain in body):
+            raise _CodeOnly
+        if negated:
+            if op != "contains":
+                raise _CodeOnly
+            op = "not_contains"
+        return {"column": column, "op": op, "value": "".join(c for c, _ in body)}
+
+
+def _unquote(text: str) -> str:
+    return text[1:-1].replace("''", "'")
