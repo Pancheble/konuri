@@ -28,6 +28,15 @@
   td.time { white-space: nowrap; font-variant-numeric: tabular-nums; }
   td pre { margin: 0; font: inherit; white-space: pre-wrap; }
   a { color: var(--accent); }
+  section { margin: 8px 0; }
+  section > h3 { font-size: 12px; color: var(--muted); margin: 10px 0 4px; font-weight: 600; }
+  .group { border-left: 2px solid var(--line); padding: 2px 0 2px 10px; margin: 4px 0; }
+  .group .group { border-left-color: var(--accent); }
+  .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 4px 0; }
+  .chip { display: inline-flex; gap: 2px; align-items: center; border: 1px solid var(--line); border-radius: 4px; padding: 0 0 0 6px; }
+  .chip button, .x { border: 0; background: none; color: var(--muted); cursor: pointer; padding: 2px 4px; }
+  #codeonly { background: #f4b22a22; border-left: 3px solid #f4b22a; padding: 6px 10px; margin: 8px 0; }
+  summary { cursor: pointer; color: var(--muted); margin: 8px 0; }
 </style>
 </head>
 <body>
@@ -43,21 +52,47 @@
     <button id="save">저장</button>
     <button id="write">결과 파일로 쓰기</button>
   </div>
-  <textarea id="sql" spellcheck="false"></textarea>
-  <div class="bar">
-    <button id="preview" class="primary">돌려 보기</button>
-    <small style="color: var(--muted)">⌘/Ctrl + Enter</small>
+  <div id="builder" hidden>
+    <section><h3>조건</h3><div id="where"></div></section>
+    <section><h3>정렬</h3><div id="order"></div></section>
+    <section><h3>볼 key</h3><div id="columns"></div></section>
   </div>
+  <div id="codeonly" hidden>코드로만 고치는 filter예요. 화면의 조건으로 보일 수 없는 SQL이라(다른 표와 묶기, 셈해서 만든 열, 조건에 없는 함수 등) 아래 SQL 칸에서 고쳐요. <button id="fresh">조건으로 새로 만들기</button></div>
+  <details id="sqlbox">
+    <summary>SQL 보기</summary>
+    <textarea id="sql" spellcheck="false"></textarea>
+    <div class="bar">
+      <button id="preview" class="primary">SQL로 돌려 보기</button>
+      <small style="color: var(--muted)">⌘/Ctrl + Enter. 조건으로 보일 수 있는 SQL이면 조건도 따라 바뀌어요</small>
+    </div>
+  </details>
   <div id="error"></div>
   <div id="note"></div>
   <div id="result"></div>
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
-const DEFAULT_SQL = 'SELECT name, start, "end", link, quote\nFROM candidates\nORDER BY start';
 const TIME = ["start", "end"];
+const WHOLE = ["categories", "scores", "measures", "sections", "lines"];  // 통째로 볼 수 있는 묶음
+const EMPTY = [["empty", "비어 있다"], ["not_empty", "비어 있지 않다"]];
+const OPS = {
+  text: [["=", "같다"], ["!=", "같지 않다"], ["contains", "들어 있다"], ["not_contains", "들어 있지 않다"],
+    ["starts", "시작한다"], ["ends", "끝난다"], ...EMPTY],
+  number: [["=", "="], ["!=", "≠"], [">", ">"], ["<", "<"], [">=", "≥"], ["<=", "≤"], ...EMPTY],
+  bool: [["=", "이다"], ["!=", "아니다"], ...EMPTY],
+  list: [["has", "들어 있다"], ["not_has", "들어 있지 않다"], ...EMPTY],
+};
+const newTree = () => ({
+  where: { op: "and", items: [] },
+  order: [{ column: "start", desc: false }],
+  columns: ["name", "start", "end", "link", "quote"],
+});
 let source = null;
 let savedSql = {};
+let cols = [];  // 이 source의 열: {name, kind, values?}
+let tree = newTree();
+let codeOnly = false;
+let timer = null, seq = 0;
 
 async function api(method, path, body) {
   const res = await fetch(path, method === "GET" ? {} : {
@@ -107,8 +142,165 @@ function pick(s, button) {
   source = s;
   document.querySelectorAll(".source").forEach((x) => x.classList.toggle("on", x === button));
   $("title").textContent = `${s.streamer || "(streamer 모름)"} · ${s.location}`;
-  if (!s.raw) show("이 source는 raw가 아직 없어요. 돌려 보면 candidate 파일에서 raw를 다시 만들어 걸러요.");
-  preview();
+  show("열을 읽는 중…");
+  api("GET", `/api/columns?source=${encodeURIComponent(s.id)}`).then((c) => {
+    if (source !== s) return;
+    cols = c;
+    render();
+    if (codeOnly) preview(); else changed(0);
+  }).catch((e) => show(e.message, true));
+}
+
+// 조건의 나무 그리기. 글을 칠 때는 다시 그리지 않고(칸을 놓치지 않게) 나무만 고친다.
+
+function kindOf(cond) {
+  const c = cols.find((x) => x.name === cond.column);
+  if (c) return c.kind;
+  if (cond.op === "has" || cond.op === "not_has") return "list";
+  if (typeof cond.value === "boolean") return "bool";
+  return typeof cond.value === "number" ? "number" : "text";
+}
+
+function select(options, value, onchange) {
+  const s = el("select");
+  for (const [v, label] of options) s.append(el("option", label, { value: v }));
+  if (![...s.options].some((o) => o.value === String(value))) s.append(el("option", String(value), { value }));
+  s.value = String(value);
+  s.onchange = () => onchange(s.value);
+  return s;
+}
+
+const names = (extra = []) => [...cols.map((c) => c.name), ...extra].map((n) => [n, n]);
+const x = (onclick, title = "지우기") => el("button", "×", { className: "x", title, onclick });
+
+function valueInput(cond) {
+  const kind = kindOf(cond);
+  if (cond.op === "empty" || cond.op === "not_empty") return null;
+  if (kind === "bool") {
+    return select([["true", "참"], ["false", "거짓"]], cond.value !== false, (v) => edit(() => cond.value = v === "true"));
+  }
+  const values = cols.find((c) => c.name === cond.column)?.values;
+  if (values) {
+    const opts = [["", "값 고르기"], ...values.map((v) => [String(v), String(v)])];
+    return select(opts, cond.value ?? "", (v) => edit(() => cond.value = v === "" ? "" : kind === "number" ? Number(v) : v));
+  }
+  const input = el("input", null, { type: kind === "number" ? "number" : "text", value: cond.value ?? "", placeholder: "값" });
+  input.oninput = () => { cond.value = kind === "number" && input.value !== "" ? Number(input.value) : input.value; changed(); };
+  return input;
+}
+
+function condRow(cond, parent) {
+  const row = el("div", null, { className: "row" });
+  row.append(select(names(), cond.column, (v) => edit(() => {
+    cond.column = v;
+    const kind = kindOf({ column: v });
+    if (!OPS[kind].some(([o]) => o === cond.op)) cond.op = OPS[kind][0][0];
+    cond.value = kind === "bool" ? true : "";
+  })));
+  row.append(select(OPS[kindOf(cond)], cond.op, (v) => edit(() => cond.op = v)));
+  const input = valueInput(cond);
+  if (input) row.append(input);
+  row.append(x(() => edit(() => parent.items.splice(parent.items.indexOf(cond), 1))));
+  return row;
+}
+
+function groupBox(group, parent) {
+  const box = el("div", null, { className: "group" });
+  const head = el("div", null, { className: "row" });
+  head.append(select([["and", "모두 맞는 것(그리고)"], ["or", "하나라도 맞는 것(또는)"]], group.op, (v) => edit(() => group.op = v)));
+  if (parent) head.append(x(() => edit(() => parent.items.splice(parent.items.indexOf(group), 1)), "묶음 지우기"));
+  box.append(head);
+  for (const item of group.items) box.append(item.items ? groupBox(item, group) : condRow(item, group));
+  const add = el("div", null, { className: "row" });
+  const first = () => ({ column: cols[0]?.name ?? "name", op: "=", value: "" });
+  add.append(el("button", "+ 조건", { onclick: () => edit(() => group.items.push(first())) }));
+  add.append(el("button", "+ 묶음", { onclick: () => edit(() => group.items.push({ op: group.op === "and" ? "or" : "and", items: [first()] })) }));
+  box.append(add);
+  return box;
+}
+
+function orderBox() {
+  const box = el("div");
+  tree.order.forEach((o, i) => {
+    const row = el("div", null, { className: "row" });
+    row.append(select(names(), o.column, (v) => edit(() => o.column = v)));
+    row.append(select([["false", "오름차순"], ["true", "내림차순"]], o.desc, (v) => edit(() => o.desc = v === "true")));
+    row.append(x(() => edit(() => tree.order.splice(i, 1))));
+    box.append(row);
+  });
+  box.append(el("button", "+ 정렬", { onclick: () => edit(() => tree.order.push({ column: cols[0]?.name ?? "start", desc: false })) }));
+  return box;
+}
+
+function columnsBox() {
+  const box = el("div", null, { className: "row" });
+  const all = el("input", null, { type: "checkbox", checked: tree.columns === null });
+  all.onchange = () => edit(() => tree.columns = all.checked ? null : ["name", "start", "end"]);
+  const label = el("label", " 전부");
+  label.prepend(all);
+  box.append(label);
+  if (tree.columns === null) return box;
+  tree.columns.forEach((c, i) => {
+    const chip = el("span", c, { className: "chip" });
+    const move = (d) => edit(() => tree.columns.splice(i + d, 0, tree.columns.splice(i, 1)[0]));
+    if (i > 0) chip.append(el("button", "‹", { title: "앞으로", onclick: () => move(-1) }));
+    if (i < tree.columns.length - 1) chip.append(el("button", "›", { title: "뒤로", onclick: () => move(1) }));
+    chip.append(el("button", "×", { title: "빼기", onclick: () => edit(() => {
+      tree.columns.splice(i, 1);
+      if (!tree.columns.length) tree.columns = null;
+    }) }));
+    box.append(chip);
+  });
+  const rest = names(WHOLE).filter(([n]) => !tree.columns.includes(n));
+  box.append(select([["", "+ key 더하기"], ...rest], "", (v) => edit(() => tree.columns.push(v))));
+  return box;
+}
+
+function render() {
+  $("builder").hidden = codeOnly || !cols.length;
+  $("codeonly").hidden = !codeOnly;
+  if (codeOnly) $("sqlbox").open = true;
+  if (codeOnly || !cols.length) return;
+  $("where").replaceChildren(groupBox(tree.where, null));
+  $("order").replaceChildren(orderBox());
+  $("columns").replaceChildren(columnsBox());
+}
+
+function edit(change) { change(); render(); changed(); }
+
+// 값을 아직 안 채운 조건과 빈 묶음은 빼고 보낸다(Notion처럼 다 채운 조건만 건다).
+function clean(node) {
+  if (node.items) {
+    const items = node.items.map(clean).filter(Boolean);
+    return items.length ? { op: node.op, items } : null;
+  }
+  if (node.op === "empty" || node.op === "not_empty") return { column: node.column, op: node.op };
+  const v = node.value;
+  if (v == null || v === "" || (typeof v === "number" && !isFinite(v))) return null;
+  return { ...node };
+}
+
+// 나무가 바뀌면 조금 기다렸다가 SQL을 받아 돌려 본다(칠 때마다 돌리지 않게).
+function changed(wait = 300) {
+  clearTimeout(timer);
+  timer = setTimeout(async () => {
+    const sent = { ...tree, where: clean(tree.where) ?? { op: "and", items: [] } };
+    try {
+      $("sql").value = (await api("POST", "/api/sql", { tree: sent })).sql;
+      if (source) preview();
+    } catch (e) { show(e.message, true); }
+  }, wait);
+}
+
+// SQL 칸의 글을 조건으로 읽어 보고 돌린다. 조건으로 못 읽으면 코드로만 고치는 filter다.
+async function runSql() {
+  try {
+    const got = await api("POST", "/api/tree", { sql: $("sql").value });
+    codeOnly = got.tree === null;
+    if (!codeOnly) tree = got.tree;
+    render();
+    preview();
+  } catch (e) { show(e.message, true); }
 }
 
 async function loadFilters(select) {
@@ -122,12 +314,17 @@ async function loadFilters(select) {
 async function pickFilter() {
   const name = $("saved").value;
   $("name").value = name;
-  if (!name) return;
+  if (!name) {
+    tree = newTree();
+    codeOnly = false;
+    render();
+    return changed(0);
+  }
   try {
     const f = await api("GET", `/api/filter?name=${encodeURIComponent(name)}`);
     savedSql[name] = f.sql.trim();
     $("sql").value = f.sql.trim();
-    preview();
+    runSql();
   } catch (e) { show(e.message, true); }
 }
 
@@ -138,7 +335,7 @@ function cell(col, value, link) {
     td.className = "time";
     if (link) td.append(el("a", clock(value), { href: link, target: "_blank", rel: "noopener" }));
     else td.textContent = clock(value);
-  } else if (col === "link" && typeof value === "string") {
+  } else if (col === "link" && typeof value === "string" && /^https?:\/\//i.test(value)) {
     td.append(el("a", "열기", { href: value, target: "_blank", rel: "noopener" }));
   } else if (Array.isArray(value)) {
     td.textContent = value.map((v) => typeof v === "object" ? JSON.stringify(v) : v).join(", ");
@@ -154,8 +351,10 @@ function cell(col, value, link) {
 async function preview() {
   if (!source) return show("왼쪽에서 source를 골라 주세요", true);
   show("도는 중…");
+  const mine = ++seq;  // 늦게 온 지난 결과가 새 결과를 덮지 않게
   try {
     const got = await api("POST", "/api/preview", { source: source.id, sql: $("sql").value });
+    if (mine !== seq) return;
     show(`candidate ${got.total}개 가운데 ${got.candidates.length}개`);
     const cols = got.candidates.length ? Object.keys(got.candidates[0]) : [];
     const table = el("table");
@@ -170,6 +369,7 @@ async function preview() {
     });
     $("result").replaceChildren(table);
   } catch (e) {
+    if (mine !== seq) return;
     $("result").replaceChildren();
     show(e.message, true);
   }
@@ -203,11 +403,12 @@ async function write() {
 }
 
 $("saved").onchange = pickFilter;
-$("preview").onclick = preview;
+$("preview").onclick = runSql;
+$("fresh").onclick = () => { $("saved").value = ""; pickFilter(); };
 $("save").onclick = save;
 $("write").onclick = write;
-$("sql").onkeydown = (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); preview(); } };
-$("sql").value = DEFAULT_SQL;
+$("sql").onkeydown = (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); runSql(); } };
+changed(0);
 loadSources().catch((e) => show(e.message, true));
 loadFilters().catch((e) => show(e.message, true));
 </script>

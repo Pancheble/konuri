@@ -95,7 +95,7 @@ Notion의 필터에 있는 조건을 다 쓴다. 날짜 조건은 없다(시각�
 | | 크다, 작다 | `start > 600`, `start < 600` |
 | | 크거나 같다, 작거나 같다 | `"categories.케미" >= 2`, `"end" - start <= 60` |
 | 참·거짓 | 참, 거짓 | `highlight = 1`, `highlight = 0` |
-| | 판정 | `used = 1`(씀), `used = 0`(뺌), `used IS NULL`(판정 없음), `used IS NOT 0`(뺀 것만 빼기) |
+| | 판정 | `used = 1`(씀), `used = 0`(뺌), `used IS NULL`(판정 없음), `used IS NOT 0`(뺀 것만 빼기). 화면의 "아니다"는 `IS NOT`이라 판정 없는 것을 남긴다 |
 | 여러 값 | 들어 있다 | `has(tags, '벌칙')` |
 | | 들어 있지 않다 | `NOT has(tags, '벌칙')` |
 | 모두 | 비어 있다 | `is_empty(people)`, `rank IS NULL` |
@@ -105,6 +105,7 @@ Notion의 필터에 있는 조건을 다 쓴다. 날짜 조건은 없다(시각�
 
 - `LIKE`는 영어 대소문자를 가리지 않고 `%`와 `_`를 아무 글자로 읽는다. 글자 그대로 찾으려면 `instr(quote, '50%') > 0`을 쓴다.
 - 빈 값(`NULL`)은 `=`, `>`로 견주면 참도 거짓도 아니라 걸러진다. `used != 0`은 판정 없는 candidate도 뺀다. 남기려면 `used IS NOT 0`을 쓴다.
+- 웹의 조건은 `IS NULL`과 `IS NOT NULL`을 "비어 있다"와 "비어 있지 않다"로 읽는다. 다시 저장하면 `is_empty(rank)`처럼 적힌다(뜻은 같다).
 - `rank`는 없는 값이 많다. `ORDER BY rank IS NULL, rank`로 매긴 것을 먼저 둔다.
 
 ## 결과의 모양
