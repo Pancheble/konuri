@@ -902,6 +902,15 @@ class Runtime:
             raise ValueError(f"없는 원고예요: {source_id}")
         return _source(_read_json(path))
 
+    def list_sources(self) -> list[Source]:
+        """작업 폴더의 source 전부(id순)."""
+        paths = sorted((self.workspace.root / "sources").glob(f"*/{SOURCE_FILE}"))
+        return [_source(_read_json(p)) for p in paths]
+
+    def time_link(self, source_id: str, seconds: float) -> str | None:
+        """source 영상의 그 시각으로 가는 링크(raw의 `link`와 같은 모양). 플랫폼 주소가 아니면 None."""
+        return _time_link(self.read_source(source_id), seconds)
+
     # 메모리(ADR-0011)
 
     def read_memory_index(

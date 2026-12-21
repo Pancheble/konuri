@@ -49,3 +49,18 @@ ORDER BY start
 - transcript는 말이 있는 곳만 30초씩 묶어 돌리고, 끊기면 하던 덩어리부터 이어서 돌아요. 맥에서 5시간 source에 약 30분, RAM 약 3.5GB가 들어요(`docs/bench/asr.md`).
 - Claude Code 세션이 끝나면 runtime도 꺼져요. 다시 붙어서 작업 상태를 물으면 끊긴 단계부터 이어서 돌아요.
 - 같은 source를 다시 넣으면 이미 뽑은 materials를 그대로 써요.
+
+## 화면으로 보기(`konuri web`)
+
+코드를 안 짜도 화면에서 source를 고르고 filter를 돌려 결과를 봐요. 이 컴퓨터에서만 뜨고(127.0.0.1), 다른 곳에서 온 요청은 받지 않아요. 작업 폴더 옵션은 MCP와 같아요.
+
+```bash
+uvx --from git+https://github.com/Pancheble/konuri konuri web --workspace ~/konuri
+```
+
+레포를 클론해 두었다면 `uv run konuri web --workspace ~/konuri`. 브라우저가 `http://127.0.0.1:8130/`으로 열려요(다른 포트는 `--port`). 끄려면 Ctrl+C.
+
+- 왼쪽에서 source를 고르면 streamer, 주소나 파일, 길이, candidate 수가 보여요. raw가 아직 없으면 그렇다고 보여요.
+- SQL을 쓰거나 저장한 filter를 골라 "돌려 보기"(⌘/Ctrl+Enter)를 누르면 결과가 표로 보여요. 파일은 쓰지 않아요. SQL이 틀리면 runtime이 준 말이 그대로 보여요.
+- "저장"은 `filters/<이름>.sql`로 둬요. agent가 저장한 filter와 같은 폴더라 서로 그대로 써요. "결과 파일로 쓰기"는 source 폴더의 `filtered/<이름>.json`을 써요.
+- 시각(`start`, `end`)은 시:분:초로 보이고, 플랫폼 주소인 source는 누르면 영상이 그 시각에 새 탭으로 열려요.
