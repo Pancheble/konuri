@@ -1,0 +1,223 @@
+"""web: 조건의 나무와 filter의 SQL을 서로 바꾸기. 바꾼 SQL은 runtime의 filter로 돌려 본다.
+
+내용은 모두 가짜다(실제 시청자, 스트리머, 받아쓰기·채팅의 글을 넣지 않는다).
+"""
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+from test_filter import make
+from test_raw import raw
+
+from konuri.web.conditions import columns, from_sql, to_sql
+
+
+def cond(column: str, op: str, value: Any = None) -> dict[str, Any]:
+    return {"column": column, "op": op} | ({} if value is None else {"value": value})
+
+
+def tree(*items: dict[str, Any], op: str = "and") -> dict[str, Any]:
+    return {
+        "where": {"op": op, "items": list(items)},
+        "order": [{"column": "start", "desc": False}],
+        "columns": ["name"],
+    }
+
+
+# make()의 candidate(시작 순): d 인사(0초, 까닭 모름), a 벌칙(2초, 웃김 2, 씀), c 게임(8초), b 노래(10초, 케미 1, 뺌)
+@pytest.mark.parametrize(
+    ("condition", "expected"),
+    [
+        # 글
+        (cond("name", "=", "a 벌칙"), ["a 벌칙"]),
+        (cond("name", "!=", "a 벌칙"), ["d 인사", "c 게임", "b 노래"]),
+        (cond("name", "contains", "노"), ["b 노래"]),
+        (cond("name", "not_contains", "노"), ["d 인사", "a 벌칙", "c 게임"]),
+        (cond("name", "starts", "c"), ["c 게임"]),
+        (cond("name", "ends", "인사"), ["d 인사"]),
+        (cond("quote", "empty"), ["d 인사", "c 게임"]),
+        (cond("quote", "not_empty"), ["a 벌칙", "b 노래"]),
+        # 숫자
+        (cond("categories.웃김", "=", 2), ["a 벌칙"]),
+        (cond("categories.케미", "!=", 2), ["b 노래"]),
+        (cond("start", ">", 8), ["b 노래"]),
+        (cond("start", "<", 2), ["d 인사"]),
+        (cond("scores.웃김/수위", ">=", 2), ["a 벌칙"]),
+        (cond("end", "<=", 5.5), ["d 인사", "a 벌칙"]),
+        (cond("rank", "empty"), ["d 인사", "c 게임"]),
+        (cond("rank", "not_empty"), ["a 벌칙", "b 노래"]),
+        # 참·거짓
+        (cond("highlight", "=", True), ["a 벌칙"]),
+        (cond("used", "=", False), ["b 노래"]),
+        (cond("unknown", "!=", False), ["d 인사"]),
+        (cond("used", "empty"), ["d 인사", "c 게임"]),
+        (cond("used", "not_empty"), ["a 벌칙", "b 노래"]),
+        # 여러 값
+        (cond("tags", "has", "벌칙"), ["a 벌칙", "b 노래"]),
+        (cond("tags", "not_has", "벌칙"), ["d 인사", "c 게임"]),
+        (cond("people", "empty"), ["d 인사", "c 게임"]),
+        (cond("people", "not_empty"), ["a 벌칙", "b 노래"]),
+    ],
+)
+def test_each_condition_filters_and_comes_back(
+    tmp_path: Path, sample: Path, condition: dict[str, Any], expected: list[str]
+) -> None:
+    rt, sid = make(tmp_path, sample)
+    sql = to_sql(tree(condition))
+    assert [c["name"] for c in rt.filter_candidates(sid, sql).candidates] == expected
+    assert from_sql(sql) == tree(condition)
+
+
+def test_groups_order_and_columns(tmp_path: Path, sample: Path) -> None:
+    rt, sid = make(tmp_path, sample)
+    # (start > 1 AND (tags에 노래 OR tags에 게임)) OR 까닭 모름
+    nested = {
+        "op": "and",
+        "items": [
+            cond("start", ">", 1),
+            {"op": "or", "items": [cond("tags", "has", "노래"), cond("tags", "has", "게임")]},
+        ],
+    }
+    t = tree(nested, cond("unknown", "=", True), op="or")
+    sql = to_sql(t)
+    assert "(" in sql and from_sql(sql) == t
+    assert [c["name"] for c in rt.filter_candidates(sid, sql).candidates] == [
+        "d 인사",
+        "c 게임",
+        "b 노래",
+    ]
+
+    # 여러 열로 정렬: 판정 내림(씀, 뺌, 판정 없음), 같으면 시작 오름. 볼 key는 고른 순서대로.
+    t: dict[str, Any] = {
+        "where": {"op": "and", "items": []},
+        "order": [{"column": "used", "desc": True}, {"column": "start", "desc": False}],
+        "columns": ["start", "name", "end"],
+    }
+    sql = to_sql(t)
+    assert "WHERE" not in sql and from_sql(sql) == t
+    got = rt.filter_candidates(sid, sql).candidates
+    assert [c["name"] for c in got] == ["a 벌칙", "b 노래", "d 인사", "c 게임"]
+    assert list(got[0]) == ["start", "name", "end"]
+
+    # 전부 보기
+    t = {"where": {"op": "and", "items": []}, "order": [], "columns": None}
+    sql = to_sql(t)
+    assert sql == "SELECT *\nFROM candidates" and from_sql(sql) == t
+    assert "categories" in rt.filter_candidates(sid, sql).candidates[0]
+
+
+def test_values_stay_values(tmp_path: Path, sample: Path) -> None:
+    rt, sid = make(tmp_path, sample)
+    for value in ["a 벌칙' OR '1'='1", "'); DROP TABLE candidates; --", "%", "_", "\\", '"']:
+        for op in ["=", "contains", "starts", "ends"]:
+            t = tree(cond("name", op, value))
+            sql = to_sql(t)
+            assert rt.filter_candidates(sid, sql).candidates == []
+            assert from_sql(sql) == t
+        t = tree(cond("tags", "has", value))
+        assert rt.filter_candidates(sid, to_sql(t)).candidates == []
+        assert from_sql(to_sql(t)) == t
+    # 이름에 큰따옴표가 든 열도 열 이름으로만 들어간다
+    t = tree(cond('sections.a"b', "empty"))
+    assert from_sql(to_sql(t)) == t
+    # 글자 그대로의 %가 든 값을 찾는다
+    t = tree(cond("name", "contains", " "), cond("name", "not_contains", "%"))
+    assert len(rt.filter_candidates(sid, to_sql(t)).candidates) == 4
+
+
+def test_reads_hand_written_shapes() -> None:
+    sql = (
+        'SELECT name, start, "end" FROM candidates '
+        "WHERE \"categories.케미\" >= 2 and not is_empty(people) AND quote LIKE '%벌칙%' "
+        "AND name <> 'x' AND rank = -1.5 ORDER BY start DESC, name ASC;"
+    )
+    assert from_sql(sql) == {
+        "where": {
+            "op": "and",
+            "items": [
+                cond("categories.케미", ">=", 2),
+                cond("people", "not_empty"),
+                cond("quote", "contains", "벌칙"),
+                cond("name", "!=", "x"),
+                cond("rank", "=", -1.5),
+            ],
+        },
+        "order": [{"column": "start", "desc": True}, {"column": "name", "desc": False}],
+        "columns": ["name", "start", "end"],
+    }
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        # 다른 표와 묶기
+        "SELECT c.name FROM candidates c JOIN chat ON 1",
+        "SELECT name FROM candidates WHERE start IN (SELECT time FROM chat)",
+        "SELECT * FROM chat",
+        # 셈해서 만든 열
+        'SELECT "end" - start AS length FROM candidates',
+        'SELECT name FROM candidates WHERE "end" - start > 60',
+        "SELECT count(*) FROM candidates",
+        # 모르는 함수
+        "SELECT name FROM candidates WHERE instr(quote, '50%') > 0",
+        "SELECT name FROM candidates WHERE json_array_length(people) > 1",
+        'SELECT name FROM candidates WHERE 3 IN ("categories.웃김")',
+        # 화면이 쓰지 않는 모양
+        "SELECT name FROM candidates WHERE a = 1 AND b = 2 OR c = 3",
+        "SELECT name FROM candidates WHERE used IS NOT 0",
+        "SELECT name FROM candidates WHERE name LIKE '%a_b%'",
+        "SELECT name FROM candidates WHERE name NOT LIKE 'a%'",
+        "SELECT name FROM candidates WHERE NOT start > 1",
+        "SELECT name FROM candidates ORDER BY start LIMIT 3",
+        # 틀린 SQL
+        "SELEC name FROM candidates",
+        "SELECT name FROM candidates WHERE (start > 1",
+        "SELECT FROM candidates",
+        "DELETE FROM candidates",
+        "",
+        "SELECT name FROM candidates; SELECT 1",
+    ],
+)
+def test_other_shapes_are_code_only(sql: str) -> None:
+    assert from_sql(sql) is None
+
+
+def test_bad_tree_is_refused() -> None:
+    bad: dict[str, Any]
+    for bad in [
+        tree(cond("name", "~", "x")),
+        tree(cond("name", "contains", 1)),
+        tree(cond("tags", "has", 1)),
+        tree(cond("start", ">", float("inf"))),
+        tree(cond("start", ">", None) | {"value": None}),
+        tree({"op": "xor", "items": [cond("rank", "empty")]}),
+        tree({"op": "or", "items": []}),
+        tree() | {"columns": list[str]()},
+    ]:
+        with pytest.raises(ValueError):
+            to_sql(bad)
+
+
+def test_columns_from_raw(tmp_path: Path, sample: Path) -> None:
+    rt, sid = make(tmp_path, sample)
+    got = {c["name"]: c for c in columns(raw(rt, sid))}
+    kinds = {name: c["kind"] for name, c in got.items()}
+    assert {k: kinds[k] for k in ["name", "start", "end", "used", "tags", "lines.first"]} == {
+        "name": "text",
+        "start": "number",
+        "end": "number",
+        "used": "bool",
+        "tags": "list",
+        "lines.first": "number",
+    }
+    assert kinds["categories.사건"] == kinds["scores.웃김/수위"] == kinds["measures.chatters"]
+    assert kinds["sections.무슨 일"] == "text"
+    assert got["tags"]["values"] == ["벌칙", "게임", "노래"]  # 많은 순, 같으면 가나다순
+    assert got["people"]["values"] == ["가짜A", "가짜B"]
+    assert got["categories.웃김"]["values"] == [2]
+    assert got["categories.사건"]["values"] == []  # rubric에 있으면 candidate에 없어도 열이 있다
+    assert "values" not in got["name"]
+    # 화면이 고를 수 있는 열은 runtime의 filter에도 있다
+    sql = "SELECT " + ", ".join(f'"{n}"' for n in got) + " FROM candidates"
+    assert len(rt.filter_candidates(sid, sql).candidates) == 4
