@@ -280,20 +280,35 @@ function clean(node) {
   return { ...node };
 }
 
-// 나무가 바뀌면 조금 기다렸다가 SQL을 받아 돌려 본다(칠 때마다 돌리지 않게).
+// 나무가 바뀌면 조금 기다렸다가 SQL 칸을 채우고 돌려 본다(칠 때마다 돌리지 않게).
+// edits는 나무를 고친 횟수, synced는 SQL 칸이 따라간 나무의 횟수다. 둘이 다르면 기다리는 바꿈이 있다.
+let edits = 0, synced = 0;
 function changed(wait = 300) {
+  edits++;
   clearTimeout(timer);
-  timer = setTimeout(async () => {
-    const sent = { ...tree, where: clean(tree.where) ?? { op: "and", items: [] } };
-    try {
-      $("sql").value = (await api("POST", "/api/sql", { tree: sent })).sql;
-      if (source) preview();
-    } catch (e) { show(e.message, true); }
-  }, wait);
+  timer = setTimeout(async () => { if (await fill() !== null && source) preview(); }, wait);
+}
+
+// 기다리는 바꿈이 있을 때만 나무에서 SQL을 다시 만들어 칸에 넣는다. 없으면 칸의 글을 그대로 준다(손으로 친 SQL을 지키려고).
+// 저장·쓰기는 고치기 전 SQL을 보내지 않도록 보내기 전에 이것을 부른다. 못 받으면 null.
+async function fill() {
+  clearTimeout(timer);
+  if (codeOnly || synced === edits) return $("sql").value.trim();  // 코드로만 고치는 filter는 나무로 덮지 않는다
+  const at = edits;
+  const sent = { ...tree, where: clean(tree.where) ?? { op: "and", items: [] } };
+  try {
+    const sql = (await api("POST", "/api/sql", { tree: sent })).sql;
+    if (at !== edits) return fill();  // 기다리는 사이에 또 고쳤으면 새 나무로 다시 만든다
+    $("sql").value = sql;
+    synced = at;
+    return sql.trim();
+  } catch (e) { show(e.message, true); return null; }
 }
 
 // SQL 칸의 글을 조건으로 읽어 보고 돌린다. 조건으로 못 읽으면 코드로만 고치는 filter다.
 async function runSql() {
+  clearTimeout(timer);  // 칸의 글이 이제 기준이다. 기다리던 나무 바꿈은 버린다(칸을 덮지 않게)
+  synced = edits;
   try {
     const got = await api("POST", "/api/tree", { sql: $("sql").value });
     codeOnly = got.tree === null;
@@ -375,10 +390,10 @@ async function preview() {
   }
 }
 
-async function save() {
+async function save(sql) {
   const name = $("name").value.trim();
   if (!name) { show("filter 이름을 적어 주세요", true); return null; }
-  const sql = $("sql").value.trim();
+  if (sql == null) return null;
   const exists = [...$("saved").options].some((o) => o.value === name);
   if (exists && savedSql[name] !== sql
       && !confirm(`'${name}' filter가 이미 있어요. 지금 SQL로 덮어쓸까요?`)) return null;
@@ -395,7 +410,9 @@ async function write() {
   if (!source) return show("왼쪽에서 source를 골라 주세요", true);
   const name = $("name").value.trim();
   if (!name) return show("결과 파일은 filter 이름으로 써요. filter 이름을 적어 주세요", true);
-  if (savedSql[name] !== $("sql").value.trim() && !(await save())) return;
+  const sql = await fill();
+  if (sql === null) return;
+  if (savedSql[name] !== sql && !(await save(sql))) return;
   try {
     const got = await api("POST", "/api/run", { source: source.id, name });
     show(`결과 파일을 썼어요(candidate ${got.total}개 가운데 ${got.candidates}개): ${got.path}`);
@@ -405,7 +422,7 @@ async function write() {
 $("saved").onchange = pickFilter;
 $("preview").onclick = runSql;
 $("fresh").onclick = () => { $("saved").value = ""; pickFilter(); };
-$("save").onclick = save;
+$("save").onclick = async () => save(await fill());
 $("write").onclick = write;
 $("sql").onkeydown = (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); runSql(); } };
 changed(0);
