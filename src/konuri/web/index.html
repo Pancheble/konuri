@@ -281,27 +281,34 @@ function clean(node) {
 }
 
 // 나무가 바뀌면 조금 기다렸다가 SQL 칸을 채우고 돌려 본다(칠 때마다 돌리지 않게).
+// edits는 나무를 고친 횟수, synced는 SQL 칸이 따라간 나무의 횟수다. 둘이 다르면 기다리는 바꿈이 있다.
+let edits = 0, synced = 0;
 function changed(wait = 300) {
+  edits++;
   clearTimeout(timer);
   timer = setTimeout(async () => { if (await fill() !== null && source) preview(); }, wait);
 }
 
-// 기다리는 조건 바꿈을 지금 SQL 칸에 반영하고 그 SQL을 돌려준다(저장·쓰기가 고치기 전 SQL을 보내지 않게). 못 받으면 null.
-let build = 0;
+// 기다리는 바꿈이 있을 때만 나무에서 SQL을 다시 만들어 칸에 넣는다. 없으면 칸의 글을 그대로 준다(손으로 친 SQL을 지키려고).
+// 저장·쓰기는 고치기 전 SQL을 보내지 않도록 보내기 전에 이것을 부른다. 못 받으면 null.
 async function fill() {
   clearTimeout(timer);
-  if (codeOnly) return $("sql").value.trim();  // 코드로만 고치는 filter는 나무로 덮지 않는다
-  const mine = ++build;  // 늦게 온 지난 응답이 새 SQL을 덮지 않게
+  if (codeOnly || synced === edits) return $("sql").value.trim();  // 코드로만 고치는 filter는 나무로 덮지 않는다
+  const at = edits;
   const sent = { ...tree, where: clean(tree.where) ?? { op: "and", items: [] } };
   try {
     const sql = (await api("POST", "/api/sql", { tree: sent })).sql;
-    if (mine === build) $("sql").value = sql;
+    if (at !== edits) return fill();  // 기다리는 사이에 또 고쳤으면 새 나무로 다시 만든다
+    $("sql").value = sql;
+    synced = at;
     return sql.trim();
   } catch (e) { show(e.message, true); return null; }
 }
 
 // SQL 칸의 글을 조건으로 읽어 보고 돌린다. 조건으로 못 읽으면 코드로만 고치는 filter다.
 async function runSql() {
+  clearTimeout(timer);  // 칸의 글이 이제 기준이다. 기다리던 나무 바꿈은 버린다(칸을 덮지 않게)
+  synced = edits;
   try {
     const got = await api("POST", "/api/tree", { sql: $("sql").value });
     codeOnly = got.tree === null;

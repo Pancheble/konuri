@@ -19,8 +19,9 @@
 | 여러 값 | "has", "not_has" |
 | 모두 | "empty", "not_empty" |
 
-숫자·참·거짓 열의 `IS NULL`, `IS NOT NULL`은 "empty", "not_empty"로 읽는다. 글·여러 값 열의 `IS NULL`은 빈 글과 빈 목록도
-잡아서 뜻이 달라지므로 화면이 읽지 않는다(SQL 전체가 None, "코드로만"). 참·거짓 열의 1과 0은 true와 false로 읽는다.
+숫자·참·거짓 열의 `IS NULL`, `IS NOT NULL`은 "empty", "not_empty"로 읽는다. 글·여러 값 열의 `IS NULL`은 없는 값만
+잡고, 화면이 쓰는 `is_empty`는 빈 글과 빈 목록도 잡는다. 그래서 `IS NULL`을 `is_empty`로 바꿔 적으면 뜻이 달라지니
+화면은 읽지 않는다(SQL 전체가 None, "코드로만"). 참·거짓 열의 1과 0은 true와 false로 읽는다.
 참·거짓 열의 `!= 0`, `<> 1`처럼 값을 뒤집는 `!=`는 "="로 읽는다(`used != 0`은 `used = 1`과 같다).
 
 묶음은 겹쳐 쓴다. 조건이 하나뿐인 묶음은 "그리고"와 "또는"이 같은 뜻이라 SQL에서 되돌리면 "and"로 나온다.
@@ -301,7 +302,7 @@ class _Parser:
         if self.word("IS"):
             is_not = self.word("NOT") is not None
             if self.word("NULL"):
-                # 글·여러 값 열의 IS NULL은 빈 글·빈 목록도 잡으니 화면이 못 읽는다
+                # 글·여러 값 열의 IS NULL은 없는 값만 잡는다. 화면이 쓰는 is_empty와 뜻이 달라 화면이 못 읽는다
                 if _KINDS.get(column.split(".")[0]) in (TEXT, LIST):
                     raise _CodeOnly
                 return {"column": column, "op": "not_empty" if is_not else "empty"}

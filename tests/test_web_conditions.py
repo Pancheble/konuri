@@ -174,7 +174,7 @@ def test_reads_is_and_bool_numbers(tmp_path: Path, sample: Path) -> None:
     assert from_sql("SELECT * FROM candidates WHERE used IS NULL")["where"]["items"] == [  # pyright: ignore[reportOptionalSubscript]
         cond("used", "empty")
     ]
-    # 글·여러 값 열의 IS NULL은 빈 글·빈 목록도 잡아서 화면이 읽지 않는다(코드로만)
+    # 글·여러 값 열의 IS NULL은 없는 값만 잡는다. 화면이 쓰는 is_empty와 뜻이 달라 화면이 읽지 않는다(코드로만)
     for sql in (
         "SELECT * FROM candidates WHERE quote IS NOT NULL",
         "SELECT * FROM candidates WHERE quote IS NULL",
