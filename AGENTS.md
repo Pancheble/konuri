@@ -27,20 +27,21 @@ konuri는 editor를 위한 AX 툴이다. source에서 editor에게 필요한 hig
 
 ### 하위 세션의 모델과 effort
 
-메인 세션은 Fable 5.2로 연다. 하위 세션은 메인 세션보다 높은 모델로 띄울 수 없어서, 그래야 size:x와 올리기가 된다.
+메인 세션은 Opus 5.6으로 연다. 하위 세션은 메인 세션보다 높은 모델로 띄울 수 없어서, 그래야 size:l과 올리기가 된다.
 
 하위 세션을 띄울 때 이슈의 size 라벨을 보고 아래 표대로 모델과 effort를 지정한다. 지정하지 않으면 메인 세션의 모델과 effort를 그대로 물려받는다.
 
 | 크기 | 어떤 이슈 | 시작 모델 | 시작 effort |
 |---|---|---|---|
 | size:s | 문서, 설정, 한 파일 안의 분명한 수정 | Haiku 5.5 (`claude-haiku-5-5`) | medium |
-| size:m | 한 구성 요소 안의 기능이나 버그 | Sonnet 5.5 (`claude-sonnet-5-5`) | medium |
-| size:l | 계약, 여러 구성 요소에 걸치는 것, 설계 판단이 필요한 것 | Opus 5.5 (`claude-opus-5-5`) | medium |
-| size:x | l보다 큰 것: 긴 작업, 깊은 설계나 조사 | Fable 5.2 (`claude-fable-5-2`) | high |
+| size:m | 한 구성 요소 안의 기능이나 버그 | Sonnet 5.6 (`claude-sonnet-5-6`) | medium |
+| size:l | 계약, 여러 구성 요소에 걸치는 것, 설계 판단이 필요한 것 | Opus 5.6 (`claude-opus-5-6`) | medium |
+
+size:x(Fable 5.2)는 지금 쓰지 않는다. size:l의 Opus 5.6보다 성능이 낮다고 봐서다(2026-12-23 주인 결정). l보다 큰 일은 l 여럿으로 쪼갠다.
 
 - size 라벨이 없으면 이슈를 읽고 크기를 정해 라벨을 붙인 뒤 띄운다. 애매하면 한 단계 큰 쪽으로 한다.
 - 올릴지는 객관적 검사로 정한다: 포맷 검사, 타입 검사, 테스트, CI, 이슈의 완료 조건. 하위 세션이 "됐다"고 한 말이나 변경이 그럴듯해 보이는 것은 근거가 아니다.
-- 검사에 떨어지면 같은 설정으로 다시 하지 말고 올려서 다시 띄운다. 먼저 effort를 한 칸 올리고, 그래도 떨어지면 모델을 한 단계 올린다(s→Sonnet, m→Opus, l→Fable). size:x는 xhigh까지 올린 뒤에도 떨어지면 사람에게 알린다. 두 번 올려도 떨어지면 더 올리지 말고 사람에게 알린다(이슈가 잘못 쪼개졌거나 명세가 비어 있을 수 있다).
+- 검사에 떨어지면 같은 설정으로 다시 하지 말고 올려서 다시 띄운다. 먼저 effort를 한 칸 올리고, 그래도 떨어지면 모델을 한 단계 올린다(s→Sonnet, m→Opus). size:l은 더 높은 모델이 없으니 effort만 올린다. 두 번 올려도 떨어지면 더 올리지 말고 사람에게 알린다(이슈가 잘못 쪼개졌거나 명세가 비어 있을 수 있다).
 - 근거: 작은 모델로 시작해서 검사에 떨어지면 올린다(캐스케이드). Anthropic의 [effort](https://platform.claude.com/docs/en/build-with-claude/effort)와 [모델 고르기](https://platform.claude.com/docs/en/about-claude/models/choosing-a-model) 문서대로 effort를 모델보다 먼저 조절하고, effort 수준은 모델끼리 비교하지 않는다(2026-12-07 확인).
 - PR 본문 끝에 "## 하위 세션 기록"을 두고 한 줄로 남긴다: 크기, 실제로 돌린 모델과 effort, 시도 횟수, 올렸는지.
 - 마일스톤이 끝나면 이 기록을 모아 표를 고칠지 제안한다. 어떤 크기가 자주 올라갔으면 그 줄의 시작값을 올리고, 한 번도 안 올라갔으면 내릴 수 있는지 본다. 바꾸는 것은 사람이 정한다.
@@ -51,7 +52,7 @@ konuri는 editor를 위한 AX 툴이다. source에서 editor에게 필요한 hig
 
 | 끝난 것 | 다음 |
 |---|---|
-| project-bootstrap | Claude Code를 Fable 5.2로 다시 열고, docs/idea.md에 첫 안을 쓴 뒤 메인 세션에 "기획 하위 세션으로 해 줘" |
+| project-bootstrap | Claude Code를 Opus 5.6으로 다시 열고, docs/idea.md에 첫 안을 쓴 뒤 메인 세션에 "기획 하위 세션으로 해 줘" |
 | 기획 하위 세션(`/grill-with-docs` → `/to-spec` → `/to-tickets`) | 용어집, ADR, PRD를 확인해 합치기 → "이슈 #<첫 번호> 하위 세션으로 해 줘" |
 | 이슈 구현 | 결과를 확인해 걸리는 것이 없으면 머지하고 알리기(작은 버그는 머지한 뒤 이슈에 적기, 걸리면 머지하지 않고 알리기) → 머지되면 하위 세션 보관, 워크트리·브랜치 지우기 → "이슈 #<다음 ready-for-agent 번호> 하위 세션으로 해 줘" |
 | 마일스톤의 이슈가 다 닫힘 | "릴리즈 해 줘" → "다음 단계 기획 하위 세션으로 해 줘" |
@@ -82,7 +83,7 @@ konuri는 editor를 위한 AX 툴이다. source에서 editor에게 필요한 hig
 | 머지 방식 | 스쿼시 머지만. 머지하면 브랜치 삭제. 스쿼시 커밋의 제목은 PR 제목, 본문은 PR 본문 |
 | 비밀 값 검사 | secret scanning과 push 보호를 켠다 |
 | PR | 제목은 커밋 제목 형식. 본문은 템플릿(무엇을 바꿨나 / 왜(`Closes #`) / 확인한 방법 / 남긴 결정). 작업 중이면 초안 PR. 제목 접두사에 맞는 `type:*` 라벨을 붙인다(릴리즈 노트가 이 라벨로 묶인다) |
-| 라벨 | `type:*`(접두사마다), `size:s`·`size:m`·`size:l`·`size:x`(이슈마다), `ready-for-agent`(사람 없이 에이전트가 바로 할 수 있는 이슈에만), `area:*`(범위 이름마다), `stage:1`·`stage:2`·`stage:3`(단계마다) |
+| 라벨 | `type:*`(접두사마다), `size:s`·`size:m`·`size:l`(이슈마다), `ready-for-agent`(사람 없이 에이전트가 바로 할 수 있는 이슈에만), `area:*`(범위 이름마다), `stage:1`·`stage:2`·`stage:3`·`stage:4`(단계마다) |
 | 프로젝트 보드 | [konuri](https://github.com/users/Pancheble/projects/13): Todo, In Progress, In Review, Done. 이슈 자동 추가, 닫히거나 머지되면 Done |
 | 브랜치 규칙 | dev: 삭제·강제 push 금지, PR 필수(승인 0명), 한 줄 기록, 필수 검사 `pr-title`과 CI(포맷·타입·테스트). main: 삭제·강제 push 금지, 한 줄 기록 |
 
