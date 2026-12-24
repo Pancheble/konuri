@@ -102,10 +102,16 @@ class Page:
 
     def wait(self, expression: str) -> Any:
         end = time.monotonic() + TIMEOUT
-        while not (value := self.js(expression)):
+        while True:
+            try:
+                if value := self.js(expression):
+                    return value
+            except AssertionError as error:
+                # 묻는 사이에 페이지가 바뀌었으면 새 페이지에 다시 묻는다
+                if "Inspected target navigated or closed" not in str(error):
+                    raise
             assert time.monotonic() < end, f"기다렸지만 안 된다: {expression}"
             time.sleep(0.02)
-        return value
 
     def click(self, selector: str, text: str | None = None) -> None:
         """보이고 누를 수 있게 되면 그 가운데를 마우스로 누른다. text는 요소의 글(앞부분)."""
