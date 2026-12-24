@@ -121,7 +121,7 @@ _Avoid_: 요약 나무, 색인, 메모, 요약본
 _Avoid_: 런타임, 서버, 백엔드, 코어
 
 **agent**:
-**editor**가 konuri에 연결해 쓰는 AI. **materials**를 읽고 **candidate**를 쓰는 판단을 맡는다.
+**editor**가 konuri에 연결해 쓰는 AI. **materials**를 읽고 **candidate**를 쓰는 판단을 맡는다. **editor**가 직접 켜거나, 웹이 **editor**의 컴퓨터에 깔린 것을 대신 켠다(ADR-0023).
 _Avoid_: 에이전트, AI, 모델, 봇, 어시스턴트
 
 **main agent**:
