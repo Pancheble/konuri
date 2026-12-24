@@ -57,9 +57,11 @@ from konuri.contract import (
 from konuri.contract.plugins import (
     ClipSource,
     LocatedVideo,
+    Looked,
     MaterialExtractor,
     ReferenceSource,
     SourceFetcher,
+    SourceLooker,
     VideoLocator,
 )
 from konuri.contract.workspace import (
@@ -175,6 +177,19 @@ class Runtime:
         self.read_rubric()
 
     # 원고와 작업
+
+    def look(self, location: str) -> Looked:
+        """넣기 전에 살펴보기: 제목과 길이. 작업 폴더에 아무것도 쓰지 않고 내려받지 않는다.
+
+        넣을 수 없으면(없는 파일, 영상이 아닌 주소, 로그인해야 하는 영상) 까닭을 담은 ValueError.
+        """
+        for f in self.fetchers:
+            if f.can_fetch(location) and isinstance(f, SourceLooker):
+                try:
+                    return f.look(location)
+                except Exception as e:
+                    raise ValueError(str(e)) from e
+        raise ValueError(f"가져올 수 없는 원고예요(파일이 없거나 받을 수 없는 주소): {location}")
 
     def add_source(
         self,

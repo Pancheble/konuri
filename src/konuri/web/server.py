@@ -1,7 +1,8 @@
 """konuri web: editor 컴퓨터에서만 뜨는 화면(ADR-0022). runtime의 공개 인터페이스만 부른다.
 
 파이썬에 든 서버와 정적 페이지 하나(index.html)다. 127.0.0.1에만 묶고, 요청의 Host와 Origin이 이 서버가
-아니면 거절한다(다른 사이트가 브라우저를 시켜 filter를 저장하지 못하게). 화면에 주는 주소는 약속이 아니다.
+아니면 거절한다(다른 사이트가 브라우저를 시켜 filter를 저장하거나 찾기를 시키지 못하게). 화면에 주는 주소는
+약속이 아니다. Claude Code를 띄우는 찾기는 find.py에 있다(ADR-0023).
 """
 
 import argparse
@@ -10,7 +11,7 @@ import mimetypes
 import re
 import threading
 import webbrowser
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from pathlib import Path
@@ -19,9 +20,11 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 from konuri.contract import SourceKind
 from konuri.contract.workspace import CHAT_FILE, RAW_FILE, TRANSCRIPT_FILE, TRANSCRIPT_PARTIAL
-from konuri.materials.url import ChzzkFetcher
+from konuri.materials import FileFetcher
+from konuri.materials.url import ChzzkFetcher, SoopFetcher, UrlFetcher
 from konuri.runtime import Runtime
 from konuri.web.conditions import columns, from_sql, to_sql
+from konuri.web.find import Finder, Refused
 from konuri_platforms.soop import video_no as soop_no
 
 PORT = 8130
@@ -36,8 +39,28 @@ class Conflict(ValueError):
         self.sql = sql
 
 
-def make_server(runtime: Runtime, port: int = PORT) -> ThreadingHTTPServer:
-    """127.0.0.1:<port>에 묶은 서버. port가 0이면 빈 자리를 고른다. serve_forever로 돌린다."""
+class Server(ThreadingHTTPServer):
+    finder: Finder | None = None  # 포트를 못 잡으면 없는 채로 닫힌다
+
+    def server_close(self) -> None:
+        if self.finder:
+            self.finder.close()  # 서버가 꺼지면 찾기도 끈다. 강제로 죽었을 때는 guard.py가 한다.
+        super().server_close()
+
+
+def make_server(runtime: Runtime, port: int = PORT) -> Server:
+    """127.0.0.1:<port>에 묶은 서버. port가 0이면 빈 자리를 고른다. serve_forever로 돌리고 server_close로 닫는다."""
+    finder = Finder(runtime)
+    finds: dict[tuple[str, str], Callable[[dict[str, Any]], Any]] = {
+        ("POST", "/api/ready"): lambda _: finder.ready(),  # 프로그램을 띄우니 GET으로 받지 않는다
+        ("POST", "/api/look"): lambda q: finder.look(q["location"]),
+        ("POST", "/api/pick"): lambda _: finder.pick(),
+        ("GET", "/api/finds"): lambda _: finder.finds(),
+        ("GET", "/api/find"): lambda q: finder.find(q["source"]),
+        ("POST", "/api/find/start"): lambda q: finder.start(q["location"], q.get("streamer") or ""),
+        ("POST", "/api/find/resume"): lambda q: finder.resume(q["source"]),
+        ("POST", "/api/find/stop"): lambda q: finder.stop(q["source"]),
+    }
     lock = threading.Lock()  # ponytail: 요청 하나씩 runtime을 부른다. 혼자 쓰는 화면이라 충분하다.
 
     class Handler(BaseHTTPRequestHandler):
@@ -61,7 +84,8 @@ def make_server(runtime: Runtime, port: int = PORT) -> ThreadingHTTPServer:
                 if method == "GET" and url.path == "/api/media":
                     return self._media(parse_qs(url.query)["source"][0])
                 route = ROUTES.get((method, url.path))
-                if route is None:
+                find = finds.get((method, url.path))
+                if route is None and find is None:
                     return self._send(404, {"error": "없는 주소예요"})
                 if method == "POST":
                     if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
@@ -69,7 +93,10 @@ def make_server(runtime: Runtime, port: int = PORT) -> ThreadingHTTPServer:
                     body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
                 else:
                     body = {k: v[0] for k, v in parse_qs(url.query).items()}
-                if route in UNLOCKED:
+                if route is None:
+                    assert find
+                    got = find(body)  # 스스로 잠근다
+                elif route in UNLOCKED:
                     got = route(runtime, body)
                 else:
                     with lock:
@@ -77,6 +104,8 @@ def make_server(runtime: Runtime, port: int = PORT) -> ThreadingHTTPServer:
                 self._send(200, got)
             except Conflict as e:
                 self._send(409, {"error": str(e), "sql": e.sql})
+            except Refused as e:
+                self._send(409, {"error": str(e), "code": e.code})
             except ConnectionError:  # 영상을 옮기면 브라우저가 받던 것을 끊는다
                 self.close_connection = True
             except (ValueError, KeyError, TypeError, OSError) as e:
@@ -134,7 +163,8 @@ def make_server(runtime: Runtime, port: int = PORT) -> ThreadingHTTPServer:
             self.end_headers()
             self.wfile.write(data)
 
-    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    server = Server(("127.0.0.1", port), Handler)
+    server.finder = finder
 
     def port_now() -> int:
         return server.server_address[1]
@@ -302,7 +332,8 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--workspace", type=Path, default=Path.home() / "konuri", help="작업 폴더")
     parser.add_argument("--port", type=int, default=PORT, help="포트")
     args = parser.parse_args(argv)
-    server = make_server(Runtime(args.workspace, fetchers=[ChzzkFetcher()]), args.port)
+    fetchers = [FileFetcher(), ChzzkFetcher(), SoopFetcher(), UrlFetcher()]
+    server = make_server(Runtime(args.workspace, fetchers=fetchers), args.port)
     url = f"http://127.0.0.1:{server.server_address[1]}/"
     print(f"konuri web: {url} (끄려면 Ctrl+C)", flush=True)
     webbrowser.open(url)
@@ -310,3 +341,5 @@ def main(argv: Sequence[str] | None = None) -> None:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
+    finally:
+        server.server_close()

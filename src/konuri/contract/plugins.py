@@ -59,6 +59,27 @@ class VideoLocator(Protocol):
 
 
 @dataclass(frozen=True)
+class Looked:
+    """넣기 전에 살펴본 source. 아무것도 내려받지 않고 안다."""
+
+    title: str
+    """파일이면 파일 이름."""
+    duration: float | None = None
+    """길이(초). 사이트가 알려 주지 않으면 None."""
+    streamer: str | None = None
+    """플랫폼 주소면 채널 이름."""
+
+
+@runtime_checkable
+class SourceLooker(Protocol):
+    """source 살펴보기. 웹에서 넣은 것이 맞는 방송인지 editor가 확인한다."""
+
+    def look(self, location: str) -> Looked:
+        """내려받지 않고 제목과 길이를 본다. 넣을 수 없으면 까닭을 담은 오류를 낸다."""
+        ...
+
+
+@dataclass(frozen=True)
 class FetchedClip:
     """채널의 지난 클립 하나. chat의 time은 클립 처음부터 센 초이고, 받을 수 없으면 비어 있다."""
 

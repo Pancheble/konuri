@@ -37,6 +37,12 @@ runtime은 editor 컴퓨터에서 돌고 materials, candidate, memory, raw, filt
         <항목>.md         작은 항목 하나: 뜻과 0~3 단계마다 한 문장
   filters/
     <이름>.sql            filter: SQL SELECT 문 하나(source나 streamer에 묶이지 않는다. 쓰는 법은 docs/filter.md)
+  find/                   웹에서 시킨 찾기(ADR-0023). 받는 쪽과의 약속이 아니다
+    <source id>.json      찾기의 상태(docs/web-find.md)
+    <source id>.jsonl     마지막으로 띄운 Claude Code의 기록(stream-json). transcript와 chat의 글이 들어 있으니 밖으로 내보내지 않는다
+    <source id>.err       그때의 표준 오류
+    <source id>           파일 source면 그 영상을 가리키는 심볼릭 링크
+    .lock                 찾기가 도는 동안 잡는 잠금(한 번에 하나만)
 ```
 
 - source id는 주소나 파일 경로에서 만든다(`source_id`). 같은 source를 다시 넣으면 같은 폴더를 쓰고, 이미 뽑은 materials를 다시 쓴다.
@@ -53,6 +59,7 @@ runtime은 editor 컴퓨터에서 돌고 materials, candidate, memory, raw, filt
 - candidate 폴더와 memory 폴더(source, streamer, editor)에는 잠금 파일 `.lock`이 생긴다. runtime이 문서를 읽고 고쳐 쓰는 동안 잡아서, 여러 agent(스레드든, agent마다 따로 띄운 runtime이든)의 쓰기가 섞이지 않게 한다. 도는 중이 아닐 때만 지워도 된다(도는 중에 지우면 잠금이 둘로 갈려 쓰기가 섞일 수 있다).
 - runtime은 파일을 `<이름>.<프로세스>.<스레드>.part`에 다 쓴 뒤 바꿔 끼운다. 쓰다 죽으면 `.part` 파일이 남을 수 있고, 지워도 된다.
 - filter는 파일 하나라 복사해서 남에게 건넨다. 받은 것을 `filters/`에 넣으면 그대로 돈다. 1·2단계에서 만든 작업 폴더에는 `filters/`와 `filtered/`가 없고, 처음 저장하거나 돌릴 때 생긴다.
+- `find/`는 웹에서 찾기를 시켰을 때만 생긴다. 도는 중이 아니면 지워도 찾은 것은 그대로고, 멈춘 까닭과 제목만 잃는다.
 - source id와 summary tree 마디 id는 파일 이름이 되므로 `/`, `\`, `..`를 받지 않는다. filter 이름도 그렇다. streamer 이름과 memory 문서 이름은 `/`를 `∕`(U+2215)로, `\`를 `＼`(U+FF3C)로 바꿔 파일 이름에 쓴다(`..`와 빈 이름은 받지 않는다).
 
 ## chat의 열
