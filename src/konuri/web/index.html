@@ -323,6 +323,7 @@ function draw(node, info) {
   const head = el(scene ? "div" : "button", { className: "jl" + (role === "candidate" ? " tall" : ""), style: `--d: ${d}` });
   const fold = scene ? el("button", { className: "fold", "aria-label": "접고 펴기" }, icon("right")) : head;
   const go = scene && el("button", { className: "go", onclick: () => toggle(spot) });
+  head.plays = scene;  // 안의 줄도 같은 spot을 물려받으니, 누르면 재생되는 줄인지 따로 적는다
   if (scene) head.append(fold, go);
   head.spot = spot;
   let open = role === "root" || role === "candidates";
@@ -377,6 +378,7 @@ function leaf(node, { key, d, spot }, label, comma) {
   const row = line(d, spot, ...segs([label]), link ? el("a", { href: value, target: "_blank", rel: "noopener" }, lit) : lit, ...segs([comma]));
   if (spot && typeof value === "number" && ['"start"', '"end"', '"time"'].includes(key)) {
     const there = row.spot = { ...spot, t: value };
+    row.plays = true;
     row.append(el("button", { className: "at", "aria-label": `${clock(value)}부터 재생하거나 멈추기`, onclick: () => toggle(there) }, clock(value)));
   }
   return row;
@@ -409,7 +411,7 @@ function playMark() {  // 재생 세모와 멈춤 막대. 어느 쪽이 보일�
 }
 function paintPlayed() {
   const on = playing() || frame();
-  for (const row of $("json").querySelectorAll(".jl")) row.classList.toggle("on", !!on && row.spot === played);
+  for (const row of $("json").querySelectorAll(".jl")) row.classList.toggle("on", !!(on && row.plays && row.spot === played));
 }
 // JSON 줄을 눌렀을 때: 재생하고, 다시 누르면 멈춘다. 멈춘 뒤 다른 줄을 보지 않았으면 멈춘 데서 이어진다.
 function toggle(spot) {
