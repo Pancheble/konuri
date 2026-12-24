@@ -40,10 +40,11 @@ class Conflict(ValueError):
 
 
 class Server(ThreadingHTTPServer):
-    finder: Finder
+    finder: Finder | None = None  # 포트를 못 잡으면 없는 채로 닫힌다
 
     def server_close(self) -> None:
-        self.finder.close()  # 서버가 꺼지면 찾기도 끈다. 강제로 죽었을 때는 guard.py가 한다.
+        if self.finder:
+            self.finder.close()  # 서버가 꺼지면 찾기도 끈다. 강제로 죽었을 때는 guard.py가 한다.
         super().server_close()
 
 

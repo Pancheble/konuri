@@ -367,6 +367,11 @@ def test_other_konuri_web_waits(port: int, fake: Fake, video: Path, tmp_path: Pa
     assert call(port, "GET", f"/api/find?source={sid}")[1]["state"] == "running"
 
 
+def test_port_in_use_says_so(port: int, tmp_path: Path) -> None:
+    with pytest.raises(OSError, match="in use"):
+        make_server(Runtime(tmp_path / "ws"), port)
+
+
 # 안전
 
 
