@@ -6,6 +6,8 @@
 
 import argparse
 import json
+import mimetypes
+import re
 import threading
 import webbrowser
 from collections.abc import Sequence
@@ -13,15 +15,25 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
-from konuri.contract.workspace import RAW_FILE
+from konuri.contract import SourceKind
+from konuri.contract.workspace import CHAT_FILE, RAW_FILE, TRANSCRIPT_FILE, TRANSCRIPT_PARTIAL
+from konuri.materials.url import ChzzkFetcher
 from konuri.runtime import Runtime
 from konuri.web.conditions import columns, from_sql, to_sql
+from konuri_platforms.soop import video_no as soop_no
 
 PORT = 8130
-TIME_COLUMNS = ("start", "end")
-"""시:분:초로 보이고 눌러서 source 영상을 여는 열."""
+CHUNK = 1 << 18
+
+
+class Conflict(ValueError):
+    """화면이 마지막으로 본 뒤에 다른 곳(agent, 다른 창)에서 filter가 바뀌었다. 덮어쓰지 않는다."""
+
+    def __init__(self, name: str, sql: str) -> None:
+        super().__init__(f"'{name}' filter가 다른 곳에서 바뀌었어요")
+        self.sql = sql
 
 
 def make_server(runtime: Runtime, port: int = PORT) -> ThreadingHTTPServer:
@@ -46,6 +58,8 @@ def make_server(runtime: Runtime, port: int = PORT) -> ThreadingHTTPServer:
                 if method == "GET" and url.path == "/":
                     page = files("konuri.web").joinpath("index.html").read_bytes()
                     return self._send(200, page, "text/html; charset=utf-8")
+                if method == "GET" and url.path == "/api/media":
+                    return self._media(parse_qs(url.query)["source"][0])
                 route = ROUTES.get((method, url.path))
                 if route is None:
                     return self._send(404, {"error": "없는 주소예요"})
@@ -55,10 +69,52 @@ def make_server(runtime: Runtime, port: int = PORT) -> ThreadingHTTPServer:
                     body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
                 else:
                     body = {k: v[0] for k, v in parse_qs(url.query).items()}
-                with lock:
-                    self._send(200, route(runtime, body))
-            except (ValueError, KeyError, TypeError) as e:
+                if route in UNLOCKED:
+                    got = route(runtime, body)
+                else:
+                    with lock:
+                        got = route(runtime, body)
+                self._send(200, got)
+            except Conflict as e:
+                self._send(409, {"error": str(e), "sql": e.sql})
+            except ConnectionError:  # 영상을 옮기면 브라우저가 받던 것을 끊는다
+                self.close_connection = True
+            except (ValueError, KeyError, TypeError, OSError) as e:
                 self._send(400, {"error": str(e)})
+
+        def _media(self, source_id: str) -> None:
+            """파일 source의 영상. source.json에 적힌 그 파일 하나만 준다. 건너뛰어 틀도록 범위 요청을 받는다."""
+            source = runtime.read_source(source_id)
+            if source.kind is not SourceKind.FILE:
+                raise ValueError("파일 source가 아니에요")
+            with open(source.location, "rb") as f:
+                size = f.seek(0, 2)
+                first, last = 0, size - 1
+                asked = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range", ""))
+                ranged = asked is not None and asked.group(0) != "bytes=-"
+                if asked and ranged:
+                    a, b = asked.groups()
+                    first = int(a) if a else max(0, size - int(b))
+                    last = min(int(b), last) if a and b else last
+                self.send_response(416 if first > last and ranged else 206 if ranged else 200)
+                if first > last:
+                    self.send_header("Content-Range", f"bytes */{size}")
+                    self.send_header("Content-Length", "0")
+                    return self.end_headers()
+                if ranged:
+                    self.send_header("Content-Range", f"bytes {first}-{last}/{size}")
+                kind = mimetypes.guess_type(source.location)[0] or "video/mp4"
+                self.send_header("Content-Type", kind)
+                self.send_header("Content-Length", str(last - first + 1))
+                self.send_header("Accept-Ranges", "bytes")
+                self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.end_headers()
+                f.seek(first)
+                left = last - first + 1
+                while left and (data := f.read(min(CHUNK, left))):
+                    self.wfile.write(data)
+                    left -= len(data)
 
         def _local(self) -> bool:
             here = {f"127.0.0.1:{port_now()}", f"localhost:{port_now()}"}
@@ -114,25 +170,93 @@ def _read_filter(rt: Runtime, q: dict[str, Any]) -> dict[str, Any]:
 
 
 def _write_filter(rt: Runtime, q: dict[str, Any]) -> dict[str, Any]:
-    return {"name": q["name"], "path": str(rt.write_filter(q["name"], q["sql"]))}
+    """filter 저장하고, 이름이 달라졌으면 파일 이름도 바꾼다. 화면이 보지 못한 내용은 덮어쓰지 않는다.
+
+    from은 지금 파일의 이름, base는 화면이 마지막으로 본 그 파일의 SQL이다(새 filter면 둘 다 없다). 파일이 base와
+    다르면 Conflict. name이 이미 다른 filter의 이름이면 거절하고, unique면 뒤에 숫자를 붙인다.
+    """
+    name, sql, old = q["name"], q["sql"], q.get("from")
+    here = rt.workspace.filter_path(old) if old else None
+    now = rt.read_filter(old) if old and here and here.exists() else None  # 지워졌으면 새로 쓴다
+    if now is not None and now.strip() != (q.get("base") or "").strip():
+        raise Conflict(q["from"], now)
+
+    def taken(n: str) -> bool:
+        path = rt.workspace.filter_path(n)
+        return path.exists() and not (now is not None and here and path.samefile(here))
+
+    if taken(name):
+        if not q.get("unique"):
+            raise ValueError(f"이미 있는 filter 이름이에요: {name}")
+        name = next(n for i in range(2, 10_000) if not taken(n := f"{name} {i}"))
+    if old and now is not None and name != old:
+        rt.rename_filter(old, name)
+    if now is None or now.strip() != sql.strip():
+        rt.write_filter(name, sql)
+    return {"name": name, "sql": rt.read_filter(name)}
 
 
-def _preview(rt: Runtime, q: dict[str, Any]) -> dict[str, Any]:
-    got = rt.filter_candidates(q["source"], q["sql"])
-    links = [
-        {
-            k: rt.time_link(q["source"], c[k])
-            for k in TIME_COLUMNS
-            if isinstance(c.get(k), int | float)
-        }
-        for c in got.candidates
-    ]
-    return {"candidates": got.candidates, "total": got.total, "links": links}
+def _raw(rt: Runtime, q: dict[str, Any]) -> bytes:
+    """raw.json을 글자 그대로. 보기만 하고 다시 만들지 않는다."""
+    path = rt.workspace.source_dir(q["source"]) / RAW_FILE
+    if not path.exists():
+        raise ValueError("이 source는 raw가 아직 없어요")
+    return path.read_bytes()
+
+
+def _lines(rt: Runtime, q: dict[str, Any]) -> bytes:
+    """transcript나 chat의 줄을 파일 그대로 목록 하나로. ranges("3-9,12-20")가 없으면 전부.
+
+    그 source의 정해진 두 파일만 읽는다. raw에 적힌 경로를 따라가지 않는다.
+    """
+    folder = rt.workspace.source_dir(q["source"])
+    names = {"transcript": (TRANSCRIPT_FILE, TRANSCRIPT_PARTIAL), "chat": (CHAT_FILE,)}
+    path = next((p for n in names[q["file"]] if (p := folder / n).exists()), None)
+    rows = path.read_bytes().split(b"\n") if path else []
+    if "ranges" in q:
+        pairs = [[int(n) for n in r.split("-")] for r in q["ranges"].split(",")]
+        rows = [row for first, last in pairs for row in rows[max(first, 1) - 1 : last]]
+    return b"[" + b",\n".join(r for r in rows if r.strip()) + b"]"
+
+
+def _video(rt: Runtime, q: dict[str, Any]) -> dict[str, Any]:
+    """영상을 트는 법: video(<video>에 넣을 주소), embed(<iframe>, 끝에 초를 붙인다), link(새 탭), none."""
+    source = rt.read_source(q["source"])
+    if source.kind is SourceKind.FILE:
+        if not Path(source.location).is_file():
+            return {"kind": "none", "error": f"영상 파일이 없어요: {source.location}"}
+        return {"kind": "video", "url": f"/api/media?source={quote(source.id)}"}
+    url = urlsplit(source.location)
+    host = url.hostname or ""
+    if host == "chzzk.naver.com":
+        try:
+            return {"kind": "video", "url": rt.locate_video(source.id, 0).media}
+        except ValueError as e:
+            return {"kind": "link", "error": str(e)}
+    if host == "youtu.be" or host == "youtube.com" or host.endswith(".youtube.com"):
+        found = parse_qs(url.query).get("v") or [url.path.rstrip("/").split("/")[-1]]
+        if re.fullmatch(r"[\w-]{11}", found[0]):
+            base = f"https://www.youtube.com/embed/{found[0]}"
+            return {"kind": "embed", "url": f"{base}?autoplay=1&start="}
+    try:
+        base = f"https://vod.sooplive.com/player/{soop_no(source.location)}/embed"
+        return {"kind": "embed", "url": f"{base}?change_second="}
+    except ValueError:
+        return {"kind": "link"}
+
+
+def _link(rt: Runtime, q: dict[str, Any]) -> dict[str, Any]:
+    source = rt.read_source(q["source"])
+    return {"url": rt.time_link(source.id, float(q["at"])) or source.location}
+
+
+def _preview(rt: Runtime, q: dict[str, Any]) -> bytes:
+    """결과 파일이 될 글 그대로. 파일은 쓰지 않는다."""
+    return rt.preview_filter(q["source"], q["name"], q["sql"]).encode()
 
 
 def _columns(rt: Runtime, q: dict[str, Any]) -> list[dict[str, Any]]:
-    raw = json.loads(rt.write_raw(q["source"]).path.read_text(encoding="utf-8"))
-    return columns(raw)
+    return columns(json.loads(_raw(rt, q)))
 
 
 def _to_sql(_: Runtime, q: dict[str, Any]) -> dict[str, Any]:
@@ -144,6 +268,10 @@ def _from_sql(_: Runtime, q: dict[str, Any]) -> dict[str, Any]:
 
 
 def _run(rt: Runtime, q: dict[str, Any]) -> dict[str, Any]:
+    """결과 파일로 쓰기. 파일의 filter가 화면에 보이는 sql과 다르면 쓰지 않는다."""
+    now = rt.read_filter(q["name"])
+    if now.strip() != q["sql"].strip():
+        raise Conflict(q["name"], now)
     got = rt.run_filter(q["source"], q["name"])
     return {"path": str(got.path), "candidates": got.candidates, "total": got.total}
 
@@ -155,10 +283,16 @@ ROUTES = {
     ("POST", "/api/filter"): _write_filter,
     ("POST", "/api/preview"): _preview,
     ("POST", "/api/run"): _run,
+    ("GET", "/api/raw"): _raw,
+    ("GET", "/api/lines"): _lines,
+    ("GET", "/api/video"): _video,
+    ("GET", "/api/link"): _link,
     ("GET", "/api/columns"): _columns,
     ("POST", "/api/sql"): _to_sql,
     ("POST", "/api/tree"): _from_sql,
 }
+UNLOCKED = (_raw, _lines, _video, _link)
+"""읽기만 하는 주소. 영상 주소를 받는 동안(바깥 요청) 다른 요청이 기다리지 않게 한다."""
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -168,7 +302,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--workspace", type=Path, default=Path.home() / "konuri", help="작업 폴더")
     parser.add_argument("--port", type=int, default=PORT, help="포트")
     args = parser.parse_args(argv)
-    server = make_server(Runtime(args.workspace), args.port)
+    server = make_server(Runtime(args.workspace, fetchers=[ChzzkFetcher()]), args.port)
     url = f"http://127.0.0.1:{server.server_address[1]}/"
     print(f"konuri web: {url} (끄려면 Ctrl+C)", flush=True)
     webbrowser.open(url)

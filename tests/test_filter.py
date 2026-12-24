@@ -341,3 +341,15 @@ def test_mcp_filter_tools(tmp_path: Path, sample: Path) -> None:
             assert wrong.is_error and "no such column: nope" in str(wrong.content)
 
     asyncio.run(go())
+
+
+def test_rename_filter(tmp_path: Path) -> None:
+    rt = Runtime(tmp_path / "ws")
+    rt.write_filter("a", "SELECT 1")
+    rt.write_filter("b", "SELECT 2")
+    rt.rename_filter("a", "c")
+    assert rt.list_filters() == ["b", "c"] and rt.read_filter("c") == "SELECT 1\n"
+    for old, new in [("c", "b"), ("없음", "d"), ("c", "../d"), ("../c", "d")]:
+        with pytest.raises(ValueError):
+            rt.rename_filter(old, new)
+    assert rt.read_filter("b") == "SELECT 2\n"

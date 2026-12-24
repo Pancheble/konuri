@@ -17,8 +17,9 @@ filter는 editor가 raw에서 원하는 것만 받으려고 적어 두는 SQL SE
 | 저장하기 | `write_filter(name, sql)` | `write_filter` |
 | 읽기 | `read_filter(name)` | `read_filter` |
 | 목록 보기 | `list_filters()` | `list_filters` |
+| 이름 바꾸기 | `rename_filter(name, new)`: 다른 filter의 이름이면 거절한다. 이미 쓴 결과 파일은 옮기지 않는다 | 없음 |
 | 돌려 결과 파일 쓰기 | `run_filter(source_id, name)`: 결과 파일의 자리와 개수(`path`, `candidates`, `total`)만 돌려준다 | `run_filter` |
-| 저장하지 않고 돌려 보기 | `filter_candidates(source_id, sql)`: 파일을 쓰지 않고 걸러진 candidate(`candidates`)와 전체 수(`total`)를 돌려준다. 웹이 저장 전에 미리 보는 데 쓴다 | 없음 |
+| 저장하지 않고 돌려 보기 | `filter_candidates(source_id, sql)`: 파일을 쓰지 않고 걸러진 candidate(`candidates`)와 전체 수(`total`)를 돌려준다. `preview_filter(source_id, name, sql)`: 결과 파일이 될 글을 그대로 돌려준다. 웹이 쓴다 | 없음 |
 
 agent에게 말로 하면("케미 2점 이상만, 시각이랑 인용만") agent가 SQL로 적어 저장하고 돌린다.
 

@@ -5,429 +5,1051 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>konuri</title>
 <style>
-  :root { color-scheme: light dark; --line: #8884; --muted: #888; --accent: #2a6df4; }
-  * { box-sizing: border-box; }
-  body { margin: 0; font: 14px/1.5 system-ui, sans-serif; display: grid; grid-template-columns: 300px 1fr; height: 100vh; }
-  aside { border-right: 1px solid var(--line); overflow: auto; }
-  aside h2, main h2 { font-size: 13px; color: var(--muted); margin: 12px 12px 6px; font-weight: 600; }
-  .source { display: block; width: 100%; text-align: left; padding: 8px 12px; border: 0; border-bottom: 1px solid var(--line); background: none; color: inherit; font: inherit; cursor: pointer; }
-  .source:hover { background: #8881; }
-  .source.on { background: #2a6df422; }
-  .source b { display: block; }
-  .source small { display: block; color: var(--muted); word-break: break-all; }
-  main { overflow: auto; padding: 0 16px 16px; }
-  .bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
-  textarea { width: 100%; min-height: 120px; font: 13px/1.5 ui-monospace, monospace; padding: 8px; resize: vertical; }
-  select, input, button { font: inherit; padding: 4px 8px; }
-  button.primary { background: var(--accent); color: white; border: 1px solid var(--accent); border-radius: 4px; }
-  #error { white-space: pre-wrap; color: #d33; margin: 8px 0; }
-  #note { color: var(--muted); margin: 8px 0; }
-  table { border-collapse: collapse; width: 100%; margin-top: 8px; }
-  th, td { border: 1px solid var(--line); padding: 4px 6px; text-align: left; vertical-align: top; }
-  th { position: sticky; top: 0; background: Canvas; white-space: nowrap; }
-  td.time { white-space: nowrap; font-variant-numeric: tabular-nums; }
-  td pre { margin: 0; font: inherit; white-space: pre-wrap; }
-  a { color: var(--accent); }
-  section { margin: 8px 0; }
-  section > h3 { font-size: 12px; color: var(--muted); margin: 10px 0 4px; font-weight: 600; }
-  .group { border-left: 2px solid var(--line); padding: 2px 0 2px 10px; margin: 4px 0; }
-  .group .group { border-left-color: var(--accent); }
-  .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 4px 0; }
-  .chip { display: inline-flex; gap: 2px; align-items: center; border: 1px solid var(--line); border-radius: 4px; padding: 0 0 0 6px; }
-  .chip button, .x { border: 0; background: none; color: var(--muted); cursor: pointer; padding: 2px 4px; }
-  #codeonly { background: #f4b22a22; border-left: 3px solid #f4b22a; padding: 6px 10px; margin: 8px 0; }
-  summary { cursor: pointer; color: var(--muted); margin: 8px 0; }
+  :root { color-scheme: light; --ink: #1d1d1f; --dim: #74747a; --line: #ececef; --hover: #f4f4f6; --blue: #0066cc; --red: #c9252d; }
+  * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: #d1d1d6 transparent; }
+  [hidden] { display: none !important; }
+  body { margin: 0; height: 100vh; display: flex; flex-direction: column; overflow: hidden; background: #fff; color: var(--ink);
+    font: 14px/1.43 system-ui, -apple-system, "Apple SD Gothic Neo", sans-serif; letter-spacing: -.15px; }
+  button { font: inherit; color: inherit; letter-spacing: inherit; border: 0; background: none; cursor: pointer; }
+  button:disabled { opacity: .4; cursor: default; }
+  :focus-visible { outline: 2px solid #0071e3; outline-offset: 2px; }
+  svg { flex: none; fill: none; stroke: currentColor; }
+  .cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+  header { flex: none; padding: 20px 32px 0; border-bottom: 1px solid var(--line); }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  #source { display: flex; align-items: center; gap: 8px; min-width: 0; height: 44px; margin-left: -8px; padding: 0 8px; border-radius: 8px; font-size: 21px; font-weight: 600; letter-spacing: -.3px; }
+  #source svg { color: var(--dim); }
+  .take { flex: none; display: flex; gap: 4px; margin-right: -10px; }
+  .ad { height: 32px; padding: 0 10px; border-radius: 8px; color: var(--dim); }
+  .take .ad { color: var(--ink); }
+  #source:hover, .ad:hover:enabled, .mi:hover, .sm:hover, .cb:hover { background: var(--hover); }
+  #tabs { display: flex; align-items: center; gap: 24px; margin-top: 10px; overflow-x: auto; scrollbar-width: none; }
+  .tab { flex: none; display: flex; align-items: center; border-bottom: 2px solid transparent; color: var(--dim); }
+  .tab > button:first-child { height: 44px; padding: 0; outline-offset: -2px; }
+  .tab small { margin-left: 6px; color: var(--dim); font-size: inherit; font-weight: 400; }
+  .tab.on { border-color: var(--ink); color: var(--ink); font-weight: 600; }
+  .sm { display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; flex: none; margin-left: 4px; padding: 0; border-radius: 6px; color: var(--dim); }
+  #plus { width: 32px; height: 32px; margin-left: -10px; color: var(--ink); }
+  .in { display: block; width: 100%; height: 36px; padding: 0 10px; border: 0; border-radius: 8px; background: var(--hover); color: inherit; font: inherit; }
+  .in:focus-visible { outline-offset: -2px; }
+
+  main { flex: 1; min-height: 0; display: flex; }
+  #left { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+  #bar { flex: none; padding: 14px 32px 6px; }
+  #pill { display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 16px; background: var(--hover); color: #515154; font-weight: 600; }
+  #pill.on { background: #eaf2fb; color: #0058b0; }
+  .bad { margin: 8px 0 0; color: var(--red); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .link { padding: 0; color: var(--blue); }
+  #json { flex: 1; min-height: 0; overflow: auto; padding: 14px 20px 80px; font: 13px/1.5 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0; }
+  #json.old { opacity: .4; }
+  #json > p { margin: 24px 12px; font: 14px/1.6 system-ui, sans-serif; color: var(--dim); white-space: pre-wrap; }
+  .jl { position: relative; display: flex; align-items: center; width: 100%; min-height: 28px; padding: 0 12px 0 calc(34px + var(--d) * 20px); border-radius: 8px; text-align: left; }
+  .jl.tall { min-height: 34px; }
+  .jl:hover { background: var(--hover); }
+  .jl:focus-visible { outline-offset: -2px; }
+  .jl > svg { position: absolute; left: calc(14px + var(--d) * 20px); color: #8e8e93; }
+  .jl[aria-expanded="true"] > svg { transform: rotate(90deg); }
+  .jl .tx { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+  .jl .all { padding: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .jl i { color: var(--dim); font-style: normal; }
+  .jl small { flex: none; margin-left: 10px; color: var(--dim); font: 12px system-ui, sans-serif; }
+  .jl a { color: var(--blue); }
+  /* 장면과 대화 줄: 화살표는 접고 펴기, 글은 재생과 멈춤 */
+  .jl .fold { position: absolute; left: calc(4px + var(--d) * 20px); top: 0; bottom: 0; width: 30px; padding: 0; border-radius: 8px; color: #8e8e93; }
+  .jl .fold svg { display: block; margin: auto; }
+  .jl .fold[aria-expanded="true"] svg { transform: rotate(90deg); }
+  .jl .go { display: flex; align-items: center; flex: 1; align-self: stretch; min-width: 0; padding: 0; text-align: left; font: inherit; }
+  .mark { flex: none; width: 16px; height: 16px; margin-left: 10px; fill: var(--blue); stroke: none; visibility: hidden; }
+  .jl:hover .mark, .go:focus-visible .mark, .jl.on .mark { visibility: visible; }
+  .mark .stop, .jl.on .mark .start { display: none; }
+  .jl.on .mark .stop { display: inline; }
+  .jl.on { background: #eaf2fb; color: var(--blue); }
+  .jl.on i, .jl.on small { color: var(--blue); }
+  .at { flex: none; margin-left: 12px; padding: 2px 0; color: var(--blue); }
+
+  aside { flex: none; width: 520px; display: flex; flex-direction: column; min-height: 0; padding: 20px 32px 16px 12px; }
+  #screen { position: relative; flex: none; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 12px; background: var(--line); }
+  #screen video, #screen iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+  #play { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px; padding: 0; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: #fff; }
+  #videonote { margin: 8px 0 0; color: var(--dim); font-size: 13px; }
+  #spot { position: relative; height: 10px; margin-top: 16px; }
+  #spot::before { content: ""; position: absolute; left: 0; right: 0; top: 4px; height: 2px; border-radius: 1px; background: #dededf; }
+  #dot { position: absolute; top: 0; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: var(--blue); }
+  .times { display: flex; justify-content: space-between; margin-top: 6px; font-variant-numeric: tabular-nums; color: var(--dim); }
+  .times b { color: var(--blue); font-weight: 600; }
+  h2 { margin: 14px 0 0; min-height: 24px; font-size: 17px; line-height: 1.4; font-weight: 600; }
+  #cues { position: relative; flex: 1; min-height: 0; overflow: auto; margin: 12px -10px 0; }
+  .cu { display: flex; gap: 8px; width: 100%; padding: 7px 10px; border-radius: 8px; text-align: left; font-size: 15px; line-height: 1.45; color: #515154; }
+  .cu:focus-visible { outline-offset: -2px; }
+  .cu span:first-child { flex: none; width: 58px; color: var(--blue); font-weight: 400; font-variant-numeric: tabular-nums; }
+  .cu.on { background: var(--hover); color: var(--ink); font-weight: 600; }
+
+  .mn { position: fixed; inset: auto; margin: 0; padding: 6px; border: 0; border-radius: 12px; background: #fff; color: var(--ink); box-shadow: 0 0 0 1px rgba(0, 0, 0, .07), 0 12px 32px rgba(0, 0, 0, .12); overflow: auto; }
+  .mi { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 36px; padding: 0 10px; border-radius: 8px; text-align: left; }
+  .mi > span:first-of-type { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .mi small { color: var(--dim); font-size: 12px; }
+  .mi > svg { opacity: 0; }
+  .mi[aria-checked="true"] > svg { opacity: 1; }
+  .mi .box { flex: none; width: 16px; height: 16px; border: 1px solid #c7c7cc; border-radius: 4px; }
+  .mi .box svg { display: block; color: #fff; }
+  .mi[aria-checked="true"] .box { border-color: var(--blue); background: var(--blue); }
+  #sources .mi { min-height: 56px; }
+  #sources small { display: block; }
+  .find { position: sticky; top: 0; z-index: 1; margin-bottom: 4px; }
+  #panel { padding: 0; width: min(880px, calc(100vw - 64px)); }
+  #panel:popover-open { display: flex; }
+  .fr { flex: 1; min-width: 0; min-height: 120px; padding: 12px; }
+  .fs { flex: none; width: 340px; padding: 18px 20px; border-left: 1px solid var(--line); background: #fafafc; }
+  .fs > div { margin-bottom: 8px; color: var(--dim); font-size: 12px; }
+  #sql { display: block; width: calc(100% + 16px); min-height: 98px; margin: 0 -8px; padding: 6px 8px; border: 0; border-radius: 8px; background: none; color: inherit; font: 12.5px/1.7 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0; resize: none; overflow: hidden; }
+  #sql:hover, #sql:focus { background: #fff; }
+  .rw { display: flex; align-items: center; gap: 6px; min-height: 38px; }
+  .rw > span { flex: none; width: 72px; padding-left: 9px; color: var(--dim); }
+  .rw > .sm { margin-left: auto; }
+  .group { margin-left: 20px; padding-left: 20px; border-left: 2px solid #d1d1d6; }
+  .cb { display: flex; align-items: center; gap: 4px; flex: none; width: 116px; height: 32px; padding: 0 8px; border: 1px solid #e3e3e8; border-radius: 8px; background: #fff; color: inherit; font: inherit; text-align: left; }
+  .cb .cut { flex: 1; }
+  .cb.join { width: 72px; }
+  .cb.val { flex: 1; width: auto; min-width: 0; }
+  .cb.none { color: var(--dim); }
+  input.cb { cursor: text; }
+  #order { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+  #code { padding: 6px 9px; color: #515154; }
+  #code p { margin: 0 0 10px; }
+
+  @media (max-width: 960px) {
+    main { flex-direction: column; }
+    aside { order: -1; width: auto; padding: 16px 32px 12px; }
+    #screen { aspect-ratio: auto; height: 150px; }
+    h2 { margin-top: 8px; }
+    #cues { flex: none; height: 104px; }
+    #panel { flex-direction: column; }
+    .fs { width: auto; border-left: 0; border-top: 1px solid var(--line); }
+    .rw { flex-wrap: wrap; }
+    .cb.val { min-width: 140px; }
+  }
 </style>
 </head>
 <body>
-<aside>
-  <h2>source</h2>
-  <div id="sources"></div>
-</aside>
+<header>
+  <div class="top">
+    <button id="source"><span class="cut" id="title">konuri</span></button>
+    <div class="take"><button class="ad" id="copy" disabled>복사</button><button class="ad" id="write" hidden>파일로 저장</button></div>
+  </div>
+  <div id="tabs" role="group" aria-label="raw와 filter"></div>
+</header>
 <main>
-  <h2 id="title">source를 골라 주세요</h2>
-  <div class="bar">
-    <label>저장한 filter <select id="saved"><option value="">새 filter</option></select></label>
-    <input id="name" placeholder="filter 이름">
-    <button id="save">저장</button>
-    <button id="write">결과 파일로 쓰기</button>
-  </div>
-  <div id="builder" hidden>
-    <section><h3>조건</h3><div id="where"></div></section>
-    <section><h3>정렬</h3><div id="order"></div></section>
-    <section><h3>볼 key</h3><div id="columns"></div></section>
-  </div>
-  <div id="codeonly" hidden>코드로만 고치는 filter예요. 화면의 조건으로 보일 수 없는 SQL이라(다른 표와 묶기, 셈해서 만든 열, 조건에 없는 함수 등) 아래 SQL 칸에서 고쳐요. <button id="fresh">조건으로 새로 만들기</button></div>
-  <details id="sqlbox">
-    <summary>SQL 보기</summary>
-    <textarea id="sql" spellcheck="false"></textarea>
-    <div class="bar">
-      <button id="preview" class="primary">SQL로 돌려 보기</button>
-      <small style="color: var(--muted)">⌘/Ctrl + Enter. 조건으로 보일 수 있는 SQL이면 조건도 따라 바뀌어요</small>
+  <div id="left">
+    <div id="bar" hidden>
+      <button id="pill"><span></span></button>
+      <p class="bad" id="error" hidden></p>
+      <p class="bad" id="note" hidden></p>
     </div>
-  </details>
-  <div id="error"></div>
-  <div id="note"></div>
-  <div id="result"></div>
+    <div id="json"></div>
+  </div>
+  <aside aria-label="영상">
+    <div id="screen"><button id="play" aria-label="여기부터 재생"><svg width="24" height="24" viewBox="0 0 24 24" style="fill: currentColor; stroke: none"><path d="M8 5v14l11-7z"/></svg></button></div>
+    <p id="videonote" hidden></p>
+    <div id="spot"><span id="dot"></span></div>
+    <div class="times"><b id="at"></b><span id="total"></span></div>
+    <h2 id="name"></h2>
+    <div id="cues" role="group" aria-label="자막"></div>
+  </aside>
 </main>
+<div class="mn" id="panel" popover role="dialog" aria-label="filter 조건">
+  <div class="fr">
+    <div id="code" hidden><p>이 SQL은 조건으로 나타낼 수 없어요. 옆에서 직접 고쳐 주세요.</p><button class="link" id="fresh">조건으로 새로 만들기</button></div>
+    <div id="rules"><div id="where"></div><div id="order"></div></div>
+  </div>
+  <div class="fs"><div>SQL</div><textarea id="sql" spellcheck="false" aria-label="SQL"></textarea><p class="bad" id="sqlerror" role="alert" hidden></p></div>
+</div>
+<div class="sr" role="status" id="told"></div>
 <script>
 const $ = (id) => document.getElementById(id);
-const TIME = ["start", "end"];
-const WHOLE = ["categories", "scores", "measures", "sections", "lines"];  // 통째로 볼 수 있는 묶음
-const EMPTY = [["empty", "비어 있다"], ["not_empty", "비어 있지 않다"]];
-const OPS = {
-  text: [["=", "같다"], ["!=", "같지 않다"], ["contains", "들어 있다"], ["not_contains", "들어 있지 않다"],
-    ["starts", "시작한다"], ["ends", "끝난다"], ...EMPTY],
-  number: [["=", "="], ["!=", "≠"], [">", ">"], ["<", "<"], [">=", "≥"], ["<=", "≤"], ...EMPTY],
-  bool: [["=", "이다"], ["!=", "아니다"], ...EMPTY],
-  list: [["has", "들어 있다"], ["not_has", "들어 있지 않다"], ...EMPTY],
-};
-const newTree = () => ({
-  where: { op: "and", items: [] },
-  order: [{ column: "start", desc: false }],
-  columns: ["name", "start", "end", "link", "quote"],
-});
-let source = null;
-let savedSql = {};
-let cols = [];  // 이 source의 열: {name, kind, values?}
-let tree = newTree();
-let codeOnly = false;
-let timer = null, seq = 0;
 
-async function api(method, path, body) {
-  const res = await fetch(path, method === "GET" ? {} : {
-    method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-  });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error);
-  return data;
-}
-
-function clock(s) {
-  s = Math.floor(s);
-  const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60;
-  return `${h}:${String(m).padStart(2, "0")}:${String(x).padStart(2, "0")}`;
-}
-
-function el(tag, text, attrs = {}) {
+function el(tag, attrs = {}, ...kids) {
   const e = document.createElement(tag);
-  if (text != null) e.textContent = text;
-  Object.assign(e, attrs);
+  const { style, ...rest } = attrs;
+  for (const [k, v] of Object.entries(rest)) k.includes("-") || k === "role" ? e.setAttribute(k, v) : e[k] = v;
+  if (style) e.style.cssText = style;
+  e.append(...kids);  // 글은 글자로만 들어간다
   return e;
 }
 
-function show(msg, error = false) {
-  $("error").textContent = error ? msg : "";
-  $("note").textContent = error ? "" : msg;
-}
-
-async function loadSources() {
-  const list = await api("GET", "/api/sources");
-  const box = $("sources");
-  box.replaceChildren();
-  if (!list.length) box.append(el("p", "작업 폴더에 source가 없어요", { style: "padding: 0 12px" }));
-  for (const s of list) {
-    const b = el("button", null, { className: "source" });
-    b.append(el("b", s.streamer || "(streamer 모름)"));
-    b.append(el("small", s.location));
-    b.append(el("small", s.raw
-      ? `${s.duration != null ? clock(s.duration) : "길이 모름"} · candidate ${s.candidates}개`
-      : "raw 아직 없음"));
-    b.onclick = () => pick(s, b);
-    box.append(b);
-  }
-}
-
-function pick(s, button) {
-  source = s;
-  document.querySelectorAll(".source").forEach((x) => x.classList.toggle("on", x === button));
-  $("title").textContent = `${s.streamer || "(streamer 모름)"} · ${s.location}`;
-  show("열을 읽는 중…");
-  api("GET", `/api/columns?source=${encodeURIComponent(s.id)}`).then((c) => {
-    if (source !== s) return;
-    cols = c;
-    render();
-    if (codeOnly) preview(); else changed(0);
-  }).catch((e) => show(e.message, true));
-}
-
-// 조건의 나무 그리기. 글을 칠 때는 다시 그리지 않고(칸을 놓치지 않게) 나무만 고친다.
-
-function kindOf(cond) {
-  const c = cols.find((x) => x.name === cond.column);
-  if (c) return c.kind;
-  if (cond.op === "has" || cond.op === "not_has") return "list";
-  if (typeof cond.value === "boolean") return "bool";
-  return typeof cond.value === "number" ? "number" : "text";
-}
-
-function select(options, value, onchange) {
-  const s = el("select");
-  for (const [v, label] of options) s.append(el("option", label, { value: v }));
-  if (![...s.options].some((o) => o.value === String(value))) s.append(el("option", String(value), { value }));
-  s.value = String(value);
-  s.onchange = () => onchange(s.value);
+const PATHS = { down: "M4 6l4 4 4-4", right: "M6 3.500l4.500 4.500L6 12.500", x: "M4 4l8 8M12 4l-8 8", plus: "M8 3v10M3 8h10", tick: "M3 8.500l3.500 3.500L13 5" };
+function icon(name, size = 12) {
+  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"), p = document.createElementNS(s.namespaceURI, "path");
+  for (const [k, v] of Object.entries({ width: size, height: size, viewBox: "0 0 16 16", "stroke-width": 1.6, "aria-hidden": true })) s.setAttribute(k, v);
+  p.setAttribute("d", PATHS[name]);
+  s.append(p);
   return s;
 }
 
-const names = (extra = []) => [...cols.map((c) => c.name), ...extra].map((n) => [n, n]);
-const x = (onclick, title = "지우기") => el("button", "×", { className: "x", title, onclick });
+async function call(method, path, body) {
+  const res = await fetch(path, method === "GET" ? {} : {
+    method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+  const text = await res.text();
+  if (res.ok) return text;
+  const got = JSON.parse(text);
+  throw Object.assign(new Error(got.error), { sql: got.sql });
+}
+const get = async (path, query = {}) => call("GET", `${path}?${new URLSearchParams(query)}`);
+const post = async (path, body) => call("POST", path, body);
 
-function valueInput(cond) {
-  const kind = kindOf(cond);
-  if (cond.op === "empty" || cond.op === "not_empty") return null;
-  if (kind === "bool") {
-    return select([["true", "참"], ["false", "거짓"]], cond.value !== false, (v) => edit(() => cond.value = v === "true"));
-  }
-  const values = cols.find((c) => c.name === cond.column)?.values;
-  if (values) {
-    const opts = [["", "값 고르기"], ...values.map((v) => [String(v), String(v)])];
-    return select(opts, cond.value ?? "", (v) => edit(() => cond.value = v === "" ? "" : kind === "number" ? Number(v) : v));
-  }
-  const input = el("input", null, { type: kind === "number" ? "number" : "text", value: cond.value ?? "", placeholder: "값" });
-  input.oninput = () => { cond.value = kind === "number" && input.value !== "" ? Number(input.value) : input.value; changed(); };
-  return input;
+function clock(s) {
+  s = Math.max(0, Math.floor(s));
+  return [s / 3600, s / 60 % 60, s % 60].map((x, i) => String(Math.floor(x)).padStart(i ? 2 : 1, "0")).join(":");
 }
 
-function condRow(cond, parent) {
-  const row = el("div", null, { className: "row" });
-  row.append(select(names(), cond.column, (v) => edit(() => {
-    cond.column = v;
-    const kind = kindOf({ column: v });
-    if (!OPS[kind].some(([o]) => o === cond.op)) cond.op = OPS[kind][0][0];
-    cond.value = kind === "bool" ? true : "";
-  })));
-  row.append(select(OPS[kindOf(cond)], cond.op, (v) => edit(() => cond.op = v)));
-  const input = valueInput(cond);
-  if (input) row.append(input);
-  row.append(x(() => edit(() => parent.items.splice(parent.items.indexOf(cond), 1))));
+// 누르면 뜨는 칸. 브라우저의 popover라 바깥을 누르거나 Esc를 누르면 닫힌다.
+function place(menu, by) {
+  const r = by.getBoundingClientRect(), under = innerHeight - r.bottom - 22, up = under < 220 && r.top > under;
+  menu.style.left = Math.max(8, Math.min(r.left, innerWidth - menu.offsetWidth - 8)) + "px";
+  menu.style.top = up ? "auto" : r.bottom + 6 + "px";
+  menu.style.bottom = up ? innerHeight - r.top + 6 + "px" : "auto";
+  menu.style.maxHeight = (up ? r.top - 22 : under) + "px";
+}
+function menuOn(button, fill, width = 220) {
+  const menu = el("div", { className: "mn", popover: "auto", style: `width: ${width}px` });
+  menu.onbeforetoggle = (e) => {
+    if (e.newState !== "open") return;
+    menu.replaceChildren();
+    fill(menu);
+    place(menu, button);
+    menu.style.left = Math.max(8, Math.min(button.getBoundingClientRect().left, innerWidth - width - 8)) + "px";
+  };
+  button.popoverTargetElement = menu;
+  return menu;
+}
+// 고르는 목록. items: {label, sub?, on?, pick}. many면 여러 개 고르고 열린 채로 둔다.
+function choices(menu, items, { find = false, many = false } = {}) {
+  const box = el("div");
+  const draw = (word = "") => box.replaceChildren(...items.filter((i) => i.label.toLowerCase().includes(word.toLowerCase())).map((i) => {
+    const b = el("button", { className: "mi", role: many ? "checkbox" : "menuitemradio", "aria-checked": !!i.on });
+    if (many) b.append(el("div", { className: "box" }, icon("tick", 14)));
+    b.append(el("span", {}, i.label));
+    if (i.sub) b.append(el("small", {}, i.sub));
+    if (!many) b.append(icon("tick", 16));
+    b.onclick = () => {
+      if (many) { i.on = !i.on; b.setAttribute("aria-checked", i.on); } else menu.hidePopover();
+      i.pick(i.on);
+    };
+    return b;
+  }));
+  if (find) menu.append(el("input", { className: "in find", placeholder: "찾기", autofocus: true, "aria-label": "찾기", oninput: (e) => draw(e.target.value) }));
+  menu.append(box);
+  draw();
+}
+
+// JSON 읽기. JSON.parse는 5.0을 5로, 숫자처럼 생긴 key의 차례를 바꾸므로 파일의 글자를 그대로 들고 있는다.
+// 값은 {lit: 글자} 아니면 {arr, keys: [글자], kids: [값]}.
+function parse(text) {
+  let i = 0;
+  const skip = () => { while (text.charCodeAt(i) <= 32) i++; };
+  const string = () => { const from = i++; while (text[i] !== '"') i += text[i] === "\\" ? 2 : 1; return text.slice(from, ++i); };
+  const value = () => {
+    skip();
+    const c = text[i];
+    if (c === '"') return { lit: string() };
+    if (c !== "{" && c !== "[") {
+      const from = i;
+      while (i < text.length && !",]} \n\r\t".includes(text[i])) i++;
+      return { lit: text.slice(from, i) };
+    }
+    const node = { arr: c === "[", keys: [], kids: [] };
+    i++;
+    skip();
+    if (text[i] === "]" || text[i] === "}") { i++; return node; }
+    for (;;) {
+      if (!node.arr) { skip(); node.keys.push(string()); skip(); i++; }
+      node.kids.push(value());
+      skip();
+      if (text[i++] !== ",") return node;
+    }
+  };
+  return value();
+}
+const child = (node, key) => node?.kids?.[node.keys.indexOf(JSON.stringify(key))];
+const plain = (node) => node?.lit === undefined ? undefined : JSON.parse(node.lit);
+
+// 지금 보는 source
+let src = null;    // {id, title, text, node, cands: [{name, start, end}], total}
+let cols = [];     // 이 source의 열: {name, kind, values?}
+let tabs = [];     // 연 filter. 아래 "filter 탭"
+let at = null;     // 보고 있는 tab. null이면 raw
+
+// JSON 그리기. 편 것만 그린다.
+
+const PAGE = 60, MORE = 200;
+const DIALOG = ['"transcript"', '"chat"'];  // 펴면 줄 범위 대신 그 구간의 대화를 보여 주는 key
+
+function spotOf(node) {  // candidate 하나의 자리. SELECT가 start를 안 골랐으면 raw에서 이름으로 찾는다
+  const name = plain(child(node, "name"));
+  const start = plain(child(node, "start")) ?? src.cands.find((c) => c.name === name)?.start;
+  return typeof start === "number" ? { t: start, name: name ?? sceneAt(start)?.name ?? "" } : null;
+}
+
+function segs(...parts) {  // [글, 진한가]
+  return parts.filter(([t]) => t).map(([t, ink]) => ink ? t : el("i", {}, t));
+}
+
+function gist(node) {
+  if (node.arr) return [["[…]"]];
+  const key = ["name", "text", "summary", "id", "path"].find((k) => child(node, k)?.lit?.startsWith('"'));
+  if (!key) return [["{ … }"]];
+  return [[`{ ${JSON.stringify(key)}: `], [child(node, key).lit, true], [node.keys.length > 1 ? ", … }" : " }"]];
+}
+
+// info: {key, d(깊이), tail(쉼표), spot, role}. role은 "root", "candidates", "candidate" 가운데 하나거나 없다
+function draw(node, info) {
+  const { key, d, tail, role } = info, comma = tail ? "," : "", label = key ? key + ": " : "";
+  let spot = info.spot, scene = false;  // scene: 장면이나 대화 한 줄. 누르면 재생된다
+  if (role === "candidate" && node.kids) scene = !!(spot = spotOf(node));
+  else if (spot && node.kids && !node.arr) {  // 대화 한 줄. chat은 scene보다 25초 늦다(docs/raw.md)
+    const start = plain(child(node, "start")), time = plain(child(node, "time"));
+    const t = typeof start === "number" ? start : typeof time === "number" ? time - 25 : null;
+    if (t !== null) { spot = { ...spot, t }; scene = true; }
+  }
+  if (!node.kids?.length) return leaf(node, { ...info, spot }, label, comma);
+
+  const box = el("div"), inner = el("div");
+  const ranges = info.parent === "candidate" && DIALOG.includes(key)
+    && node.kids.every((k) => child(k, "first") && child(k, "last"))
+    ? node.kids.map((k) => [plain(child(k, "first")), plain(child(k, "last"))]) : null;
+  const count = !node.arr ? "" : ranges ? ranges.reduce((n, [a, b]) => n + b - a + 1, 0) + "줄" : node.kids.length + "개";
+  const head = el(scene ? "div" : "button", { className: "jl" + (role === "candidate" ? " tall" : ""), style: `--d: ${d}` });
+  const fold = scene ? el("button", { className: "fold", "aria-label": "접고 펴기" }, icon("right")) : head;
+  const go = scene && el("button", { className: "go", onclick: () => toggle(spot) });
+  head.plays = scene;  // 안의 줄도 같은 spot을 물려받으니, 누르면 재생되는 줄인지 따로 적는다
+  if (scene) head.append(fold, go);
+  head.spot = spot;
+  let open = role === "root" || role === "candidates";
+  const paint = async () => {
+    fold.setAttribute("aria-expanded", open);
+    const text = el("span", { className: "tx" }, ...(open ? segs([label + (node.arr ? "[" : "{")]) : segs([label], ...gist(node), [comma])));
+    if (scene) go.replaceChildren(text, playMark());
+    else head.replaceChildren(icon("right"), text, ...(open || !count ? [] : [el("small", {}, count)]));
+    inner.replaceChildren();
+    if (!open) return;
+    let shown = node;
+    if (ranges) {
+      try {
+        shown = parse(await get("/api/lines", { source: src.id, file: JSON.parse(key), ranges: ranges.map((r) => r.join("-")).join(",") }));
+      } catch (e) { inner.append(el("p", { className: "bad", style: `margin-left: ${54 + d * 20}px` }, e.message)); return; }
+      if (!open || inner.childNodes.length) return;  // 받는 사이에 접었거나 이미 그렸다
+    }
+    fill(inner, shown, { ...info, spot }, role === "candidates" || !node.arr ? Infinity : PAGE);
+    inner.append(line(d, spot, ...segs([(node.arr ? "]" : "}") + comma])));
+  };
+  fold.onclick = () => { open = !open; paint(); if (spot) look(spot); };
+  paint();
+  box.append(head, inner);
+  return box;
+}
+
+function fill(box, node, { d, spot, role }, limit, from = 0) {
+  const n = node.kids.length, to = Math.min(n, from + limit), out = document.createDocumentFragment();
+  for (let i = from; i < to; i++) {
+    const key = node.arr ? null : node.keys[i];
+    const next = role === "root" && key === '"candidates"' ? "candidates" : role === "candidates" ? "candidate" : null;
+    out.append(draw(node.kids[i], { key, d: d + 1, tail: i < n - 1, spot, role: next, parent: role }));
+  }
+  const last = box.lastChild && from ? box.lastChild : null;  // 닫는 괄호 앞에 이어 그린다
+  if (to < n) {
+    const more = el("button", { className: "jl tall link", style: `--d: ${d + 1}` }, `${n - to}줄 더 보기`);
+    more.onclick = () => { more.remove(); fill(box, node, { d, spot, role }, MORE, to); };
+    out.append(more);
+  }
+  box.insertBefore(out, last);
+}
+
+function line(d, spot, ...kids) {
+  const row = el("div", { className: "jl", style: `--d: ${d}` }, el("span", { className: "all" }, ...kids));
+  row.spot = spot;
   return row;
 }
 
-function groupBox(group, parent) {
-  const box = el("div", null, { className: "group" });
-  const head = el("div", null, { className: "row" });
-  head.append(select([["and", "모두 맞는 것(그리고)"], ["or", "하나라도 맞는 것(또는)"]], group.op, (v) => edit(() => group.op = v)));
-  if (parent) head.append(x(() => edit(() => parent.items.splice(parent.items.indexOf(group), 1)), "묶음 지우기"));
-  box.append(head);
-  for (const item of group.items) box.append(item.items ? groupBox(item, group) : condRow(item, group));
-  const add = el("div", null, { className: "row" });
-  const first = () => ({ column: cols[0]?.name ?? "name", op: "=", value: "" });
-  add.append(el("button", "+ 조건", { onclick: () => edit(() => group.items.push(first())) }));
-  add.append(el("button", "+ 묶음", { onclick: () => edit(() => group.items.push({ op: group.op === "and" ? "or" : "and", items: [first()] })) }));
-  box.append(add);
-  return box;
+function leaf(node, { key, d, spot }, label, comma) {
+  const lit = node.lit ?? (node.arr ? "[]" : "{}"), value = plain(node);
+  const link = key === '"link"' && typeof value === "string" && /^https?:\/\//i.test(value);
+  const row = line(d, spot, ...segs([label]), link ? el("a", { href: value, target: "_blank", rel: "noopener" }, lit) : lit, ...segs([comma]));
+  if (spot && typeof value === "number" && ['"start"', '"end"', '"time"'].includes(key)) {
+    const there = row.spot = { ...spot, t: value };
+    row.plays = true;
+    row.append(el("button", { className: "at", "aria-label": `${clock(value)}부터 재생하거나 멈추기`, onclick: () => toggle(there) }, clock(value)));
+  }
+  return row;
 }
 
-function orderBox() {
-  const box = el("div");
-  tree.order.forEach((o, i) => {
-    const row = el("div", null, { className: "row" });
-    row.append(select(names(), o.column, (v) => edit(() => o.column = v)));
-    row.append(select([["false", "오름차순"], ["true", "내림차순"]], o.desc, (v) => edit(() => o.desc = v === "true")));
-    row.append(x(() => edit(() => tree.order.splice(i, 1))));
-    box.append(row);
-  });
-  box.append(el("button", "+ 정렬", { onclick: () => edit(() => tree.order.push({ column: cols[0]?.name ?? "start", desc: false })) }));
-  return box;
+$("json").addEventListener("mouseover", (e) => { const row = e.target.closest(".jl"); if (row?.spot) look(row.spot); });
+$("json").addEventListener("focusin", (e) => { const row = e.target.closest(".jl"); if (row?.spot && e.target.matches(":focus-visible")) look(row.spot); });
+
+// 영상, 위치, 자막
+
+let now = { t: 0, name: "" };
+let how = null;     // /api/video가 준 것: {kind, url?, error?}
+let video = null;   // <video>. 숲과 유튜브는 없다
+let cues = [];      // {start, row}
+let cue = null, seekTimer = null, retried = false;
+let played = null;  // 재생을 누른 자리. 그 JSON 줄이 파랗게 보인다
+const playing = () => video && !video.paused && !video.ended;
+const frame = () => $("screen").querySelector("iframe");
+
+function playMark() {  // 재생 세모와 멈춤 막대. 어느 쪽이 보일지는 줄의 .on이 정한다
+  const s = icon("right", 16);
+  s.setAttribute("class", "mark");
+  const stop = s.firstChild.cloneNode();
+  s.firstChild.setAttribute("d", "M4.500 3v10l8-5z");
+  s.firstChild.setAttribute("class", "start");
+  stop.setAttribute("d", "M4 3h3v10H4zM9 3h3v10H9z");
+  stop.setAttribute("class", "stop");
+  s.append(stop);
+  return s;
+}
+function paintPlayed() {
+  const on = playing() || frame();
+  for (const row of $("json").querySelectorAll(".jl")) row.classList.toggle("on", !!(on && row.plays && row.spot === played));
+}
+// JSON 줄을 눌렀을 때: 재생하고, 다시 누르면 멈춘다. 멈춘 뒤 다른 줄을 보지 않았으면 멈춘 데서 이어진다.
+function toggle(spot) {
+  if (spot !== played) return play(spot);
+  if (frame()) { frame().remove(); $("play").hidden = false; paintPlayed(); }  // 유튜브와 숲은 밖에서 멈출 수 없어 닫는다
+  else if (playing()) video.pause();
+  else if (video) video.play().catch(() => {});
+  else play(spot);
+}
+const sceneAt = (t) => src.cands.find((c) => c.start <= t && t <= c.end);
+
+// JSON 줄에 올렸을 때. 틀어 둔 영상은 옮기지 않는다(보던 것을 빼앗지 않게).
+function look(spot) {
+  if (playing() || spot === played && !frame()) return;  // 멈춘 줄 위에서 움직여도 멈춘 자리를 지킨다
+  if (!frame()) played = null;
+  now = spot;
+  paintSpot();
+  clearTimeout(seekTimer);  // 줄을 훑는 동안은 옮기지 않고 잠깐 멈췄을 때만 받는다
+  if (video) seekTimer = setTimeout(() => { video.currentTime = spot.t; setControls(false); }, 180);
 }
 
-function columnsBox() {
-  const box = el("div", null, { className: "row" });
-  const all = el("input", null, { type: "checkbox", checked: tree.columns === null });
-  all.onchange = () => edit(() => tree.columns = all.checked ? null : ["name", "start", "end"]);
-  const label = el("label", " 전부");
-  label.prepend(all);
-  box.append(label);
-  if (tree.columns === null) return box;
-  tree.columns.forEach((c, i) => {
-    const chip = el("span", c, { className: "chip" });
-    const move = (d) => edit(() => tree.columns.splice(i + d, 0, tree.columns.splice(i, 1)[0]));
-    if (i > 0) chip.append(el("button", "‹", { title: "앞으로", onclick: () => move(-1) }));
-    if (i < tree.columns.length - 1) chip.append(el("button", "›", { title: "뒤로", onclick: () => move(1) }));
-    chip.append(el("button", "×", { title: "빼기", onclick: () => edit(() => {
-      tree.columns.splice(i, 1);
-      if (!tree.columns.length) tree.columns = null;
-    }) }));
-    box.append(chip);
-  });
-  const rest = names(WHOLE).filter(([n]) => !tree.columns.includes(n));
-  box.append(select([["", "+ key 더하기"], ...rest], "", (v) => edit(() => tree.columns.push(v))));
-  return box;
+function play(spot) {
+  now = played = spot;
+  paintSpot();
+  clearTimeout(seekTimer);
+  if (video) {
+    video.currentTime = spot.t;
+    setControls(true);
+    video.play().catch(() => {});  // 못 틀면 error가 따로 온다
+  } else if (how?.kind === "embed") {
+    const box = el("iframe", { src: how.url + Math.floor(spot.t), allow: "autoplay; fullscreen; encrypted-media", title: "영상" });
+    frame()?.remove();
+    $("screen").append(box);
+    $("play").hidden = true;
+    paintPlayed();
+  } else if (how?.kind === "link") openOut();
 }
 
-function render() {
-  $("builder").hidden = codeOnly || !cols.length;
-  $("codeonly").hidden = !codeOnly;
-  if (codeOnly) $("sqlbox").open = true;
-  if (codeOnly || !cols.length) return;
-  $("where").replaceChildren(groupBox(tree.where, null));
-  $("order").replaceChildren(orderBox());
-  $("columns").replaceChildren(columnsBox());
+async function openOut() {
+  try {
+    const { url } = JSON.parse(await get("/api/link", { source: src.id, at: now.t }));
+    if (/^https?:\/\//i.test(url)) window.open(url, "_blank", "noopener");
+  } catch (e) { videoNote(e.message); }
 }
 
-function edit(change) { change(); render(); changed(); }
+function setControls(on) { video.controls = on; $("play").hidden = on; }
 
+function videoNote(text, link = false) {
+  $("videonote").hidden = !text;
+  $("videonote").replaceChildren(text, ...(link ? [" ", el("button", { className: "link", onclick: openOut }, "새 탭에서 열기")] : []));
+}
+
+async function loadVideo(s) {
+  if (video) { video.onerror = null; video.removeAttribute("src"); video.load(); }  // 받던 것을 끊는다
+  $("screen").querySelectorAll("video, iframe").forEach((x) => x.remove());
+  video = null;
+  how = null;
+  played = null;
+  $("play").hidden = false;
+  videoNote("");
+  let got;
+  try { got = JSON.parse(await get("/api/video", { source: s.id })); } catch (e) { got = { kind: "none", error: e.message }; }
+  if (s !== src) return;
+  how = got;
+  $("play").hidden = how.kind === "none";
+  if (how.kind === "none" || how.kind === "link") return videoNote(how.error ?? "이 영상은 화면 안에서 틀 수 없어요.", how.kind === "link");
+  if (how.kind !== "video" || !/^(https?:\/\/|\/api\/media\?)/.test(how.url)) return;
+  const v = video = el("video", { preload: "metadata", playsInline: true, src: how.url });
+  v.currentTime = now.t;
+  v.ontimeupdate = () => {
+    if (v !== video || !playing()) return;
+    const t = v.currentTime, same = src.cands.find((c) => c.name === now.name && c.start <= t && t <= c.end);
+    now = { t, name: (same ?? sceneAt(t))?.name ?? "" };
+    paintSpot();
+  };
+  v.onplay = v.onpause = paintPlayed;
+  v.onloadeddata = () => { retried = false; };
+  v.onerror = () => {
+    if (v !== video) return;
+    if (!retried) { retried = true; return loadVideo(s); }  // 서명된 주소는 하루쯤 뒤 만료된다. 한 번 새로 받는다
+    v.remove();
+    video = null;
+    how = { kind: s.kind === "url" ? "link" : "none" };
+    $("play").hidden = how.kind === "none";
+    videoNote("이 영상은 브라우저에서 틀 수 없어요.", how.kind === "link");
+  };
+  $("screen").prepend(v);
+}
+$("play").onclick = () => src && play(now);
+
+function paintSpot() {
+  $("dot").style.left = src?.total ? Math.min(100, now.t / src.total * 100) + "%" : "0";
+  $("at").textContent = clock(now.t);
+  if ($("name").textContent !== now.name) $("name").textContent = now.name;
+  let lo = 0, hi = cues.length;  // start가 지금보다 늦지 않은 마지막 줄
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (cues[mid].start <= now.t + .01) lo = mid + 1; else hi = mid; }
+  const i = Math.max(0, lo - 1), row = cues[i]?.row;
+  if (!row || row === cue) return;
+  cue?.classList.remove("on");
+  row.classList.add("on");
+  cue = row;
+  $("cues").scrollTop = cues[Math.max(0, i - ($("cues").clientHeight > 200 ? 3 : 1))].row.offsetTop;
+}
+
+async function loadCues(s) {
+  cues = [];
+  cue = null;
+  $("cues").replaceChildren();
+  const got = JSON.parse(await get("/api/lines", { source: s.id, file: "transcript" }));
+  if (s !== src) return;
+  cues = got.map(({ start, text }) => ({
+    start,
+    row: el("button", { className: "cu", onclick: () => {
+      const spot = { t: start, name: sceneAt(start)?.name ?? "" };
+      if (playing() || frame()) return play(spot);
+      look(spot);
+    } }, el("span", {}, clock(start)), el("span", {}, text)),
+  }));
+  $("cues").append(...cues.map((c) => c.row));
+  paintSpot();
+}
+
+// source
+
+const site = (s) => {  // 같은 streamer의 source를 가르는 짧은 말
+  if (s.kind === "file") return s.location.split(/[/\\]/).pop();
+  try { const u = new URL(s.location); return u.host.replace(/^www\./, "") + u.pathname + (u.searchParams.has("v") ? "?v=" + u.searchParams.get("v") : ""); } catch { return s.location; }
+};
+const titleOf = (s) => s.streamer || site(s);
+const getSources = async () => JSON.parse(await get("/api/sources"));
+
+$("source").append(icon("down", 16));
+const sourceMenu = menuOn($("source"), async (menu) => {
+  let list;
+  try { list = await getSources(); } catch (e) { menu.append(el("p", { className: "bad" }, e.message)); return; }
+  menu.replaceChildren(...list.map((s) => {
+    const about = [s.streamer && site(s), s.raw ? s.duration != null && clock(s.duration) : "raw 아직 없음", s.raw && `${s.candidates}개`];
+    const b = el("button", { className: "mi", "aria-checked": s.id === src?.id, role: "menuitemradio" },
+      el("span", {}, titleOf(s), el("small", {}, about.filter(Boolean).join(" · "))), icon("tick", 16));
+    b.onclick = () => { sourceMenu.hidePopover(); openSource(s); };
+    return b;
+  }));
+}, 420);
+sourceMenu.id = "sources";
+$("source").after(sourceMenu);
+
+async function openSource(s) {
+  src = { ...s, title: titleOf(s), cands: [], total: s.duration };
+  cols = [];
+  now = { t: 0, name: "" };
+  $("title").textContent = src.title;
+  $("total").textContent = s.duration != null ? clock(s.duration) : "";
+  retried = false;
+  const mine = src;
+  for (const t of tabs) { t.good = null; t.err = null; }
+  paintAll();
+  loadVideo(mine);
+  loadCues(mine).catch(() => {});  // transcript가 없으면 자막만 비운다
+  if (s.raw) {
+    try {
+      const [text, columns] = await Promise.all([get("/api/raw", { source: s.id }), get("/api/columns", { source: s.id })]);
+      if (mine !== src) return;
+      src.text = text;
+      src.node = parse(text);
+      cols = JSON.parse(columns);
+      src.cands = (child(src.node, "candidates")?.kids ?? []).map((c) => ({ name: plain(child(c, "name")), start: plain(child(c, "start")), end: plain(child(c, "end")) }))
+        .filter((c) => typeof c.start === "number");
+    } catch (e) {
+      if (mine !== src) return;
+      src.error = e.message;
+    }
+  }
+  paintAll();
+  if (src.node) for (const t of [at, ...tabs.filter((x) => x !== at)]) if (t) await change(t, "run", 0);
+}
+
+// filter 탭. 하나가 filters/<이름>.sql 하나다.
+//   name  파일 이름(아직 저장 안 했으면 null)   auto  이름을 조건에서 저절로 붙이나
+//   stem  조건에서 지은 이름(겹치면 name은 뒤에 숫자가 붙는다)
+//   base  마지막으로 본 파일의 SQL(없으면 null)   sql, tree, code  지금 SQL과 조건, 조건으로 못 나타내나
+//   good  마지막으로 맞았던 결과 {text, node, kept}   err  지금 SQL이 틀린 까닭
+//   dirty  아직 반영하지 않은 바꿈: "tree"(조건), "sql"(손으로 친 SQL), "run"(다시 돌리기만)
+//   edited  사람이 고쳤고 아직 저장하지 않았나. 열기와 돌리기만으로는 켜지지 않아 파일을 건드리지 않는다
+//   clash  저장하려다 본, 다른 곳에서 바뀐 SQL   v  바꾼 횟수   job  도는 일
+
+const newTree = () => ({ where: { op: "and", items: [] }, order: [], columns: null });
+const newTab = (more) => ({ name: null, stem: null, auto: true, base: null, sql: "SELECT *\nFROM candidates", tree: newTree(), code: false, good: null, err: null, dirty: null, edited: false, clash: null, note: "", v: 0, job: null, timer: null, ...more });
+
+const LIVE = ["empty", "not_empty"];
 // 값을 아직 안 채운 조건과 빈 묶음은 빼고 보낸다(Notion처럼 다 채운 조건만 건다).
 function clean(node) {
   if (node.items) {
     const items = node.items.map(clean).filter(Boolean);
     return items.length ? { op: node.op, items } : null;
   }
-  if (node.op === "empty" || node.op === "not_empty") return { column: node.column, op: node.op };
+  if (LIVE.includes(node.op)) return { column: node.column, op: node.op };
   const v = node.value;
-  if (v == null || v === "" || (typeof v === "number" && !isFinite(v))) return null;
-  return { ...node };
+  return v == null || v === "" || (Array.isArray(v) && !v.length) || (typeof v === "number" && !isFinite(v)) ? null : { ...node };
+}
+const send = (tree) => ({ ...tree, where: clean(tree.where) ?? { op: "and", items: [] } });
+const size = (node) => node ? node.items ? node.items.reduce((n, x) => n + size(x), 0) : 1 : 0;
+
+function change(t, kind, wait = kind === "sql" ? 500 : 300) {
+  t.v++;
+  t.dirty = kind === "run" ? t.dirty ?? "run" : kind;
+  if (kind !== "run") t.edited = true;
+  clearTimeout(t.timer);
+  if (!wait) return settle(t);
+  t.timer = setTimeout(() => settle(t), wait);
 }
 
-// 나무가 바뀌면 조금 기다렸다가 SQL 칸을 채우고 돌려 본다(칠 때마다 돌리지 않게).
-// edits는 나무를 고친 횟수, synced는 SQL 칸이 따라간 나무의 횟수다. 둘이 다르면 기다리는 바꿈이 있다.
-let edits = 0, synced = 0;
-function changed(wait = 300) {
-  edits++;
-  clearTimeout(timer);
-  timer = setTimeout(async () => { if (await fill() !== null && source) preview(); }, wait);
+// 기다리는 바꿈을 끝까지 반영한다. 복사와 파일로 저장은 이것을 기다린 뒤에 해서 고치기 전 것을 가져가지 않는다.
+function settle(t) {
+  clearTimeout(t.timer);
+  return t.job = (t.job ?? Promise.resolve()).then(() => work(t));
 }
 
-// 기다리는 바꿈이 있을 때만 나무에서 SQL을 다시 만들어 칸에 넣는다. 없으면 칸의 글을 그대로 준다(손으로 친 SQL을 지키려고).
-// 저장·쓰기는 고치기 전 SQL을 보내지 않도록 보내기 전에 이것을 부른다. 못 받으면 null.
-async function fill() {
-  clearTimeout(timer);
-  if (codeOnly || synced === edits) return $("sql").value.trim();  // 코드로만 고치는 filter는 나무로 덮지 않는다
-  const at = edits;
-  const sent = { ...tree, where: clean(tree.where) ?? { op: "and", items: [] } };
-  try {
-    const sql = (await api("POST", "/api/sql", { tree: sent })).sql;
-    if (at !== edits) return fill();  // 기다리는 사이에 또 고쳤으면 새 나무로 다시 만든다
-    $("sql").value = sql;
-    synced = at;
-    return sql.trim();
-  } catch (e) { show(e.message, true); return null; }
-}
-
-// SQL 칸의 글을 조건으로 읽어 보고 돌린다. 조건으로 못 읽으면 코드로만 고치는 filter다.
-async function runSql() {
-  clearTimeout(timer);  // 칸의 글이 이제 기준이다. 기다리던 나무 바꿈은 버린다(칸을 덮지 않게)
-  synced = edits;
-  try {
-    const got = await api("POST", "/api/tree", { sql: $("sql").value });
-    codeOnly = got.tree === null;
-    if (!codeOnly) tree = got.tree;
-    render();
-    preview();
-  } catch (e) { show(e.message, true); }
-}
-
-async function loadFilters(select) {
-  const names = await api("GET", "/api/filters");
-  const box = $("saved");
-  box.replaceChildren(el("option", "새 filter", { value: "" }));
-  for (const n of names) box.append(el("option", n, { value: n }));
-  box.value = select || "";
-}
-
-async function pickFilter() {
-  const name = $("saved").value;
-  $("name").value = name;
-  if (!name) {
-    tree = newTree();
-    codeOnly = false;
-    render();
-    return changed(0);
+async function work(t) {
+  while (t.dirty && src?.node) {
+    const kind = t.dirty, v = t.v, s = src;
+    const moved = () => {  // 도는 사이에 또 바뀌었으면 처음부터. 아직 반영 못 한 고침은 잃지 않는다
+      if (v === t.v && s === src) return false;
+      if (!t.dirty || t.dirty === "run") t.dirty = kind;
+      return true;
+    };
+    t.dirty = null;
+    try {
+      let read = null;
+      if (kind === "tree") {
+        const { sql } = JSON.parse(await post("/api/sql", { tree: send(t.tree) }));
+        if (moved()) continue;
+        t.sql = sql;
+        if (t === at) paintSql();
+      } else if (kind === "sql") {
+        read = JSON.parse(await post("/api/tree", { sql: t.sql }));
+        if (moved()) continue;
+        if (!t.good) adopt(t, read);  // 처음 여는 filter는 틀렸어도 읽히는 만큼 보인다
+      }
+      const next = wanted(t, read ? read.tree : t.code ? null : t.tree);
+      const text = await post("/api/preview", { source: s.id, name: next, sql: t.sql });
+      if (moved()) continue;
+      if (read) adopt(t, read);
+      t.err = null;
+      t.good = { text, node: parse(text) };
+      t.good.kept = child(child(t.good.node, "counts"), "kept").lit;
+      if (t.edited) await save(t, next);
+      if (moved()) continue;
+    } catch (e) {
+      if (moved()) continue;
+      t.err = e.message;
+    }
+    if (t === at) paintAll(); else paintTabs();
   }
-  try {
-    const f = await api("GET", `/api/filter?name=${encodeURIComponent(name)}`);
-    savedSql[name] = f.sql.trim();
-    $("sql").value = f.sql.trim();
-    runSql();
-  } catch (e) { show(e.message, true); }
 }
 
-function cell(col, value, link) {
-  const td = el("td");
-  if (value == null) return td;
-  if (TIME.includes(col) && typeof value === "number") {
-    td.className = "time";
-    if (link) td.append(el("a", clock(value), { href: link, target: "_blank", rel: "noopener" }));
-    else td.textContent = clock(value);
-  } else if (col === "link" && typeof value === "string" && /^https?:\/\//i.test(value)) {
-    td.append(el("a", "열기", { href: value, target: "_blank", rel: "noopener" }));
-  } else if (Array.isArray(value)) {
-    td.textContent = value.map((v) => typeof v === "object" ? JSON.stringify(v) : v).join(", ");
-  } else if (typeof value === "object") {
-    td.append(el("pre", Object.entries(value).map(([k, v]) =>
-      `${k}: ${typeof v === "object" && v !== null ? JSON.stringify(v) : v ?? ""}`).join("\n")));
-  } else {
-    td.append(el("pre", String(value)));
+function adopt(t, { tree }) {
+  t.code = !tree;
+  t.tree = tree ?? newTree();
+  const each = (n) => n.items ? n.items.forEach(each) : /has$/.test(n.op) && !Array.isArray(n.value) && (n.value = [n.value]);
+  each(t.tree.where);
+  if (t.auto === null) {  // 저장해 둔 것을 열었다. 화면이 조건에서 지었던 이름이면 계속 조건을 따라 바꾼다
+    t.stem = tree && fileName(label(tree));
+    t.auto = [t.name, t.name.replace(/ \d+$/, "")].includes(t.stem);
   }
-  return td;
+  if (t === at) paintRules();
 }
 
-async function preview() {
-  if (!source) return show("왼쪽에서 source를 골라 주세요", true);
-  show("도는 중…");
-  const mine = ++seq;  // 늦게 온 지난 결과가 새 결과를 덮지 않게
+const fileName = (name) => name.replace(/[\0-\x1f]/g, " ").replaceAll("/", "∕").replaceAll("\\", "＼").replaceAll("..", "‥").trim();
+// 저장할 이름. stem은 조건에서 지은 이름이고, 겹쳐서 뒤에 숫자가 붙었으면 name과 다르다
+function wanted(t, tree) {
+  if (!t.auto) return t.name;
+  const stem = tree ? fileName(label(tree)) : "SQL filter";
+  return t.name && t.stem === stem ? t.name : stem;
+}
+
+async function save(t, name) {
+  if (t.clash !== null) return;
+  if (t.base !== null && t.base.trim() === t.sql.trim() && name === t.name) { t.edited = false; return; }
+  const v = t.v;
   try {
-    const got = await api("POST", "/api/preview", { source: source.id, sql: $("sql").value });
-    if (mine !== seq) return;
-    show(`candidate ${got.total}개 가운데 ${got.candidates.length}개`);
-    const cols = got.candidates.length ? Object.keys(got.candidates[0]) : [];
-    const table = el("table");
-    const head = el("tr");
-    for (const c of cols) head.append(el("th", c));
-    table.appendChild(el("thead")).append(head);
-    const body = table.appendChild(el("tbody"));
-    got.candidates.forEach((row, i) => {
-      const tr = el("tr");
-      for (const c of cols) tr.append(cell(c, row[c], got.links[i][c]));
-      body.append(tr);
-    });
-    $("result").replaceChildren(table);
+    const got = JSON.parse(await post("/api/filter", { name, unique: t.auto, from: t.base === null ? null : t.name, base: t.base, sql: t.sql }));
+    if (name !== t.name) t.stem = name;
+    t.name = got.name;
+    t.base = got.sql;
+    t.note = "";
+    if (v === t.v) t.edited = false;
+    if (got.name !== name) { t.v++; t.dirty ??= "run"; }  // 결과에 적히는 이름을 파일과 맞춘다
   } catch (e) {
-    if (mine !== seq) return;
-    $("result").replaceChildren();
-    show(e.message, true);
+    if (e.sql !== undefined) t.clash = e.sql;
+    t.note = e.sql !== undefined ? e.message : `저장하지 못했어요: ${e.message}`;
   }
 }
 
-async function save(sql) {
-  const name = $("name").value.trim();
-  if (!name) { show("filter 이름을 적어 주세요", true); return null; }
-  if (sql == null) return null;
-  const exists = [...$("saved").options].some((o) => o.value === name);
-  if (exists && savedSql[name] !== sql
-      && !confirm(`'${name}' filter가 이미 있어요. 지금 SQL로 덮어쓸까요?`)) return null;
-  try {
-    await api("POST", "/api/filter", { name, sql });
-    savedSql[name] = sql;
-    await loadFilters(name);
-    show(`'${name}' filter를 저장했어요`);
-    return name;
-  } catch (e) { show(e.message, true); return null; }
+async function rename(t, typed) {
+  const name = fileName(typed);
+  if (!name || name === t.name) return paintTabs();
+  await settle(t);
+  const was = { name: t.name, auto: t.auto };
+  t.job = (async () => {
+    t.auto = false;
+    if (t.base === null) t.name = name;
+    const sql = t.err ? t.base ?? t.sql : t.sql;  // 틀린 SQL은 저장하지 않는다
+    try {
+      const got = JSON.parse(await post("/api/filter", { name, from: t.base === null ? null : was.name, base: t.base, sql }));
+      Object.assign(t, { name: got.name, base: got.sql, note: "" });
+    } catch (e) {
+      Object.assign(t, was);
+      if (e.sql !== undefined) t.clash = e.sql;
+      t.note = e.message;
+    }
+  })();
+  await t.job;
+  paintAll();
+  change(t, "run", 0);
 }
 
-async function write() {
-  if (!source) return show("왼쪽에서 source를 골라 주세요", true);
-  const name = $("name").value.trim();
-  if (!name) return show("결과 파일은 filter 이름으로 써요. filter 이름을 적어 주세요", true);
-  const sql = await fill();
-  if (sql === null) return;
-  if (savedSql[name] !== sql && !(await save(sql))) return;
+async function openFilter(name) {
+  const had = tabs.find((t) => t.name === name);
+  if (had) return pick(had);
   try {
-    const got = await api("POST", "/api/run", { source: source.id, name });
-    show(`결과 파일을 썼어요(candidate ${got.total}개 가운데 ${got.candidates}개): ${got.path}`);
-  } catch (e) { show(e.message, true); }
+    const { sql } = JSON.parse(await get("/api/filter", { name }));
+    const t = newTab({ name, auto: null, base: sql, sql: sql.trim(), dirty: "sql" });
+    tabs.push(t);
+    pick(t);
+    settle(t);
+  } catch (e) { alert(e.message); }
 }
 
-$("saved").onchange = pickFilter;
-$("preview").onclick = runSql;
-$("fresh").onclick = () => { $("saved").value = ""; pickFilter(); };
-$("save").onclick = async () => save(await fill());
-$("write").onclick = write;
-$("sql").onkeydown = (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); runSql(); } };
-changed(0);
-loadSources().catch((e) => show(e.message, true));
-loadFilters().catch((e) => show(e.message, true));
+async function pick(t) {
+  at = t;
+  paintAll();
+  if (!t || t.base === null || t.edited || t.dirty) return;
+  try {  // agent가 그사이 고쳤으면 고친 것을 보인다
+    const { sql } = JSON.parse(await get("/api/filter", { name: t.name }));
+    if (t.edited || t.dirty || sql === t.base) return;
+    Object.assign(t, { base: sql, sql: sql.trim(), dirty: "sql", v: t.v + 1 });
+    if (t === at) paintSql();
+    settle(t);
+  } catch { /* 파일이 지워졌으면 화면의 것을 그대로 둔다. 고치면 다시 저장된다 */ }
+}
+
+function closeTab(t) {
+  settle(t);  // 막 고친 것이 있으면 저장하고 닫는다
+  tabs = tabs.filter((x) => x !== t);
+  at = null;
+  paintAll();
+}
+
+window.onbeforeunload = (e) => { if (tabs.some((t) => t.edited && !t.err)) e.preventDefault(); };
+
+// 탭 줄
+
+let naming = null;
+const labelOf = (t) => t.name ?? (t.code ? "SQL filter" : label(t.tree));
+
+function paintTabs() {
+  const box = $("tabs"), tab = (t, text, n) => {
+    const b = el("button", { "aria-pressed": t === at }, text, el("small", {}, n ?? ""));
+    b.onclick = (e) => { if (t && e.detail === 2) startNaming(t); else if (t !== at) pick(t); };
+    if (t) b.onkeydown = (e) => { if (e.key === "F2") startNaming(t); };
+    return el("span", { className: "tab" + (t === at ? " on" : "") }, b);
+  };
+  if (naming && document.activeElement?.closest("#tabs input")) return;  // 이름을 치는 동안은 그대로 둔다
+  const raw = tab(null, "raw", src?.node ? src.cands.length && child(src.node, "candidates").kids.length : null);
+  const rest = tabs.map((t) => {
+    if (t === naming) {
+      const input = el("input", { className: "in", value: labelOf(t), "aria-label": "filter 이름", style: "width: 200px; height: 32px" });
+      const done = (keep) => { if (naming !== t) return; naming = null; input.onblur = null; input.blur(); if (keep) rename(t, input.value); else paintTabs(); };
+      input.onblur = () => done(true);
+      input.onkeydown = (e) => { if (e.isComposing) return; if (e.key === "Enter") done(true); if (e.key === "Escape") done(false); };
+      return el("span", { className: "tab on" }, input);
+    }
+    const one = tab(t, labelOf(t), t.good && t.good.kept);
+    if (t === at) one.append(el("button", { className: "sm", "aria-label": "이 filter 닫기", onclick: () => closeTab(t) }, icon("x")));
+    return one;
+  });
+  box.replaceChildren(raw, ...rest, plus, plusMenu);
+}
+function startNaming(t) { naming = t; at = t; paintAll(); const i = $("tabs").querySelector("input"); i.focus(); i.select(); }
+
+const plus = el("button", { className: "sm", id: "plus", "aria-label": "filter 더하기" }, icon("plus", 16));
+const plusMenu = menuOn(plus, (menu) => {
+  choices(menu, [{ label: "새 filter", pick: () => addTab() }, ...savedNames.map((n) => ({ label: n, on: tabs.some((t) => t.name === n), pick: () => openFilter(n) }))], { find: savedNames.length > 8 });
+}, 300);
+let savedNames = [];
+plus.popoverTargetElement = null;
+plus.onclick = async () => {  // 저장해 둔 filter가 없으면 묻지 않고 바로 새로 만든다
+  try { savedNames = JSON.parse(await get("/api/filters")); } catch (e) { return alert(e.message); }
+  if (savedNames.length) plusMenu.showPopover(); else addTab();
+};
+function addTab() {
+  const t = newTab();
+  tabs.push(t);
+  pick(t);
+  change(t, "run", 0);
+  if (!src?.node) return;
+  $("panel").showPopover();
+  openCell("add");
+}
+
+// 조건과 SQL
+
+const LIKE_OPS = [["empty", "비어 있음"], ["not_empty", "비어 있지 않음"]];
+const OPS = {
+  text: [["contains", "포함"], ["not_contains", "포함하지 않음"], ["=", "같음"], ["!=", "같지 않음"], ["starts", "시작하는 글"], ["ends", "끝나는 글"], ...LIKE_OPS],
+  number: [["=", "="], ["!=", "≠"], [">", ">"], ["<", "<"], [">=", "≥"], ["<=", "≤"], ...LIKE_OPS],
+  list: [["has", "포함"], ["not_has", "포함하지 않음"], ...LIKE_OPS],
+  bool: [["=", "같음"], ["!=", "같지 않음"], ...LIKE_OPS],
+};
+const FIRST = { text: "contains", number: ">=", list: "has", bool: "=" };
+
+function kindOf(cond) {
+  const c = cols.find((x) => x.name === cond.column);
+  if (c) return c.kind;
+  if (/has$/.test(cond.op)) return "list";
+  return typeof cond.value === "boolean" ? "bool" : typeof cond.value === "number" ? "number" : "text";
+}
+// "categories.케미"는 "케미"로 보인다. lines.first처럼 뒤만으로 알 수 없는 것은 그대로 둔다
+const short = (column) => column.startsWith("lines.") ? column : column.replace(/^[a-z]+\./, "");
+
+function say(cond) {
+  const kind = kindOf(cond), v = Array.isArray(cond.value) ? cond.value.join(", ") : String(cond.value);
+  const word = OPS[kind].find(([o]) => o === cond.op)?.[1] ?? cond.op, name = short(cond.column);
+  if (LIVE.includes(cond.op)) return `${name}: ${word}`;
+  if (kind === "number") return `${name} ${word} ${v}`;
+  return `${name}: ${v}${{ not_has: " 제외", not_contains: " 제외", "!=": " 아님", starts: "…" }[cond.op] ?? ""}`;
+}
+function label(tree) {
+  const join = (g, root) => { const t = g.items.map((x) => x.items ? join(x) : say(x)).join(g.op === "or" ? " 또는 " : ", "); return root || g.items.length < 2 ? t : `(${t})`; };
+  const where = clean(tree.where);
+  const text = where ? join(where, true) : tree.order.length ? "정렬: " + tree.order.map((o) => short(o.column)).join(", ") : "새 filter";
+  return [...text].length > 30 ? [...text].slice(0, 29).join("") + "…" : text;
+}
+
+const edit = (f, focus, open) => { f(); paintRules(); if (focus) openCell(focus, open); change(at, "tree"); };
+function openCell(id, open = true) {
+  const b = $("panel").querySelector(`[data-id="${id}"]`);
+  b?.focus();
+  if (open) b?.popoverTargetElement?.showPopover();
+}
+
+function cell(id, text, cls, fill, width) {
+  const b = el("button", { className: "cb " + cls, "data-id": id }, el("span", { className: "cut" }, text), icon("down"));
+  return [b, menuOn(b, fill, width)];
+}
+const LEAD = ["name", "tags", "people", "categories", "highlight", "start", "rank"];
+function columnItems(pickOne, now, sortable) {
+  const rank = (c) => { const i = LEAD.indexOf(c.name.split(".")[0]); return i < 0 ? LEAD.length : i; };
+  return cols.filter((c) => !sortable || c.kind !== "list").toSorted((a, b) => rank(a) - rank(b))
+    .map((c) => ({ label: short(c.name), sub: c.name === short(c.name) ? "" : c.name.split(".")[0], on: c.name === now, pick: () => pickOne(c.name) }));
+}
+const blank = (column) => { const kind = kindOf({ column, op: "" }); return { column, op: FIRST[kind], value: kind === "list" ? [] : "" }; };
+const cross = (name, onclick) => el("button", { className: "sm", "aria-label": name, onclick }, icon("x"));
+
+function valueCell(cond, id) {
+  const kind = kindOf(cond);
+  if (LIVE.includes(cond.op)) return [];
+  if (kind === "bool") {
+    return cell(id, cond.value === "" ? "값 고르기" : String(cond.value), "val" + (cond.value === "" ? " none" : ""), (m) =>
+      choices(m, [true, false].map((v) => ({ label: String(v), on: cond.value === v, pick: () => edit(() => cond.value = v, id, false) }))));
+  }
+  if (kind === "list") {
+    const text = () => cond.value.join(", ") || "값 고르기";
+    const known = cols.find((c) => c.name === cond.column)?.values;
+    if (known) {
+      const [b, m] = cell(id, text(), "val" + (cond.value.length ? "" : " none"), (menu) => {
+        const all = [...new Set([...known, ...cond.value])];  // 이 source에 없는 값도 골라 둔 것이면 보인다
+        choices(menu, all.map((v) => ({ label: v, on: cond.value.includes(v), pick: (on) => {
+          cond.value = on ? [...cond.value, v] : cond.value.filter((x) => x !== v);
+          b.firstChild.textContent = text();
+          b.classList.toggle("none", !cond.value.length);
+          change(at, "tree");
+        } })), { find: true, many: true });
+      });
+      return [b, m];
+    }
+  }
+  const input = el("input", { className: "cb val", type: kind === "number" ? "number" : "text", step: "any", placeholder: "값", "aria-label": "값", "data-id": id,
+    value: Array.isArray(cond.value) ? cond.value[0] ?? "" : cond.value });
+  input.oninput = () => {
+    const v = input.value;
+    cond.value = kind === "list" ? v ? [v] : [] : kind === "number" && v !== "" ? Number(v) : v;
+    change(at, "tree");
+  };
+  return [input];
+}
+
+function joiner(group, i, id) {
+  if (i !== 1) return [el("span", {}, i ? group.op === "or" ? "또는" : "그리고" : "조건")];
+  return cell(id, group.op === "or" ? "또는" : "그리고", "join", (m) =>
+    choices(m, [["and", "그리고"], ["or", "또는"]].map(([op, text]) => ({ label: text, on: group.op === op, pick: () => edit(() => group.op = op, id, false) }))), 120);
+}
+
+function groupRows(group, path) {
+  const out = group.items.flatMap((item, i) => {
+    const id = `${path}${i}`, drop = () => edit(() => group.items.splice(i, 1));
+    if (item.items) {
+      return [el("div", { className: "rw" }, ...joiner(group, i, id + "j"), el("span", {}, "논리"), cross("논리 지우기", drop)),
+        el("div", { className: "group" }, ...groupRows(item, id + "."))];
+    }
+    const kind = kindOf(item);
+    return [el("div", { className: "rw" }, ...joiner(group, i, id + "j"),
+      ...cell(id + "c", short(item.column), "", (m) => choices(m, columnItems((c) => edit(() => Object.assign(item, blank(c)), id + "v"), item.column), { find: true })),
+      ...cell(id + "o", OPS[kind].find(([o]) => o === item.op)?.[1] ?? item.op, "", (m) =>
+        choices(m, OPS[kind].map(([op, text]) => ({ label: text, on: op === item.op, pick: () => edit(() => { item.op = op; item.value ??= blank(item.column).value; }, id + "v", false) })))),
+      ...valueCell(item, id + "v"), cross("조건 지우기", drop))];
+  });
+  const add = el("button", { className: "ad", "data-id": path + "add" }, "+ 조건");
+  const row = el("div", { className: "rw" }, add, menuOn(add, (m) =>
+    choices(m, columnItems((c) => edit(() => group.items.push(blank(c)), `${path}${group.items.length}v`)), { find: true })));
+  if (!path) {
+    row.append(el("button", { className: "ad", onclick: () => edit(() => group.items.push({ op: group.op === "or" ? "and" : "or", items: [] }), `${group.items.length}.add`) }, "+ 논리"));
+  }
+  return [...out, row];
+}
+
+function orderRows(order) {
+  const rows = order.map((o, i) => el("div", { className: "rw" }, el("span", {}, i ? "그다음" : "정렬"),
+    ...cell(`s${i}c`, short(o.column), "", (m) => choices(m, columnItems((c) => edit(() => o.column = c, `s${i}c`, false), o.column, true), { find: true })),
+    ...cell(`s${i}d`, o.desc ? "내림차순" : "오름차순", "", (m) =>
+      choices(m, [[false, "오름차순"], [true, "내림차순"]].map(([d, text]) => ({ label: text, on: o.desc === d, pick: () => edit(() => o.desc = d, `s${i}d`, false) })))),
+    cross("정렬 지우기", () => edit(() => order.splice(i, 1)))));
+  const add = el("button", { className: "ad", "data-id": "sadd" }, "+ 정렬");
+  return [...rows, el("div", { className: "rw" }, add, menuOn(add, (m) =>
+    choices(m, columnItems((c) => edit(() => order.push({ column: c, desc: false }), `s${order.length}d`, false), null, true), { find: true })))];
+}
+
+function paintRules() {
+  if (!at) return;
+  $("code").hidden = !at.code;
+  $("rules").hidden = at.code;
+  $("where").replaceChildren(...groupRows(at.tree.where, ""));
+  $("order").replaceChildren(...orderRows(at.tree.order));
+  paintPill();
+}
+function paintPill() {
+  const n = size(clean(at.tree.where)), text = at.code ? "SQL" : [n && `조건 ${n}개`, at.tree.order.length && "정렬"].filter(Boolean).join(", ");
+  $("pill").firstChild.textContent = text || "조건 없음";
+  $("pill").classList.toggle("on", !!text);
+}
+function paintSql() {
+  const box = $("sql");
+  if (box.value !== at.sql) box.value = at.sql;
+  box.style.height = "auto";
+  box.style.height = box.scrollHeight + "px";
+}
+function paintErrors() {
+  for (const id of ["sqlerror", "error"]) { $(id).hidden = !at?.err; $(id).textContent = at?.err ?? ""; }
+  const t = at, note = $("note");
+  note.hidden = !t?.note;
+  note.replaceChildren(t?.note ?? "");
+  if (t?.clash != null) {
+    const go = (more, kind) => () => { Object.assign(t, { base: t.clash, clash: null, note: "" }, more(t.clash)); t.v++; t.dirty = kind; settle(t).then(paintAll); };
+    note.append(" ", el("button", { className: "link", onclick: go((sql) => ({ sql: sql.trim(), edited: false }), "sql") }, "바뀐 것 열기"),
+      "  ", el("button", { className: "link", onclick: go(() => ({ edited: true }), "run") }, "지금 것으로 덮어쓰기"));
+  }
+}
+
+$("pill").append(icon("down"));
+$("pill").popoverTargetElement = $("panel");
+$("panel").onbeforetoggle = (e) => { if (e.newState === "open") place($("panel"), $("pill")); };
+$("panel").ontoggle = (e) => { if (e.newState === "open" && at) paintSql(); };
+$("sql").oninput = () => { at.sql = $("sql").value; paintSql(); change(at, "sql"); };
+$("sql").onkeydown = (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); settle(at); } };
+$("fresh").onclick = () => { $("panel").hidePopover(); addTab(); };  // 저장해 둔 SQL을 덮지 않게 새 탭에서 시작한다
+
+// 전체 그리기
+
+let shown = null;  // 지금 그려 둔 JSON
+function paintAll() {
+  document.title = src ? `${src.title} · konuri` : "konuri";
+  paintTabs();
+  $("bar").hidden = !at;
+  $("write").hidden = !at;
+  if (at) { paintRulesIfIdle(); paintSql(); } else $("panel").hidePopover();
+  paintErrors();
+  const view = at ? at.good : src?.node && src;
+  $("copy").disabled = !view || !!at?.err;
+  $("write").disabled = !view || !!at?.err || at?.clash != null;
+  $("json").classList.toggle("old", !!at?.err);
+  if (view && view.node === shown) return;
+  if (at && !view && src?.node && !at.err) return;  // 처음 도는 동안은 보던 것을 둔다
+  shown = view?.node ?? null;
+  $("json").scrollTop = 0;
+  const first = child(view?.node, "candidates")?.kids[0], spot = first?.kids && spotOf(first);
+  if (spot) look(spot);
+  if (view) return $("json").replaceChildren(draw(view.node, { key: null, d: 0, tail: false, spot: null, role: "root" }));
+  const why = !src ? "" : src.error ?? (src.raw ? at ? "" : "읽는 중…" : "이 source는 raw가 아직 없어요. agent에게 raw를 만들어 달라고 한 뒤 다시 열어 주세요.");
+  $("json").replaceChildren(el("p", {}, why));
+}
+// 조건을 만지는 동안(값 칸에 치거나 목록이 열려 있을 때)은 다시 그리지 않는다. 치던 자리를 놓친다.
+function paintRulesIfIdle() {
+  if (!$("panel").contains(document.activeElement) || document.activeElement === $("sql") || painted !== at) paintRules();
+  else paintPill();
+  painted = at;
+}
+let painted = null;
+
+// 가져가기
+
+let toldTimer = null;
+function tell(text, button) {  // 단추의 글이 2초 동안 바뀐다
+  const back = () => { $("copy").textContent = "복사"; $("write").textContent = "파일로 저장"; $("told").textContent = ""; };
+  clearTimeout(toldTimer);
+  back();
+  $("told").textContent = button.textContent = text;
+  toldTimer = setTimeout(back, 2000);
+}
+
+$("copy").onclick = async () => {
+  const t = at;
+  if (t) await settle(t);
+  if (t?.err) return;
+  try { await navigator.clipboard.writeText(t ? t.good.text : src.text); tell("복사했어요", $("copy")); } catch { tell("복사하지 못했어요", $("copy")); }
+};
+
+$("write").onclick = async () => {
+  const t = at, s = src;
+  if (t.base === null) t.edited = true;  // 조건 없는 새 filter도 결과를 쓰려면 파일이 있어야 한다
+  if (t.edited) t.dirty ??= "run";
+  await settle(t);
+  if (t.err || t.edited || s !== src) return paintAll();
+  try {
+    const got = JSON.parse(await post("/api/run", { source: s.id, name: t.name, sql: t.sql }));
+    $("write").title = got.path;
+    tell("저장했어요", $("write"));
+  } catch (e) {
+    if (e.sql !== undefined) t.clash = e.sql;
+    t.note = e.message;
+    paintAll();
+  }
+};
+
+paintAll();
+getSources().then((list) => {
+  if (list.length) return openSource(list[0]);
+  $("json").replaceChildren(el("p", {}, "작업 폴더에 source가 없어요. agent에게 source를 넣어 달라고 해 주세요."));
+}).catch((e) => $("json").replaceChildren(el("p", { className: "bad" }, e.message)));
 </script>
 </body>
 </html>

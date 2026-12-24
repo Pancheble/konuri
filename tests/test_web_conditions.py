@@ -57,6 +57,8 @@ def tree(*items: dict[str, Any], op: str = "and") -> dict[str, Any]:
         # 여러 값
         (cond("tags", "has", "벌칙"), ["a 벌칙", "b 노래"]),
         (cond("tags", "not_has", "벌칙"), ["d 인사", "c 게임"]),
+        (cond("tags", "has", ["노래", "게임"]), ["c 게임", "b 노래"]),
+        (cond("tags", "not_has", ["노래", "게임"]), ["d 인사", "a 벌칙"]),
         (cond("people", "empty"), ["d 인사", "c 게임"]),
         (cond("people", "not_empty"), ["a 벌칙", "b 노래"]),
     ],
@@ -72,12 +74,12 @@ def test_each_condition_filters_and_comes_back(
 
 def test_groups_order_and_columns(tmp_path: Path, sample: Path) -> None:
     rt, sid = make(tmp_path, sample)
-    # (start > 1 AND (tags에 노래 OR tags에 게임)) OR 까닭 모름
+    # (start > 1 AND (tags에 노래 OR 이름이 c 게임)) OR 까닭 모름
     nested = {
         "op": "and",
         "items": [
             cond("start", ">", 1),
-            {"op": "or", "items": [cond("tags", "has", "노래"), cond("tags", "has", "게임")]},
+            {"op": "or", "items": [cond("tags", "has", "노래"), cond("name", "=", "c 게임")]},
         ],
     }
     t = tree(nested, cond("unknown", "=", True), op="or")
@@ -106,6 +108,18 @@ def test_groups_order_and_columns(tmp_path: Path, sample: Path) -> None:
     sql = to_sql(t)
     assert sql == "SELECT *\nFROM candidates" and from_sql(sql) == t
     assert "categories" in rt.filter_candidates(sid, sql).candidates[0]
+
+
+def test_sql_reads_well_and_keeps_groups() -> None:
+    t = tree(cond("tags", "has", ["a", "b"]), cond("categories.케미", ">=", 2), cond("end", "<", 9))
+    assert to_sql(t) == (
+        "SELECT name\nFROM candidates\nWHERE (has(tags, 'a') OR has(tags, 'b'))\n"
+        '  AND "categories.케미" >= 2\n  AND "end" < 9\nORDER BY start'
+    )
+    # 열이나 잇는 말이 다르면 값이 여럿인 조건이 아니라 묶음이다
+    for where in ("(has(tags, 'a') AND has(tags, 'b'))", "(has(tags, 'a') OR has(people, 'b'))"):
+        got = from_sql(f"SELECT * FROM candidates WHERE {where}")
+        assert got is not None and len(got["where"]["items"][0]["items"]) == 2
 
 
 def test_values_stay_values(tmp_path: Path, sample: Path) -> None:
@@ -253,6 +267,8 @@ def test_bad_tree_is_refused() -> None:
         tree(cond("name", "~", "x")),
         tree(cond("name", "contains", 1)),
         tree(cond("tags", "has", 1)),
+        tree(cond("tags", "has", [])),
+        tree(cond("tags", "has", ["벌칙", 1])),
         tree(cond("start", ">", float("inf"))),
         tree(cond("start", ">", None) | {"value": None}),
         tree({"op": "xor", "items": [cond("rank", "empty")]}),

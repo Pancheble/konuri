@@ -24,19 +24,23 @@
 화면은 읽지 않는다(SQL 전체가 None, "코드로만"). 참·거짓 열의 1과 0은 true와 false로 읽는다.
 참·거짓 열의 `!= 0`, `<> 1`처럼 값을 뒤집는 `!=`는 "="로 읽는다(`used != 0`은 `used = 1`과 같다).
 
+"has"와 "not_has"의 값은 여러 개(글의 목록)여도 된다. "has"는 하나라도 있으면, "not_has"는 하나도 없으면 맞는다.
+SQL로는 `(has(tags, 'a') OR has(tags, 'b'))`, `(NOT has(tags, 'a') AND NOT has(tags, 'b'))`이고, 괄호로 묶인 이 모양은
+값이 여럿인 조건 하나로 읽는다.
+
 묶음은 겹쳐 쓴다. 조건이 하나뿐인 묶음은 "그리고"와 "또는"이 같은 뜻이라 SQL에서 되돌리면 "and"로 나온다.
 """
 
 import math
 import re
 from collections import Counter
-from typing import Any
+from typing import Any, cast
 
 TEXT, NUMBER, BOOL, LIST = "text", "number", "bool", "list"
 
 _COMPARE = ("=", "!=", ">", "<", ">=", "<=")
 _LIKE = {"contains": "%{}%", "not_contains": "%{}%", "starts": "{}%", "ends": "%{}"}
-_FUNCS = {"has": "has", "not_has": "has", "empty": "is_empty", "not_empty": "is_empty"}
+_FUNCS = ("has", "not_has", "empty", "not_empty")
 _KEYWORDS = {
     "SELECT", "FROM", "WHERE", "AND", "OR", "NOT", "LIKE", "ESCAPE",
     "ORDER", "BY", "ASC", "DESC", "TRUE", "FALSE", "IS", "NULL",
@@ -138,20 +142,24 @@ def _group(group: dict[str, Any], root: bool = False) -> str:
     items = group["items"]
     if not items:
         raise ValueError("빈 묶음이에요")
-    text = f" {op.upper()} ".join(_group(i) if "items" in i else _condition(i) for i in items)
+    joint = f"\n  {op.upper()} " if root else f" {op.upper()} "
+    text = joint.join(_group(i) if "items" in i else _condition(i) for i in items)
     return text if root else f"({text})"
 
 
 def _condition(cond: dict[str, Any]) -> str:
     column, op = _ident(cond["column"]), cond.get("op")
     if op in _FUNCS:
+        no = "NOT " if op.startswith("not_") else ""
         if op.endswith("empty"):
-            args = column
-        elif isinstance(cond.get("value"), str):
-            args = f"{column}, {_literal(cond['value'])}"
-        else:
-            raise ValueError(f"{op}의 값은 글이에요: {cond.get('value')!r}")
-        return ("NOT " if op.startswith("not_") else "") + f"{_FUNCS[op]}({args})"
+            return f"{no}is_empty({column})"
+        value = cond.get("value")
+        values = cast(list[Any], value) if isinstance(value, list) else [value]
+        if not values or not all(isinstance(v, str) for v in values):
+            raise ValueError(f"{op}의 값은 글이에요: {value!r}")
+        parts = [f"{no}has({column}, {_literal(v)})" for v in values]
+        text = (" AND " if no else " OR ").join(parts)
+        return f"({text})" if len(parts) > 1 else text
     if op in _LIKE:
         value = cond["value"]
         if not isinstance(value, str):
@@ -170,6 +178,8 @@ def _condition(cond: dict[str, Any]) -> str:
 def _ident(name: Any) -> str:
     if not isinstance(name, str) or not name:
         raise ValueError(f"열 이름은 글이에요: {name!r}")
+    if name in _KINDS and name != "end":  # 그대로 써도 되는 이름은 감싸지 않는다(end는 SQL의 낱말)
+        return name
     return '"' + name.replace('"', '""') + '"'
 
 
@@ -291,7 +301,7 @@ class _Parser:
             self.at += 1
             group = self.expr()
             self.expect("op", ")")
-            return group
+            return _several(group)
         negated = self.word("NOT") is not None
         kind, text = self.peek()
         if kind == "word" and self.peek(1) == ("op", "("):
@@ -395,6 +405,19 @@ class _Parser:
                 raise _CodeOnly
             op = "not_contains"
         return {"column": column, "op": op, "value": "".join(c for c, _ in body)}
+
+
+def _several(group: dict[str, Any]) -> dict[str, Any]:
+    """같은 열의 has를 OR로(NOT has를 AND로) 묶은 것은 값이 여럿인 조건 하나다."""
+    items: list[dict[str, Any]] = group["items"]
+    op = "has" if group["op"] == "or" else "not_has"
+    same = all(
+        i.get("op") == op and i.get("column") == items[0]["column"] and isinstance(i["value"], str)
+        for i in items
+    )
+    if len(items) < 2 or not same:
+        return group
+    return {"column": items[0]["column"], "op": op, "value": [i["value"] for i in items]}
 
 
 def _compare(column: str, op: str, value: Any) -> dict[str, Any]:
