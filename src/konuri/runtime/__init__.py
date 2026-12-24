@@ -453,27 +453,7 @@ class Runtime:
         image, info = folder / CAPTURES_DIR / f"{name}.png", folder / CAPTURES_DIR / f"{name}.json"
         if image.exists() and info.exists():
             return Capture(image, _read_json(info))
-        source = self.read_source(source_id)
-        if source.kind is SourceKind.FILE:
-            video = LocatedVideo(source.location)
-        else:
-            locator = next(
-                (
-                    f
-                    for f in self.fetchers
-                    if f.can_fetch(source.location) and isinstance(f, VideoLocator)
-                ),
-                None,
-            )
-            if locator is None:
-                raise ValueError(
-                    "이 주소는 영상을 찾을 수 없어서 화면 캡처가 없어요. "
-                    "영상 파일을 직접 받아 파일로 넘기면 캡처를 볼 수 있어요."
-                )
-            try:
-                video = locator.locate_video(source, start)
-            except Exception as e:
-                raise ValueError(str(e)) from e
+        video = self.locate_video(source_id, start)
         # 영상은 내려받지 않고 그 구간만 읽는다. 영상의 0초가 원고의 offset초라서 시각을 되돌린다.
         offset = video.offset
         shots = scene_changes(video.media, start - offset, end - offset, self.capture_limit)
@@ -483,6 +463,32 @@ class Runtime:
         write_png(image, montage([m for _, m in shots]))
         _write_json(info, times)
         return Capture(image, times)
+
+    def locate_video(self, source_id: str, start: float) -> LocatedVideo:
+        """source의 start초가 든 영상의 자리(파일 경로나 서명된 주소). 내려받지 않는다.
+
+        주소는 하루쯤 뒤에 만료되니 적어 두지 않는다. 찾지 못하면 까닭을 담은 ValueError.
+        """
+        source = self.read_source(source_id)
+        if source.kind is SourceKind.FILE:
+            return LocatedVideo(source.location)
+        locator = next(
+            (
+                f
+                for f in self.fetchers
+                if f.can_fetch(source.location) and isinstance(f, VideoLocator)
+            ),
+            None,
+        )
+        if locator is None:
+            raise ValueError(
+                "이 주소는 영상을 찾을 수 없어서 화면 캡처가 없어요. "
+                "영상 파일을 직접 받아 파일로 넘기면 캡처를 볼 수 있어요."
+            )
+        try:
+            return locator.locate_video(source, start)
+        except Exception as e:
+            raise ValueError(str(e)) from e
 
     # 요약 나무
 
@@ -763,6 +769,18 @@ class Runtime:
         folder = self.workspace.root / FILTERS_DIR
         return sorted(p.stem for p in folder.glob("*.sql"))
 
+    def rename_filter(self, name: str, new: str) -> Path:
+        """filter 이름 바꾸기: filters/<name>.sql을 filters/<new>.sql로 옮긴다. 다른 filter의 이름이면 바꾸지 않는다.
+
+        이미 쓴 결과 파일(filtered/<name>.json)은 그대로 둔다.
+        """
+        path, to = self.workspace.filter_path(name), self.workspace.filter_path(new)
+        if not path.exists():
+            raise ValueError(f"없는 filter예요: {name}. list_filters로 이름을 봐요")
+        if to.exists() and not to.samefile(path):
+            raise ValueError(f"이미 있는 filter 이름이에요: {new}")
+        return path.rename(to)
+
     def filter_candidates(self, source_id: str, sql: str) -> Filtered:
         """source 하나에 SQL을 돌려 걸러진 candidate를 받는다. 파일을 쓰지 않는다(저장 전에 미리 보기).
 
@@ -780,10 +798,22 @@ class Runtime:
         sql = self.read_filter(name)
         path = self.workspace.filtered_path(source_id, name)
         raw = self._raw(source_id)
-        got = self._filter(source_id, raw, sql)
+        result = self._result(source_id, raw, name, sql)
         folder = self.workspace.source_dir(source_id)
         _write_text(folder / RAW_FILE, json.dumps(raw, ensure_ascii=False, indent=2) + "\n")
-        result = {
+        path.parent.mkdir(exist_ok=True)
+        _write_text(path, json.dumps(result, ensure_ascii=False, indent=2) + "\n")
+        return FilteredFile(path, result["counts"]["kept"], result["counts"]["total"])
+
+    def preview_filter(self, source_id: str, name: str, sql: str) -> str:
+        """저장하지 않고 돌려 보기: run_filter가 쓸 결과 파일의 글을 그대로 돌려준다. 파일은 쓰지 않는다."""
+        result = self._result(source_id, self._raw(source_id), name, sql.strip() + "\n")
+        return json.dumps(result, ensure_ascii=False, indent=2) + "\n"
+
+    def _result(self, source_id: str, raw: dict[str, Any], name: str, sql: str) -> dict[str, Any]:
+        """결과 파일의 내용(docs/filter.md의 "결과의 모양")."""
+        got = self._filter(source_id, raw, sql)
+        return {
             "version": CONTRACT_VERSION,
             "made_at": datetime.now(UTC).isoformat(timespec="seconds"),
             "source": raw["source"],
@@ -791,9 +821,6 @@ class Runtime:
             "counts": {"kept": len(got.candidates), "total": got.total},
             "candidates": got.candidates,
         }
-        path.parent.mkdir(exist_ok=True)
-        _write_text(path, json.dumps(result, ensure_ascii=False, indent=2) + "\n")
-        return FilteredFile(path, len(got.candidates), got.total)
 
     def _filter(self, source_id: str, raw: dict[str, Any], sql: str) -> Filtered:
         found: list[dict[str, Any]] = raw["candidates"]

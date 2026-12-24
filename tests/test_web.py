@@ -3,6 +3,7 @@
 """
 
 import json
+import re
 import threading
 from collections.abc import Iterator
 from http.client import HTTPConnection
@@ -12,6 +13,8 @@ from typing import Any
 import pytest
 from test_filter import make
 
+from konuri.contract import Source
+from konuri.contract.plugins import Fetched, LocatedVideo, SourceFetcher
 from konuri.runtime import Runtime
 from konuri.web.conditions import columns, to_sql
 from konuri.web.server import make_server
@@ -22,15 +25,30 @@ URL = "https://chzzk.naver.com/video/1"
 @pytest.fixture
 def web(tmp_path: Path, sample: Path) -> Iterator[tuple[Runtime, str, int]]:
     rt, sid = make(tmp_path, sample)
-    path = (
-        tmp_path / "ws" / "sources" / sid / "source.json"
-    )  # 시각 링크를 보려고 플랫폼 주소로 바꾼다
-    path.write_text(json.dumps({**json.loads(path.read_text()), "kind": "url", "location": URL}))
+    set_source(rt, sid, kind="url", location=URL)  # 시각 링크를 보려고 플랫폼 주소로 바꾼다
     server = make_server(rt, 0)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield rt, sid, server.server_address[1]
     server.shutdown()
     server.server_close()
+
+
+def set_source(rt: Runtime, sid: str, **more: str) -> None:
+    path = rt.workspace.source_dir(sid) / "source.json"
+    path.write_text(json.dumps({**json.loads(path.read_text()), **more}))
+
+
+def read(
+    port: int, path: str, body: Any = None, headers: dict[str, str] | None = None
+) -> tuple[int, bytes]:
+    """온 글자 그대로. body가 있으면 POST다."""
+    conn = HTTPConnection("127.0.0.1", port)
+    sent = {"Content-Type": "application/json", **(headers or {})}
+    conn.request("POST" if body else "GET", path, json.dumps(body) if body else None, sent)
+    res = conn.getresponse()
+    data = res.read()
+    conn.close()
+    return res.status, data
 
 
 def call(
@@ -70,9 +88,20 @@ def test_page_and_sources(web: tuple[Runtime, str, int]) -> None:
     assert got["duration"] == json.loads(raw.path.read_text())["source"]["duration"]
 
 
-def test_filters_preview_and_run(web: tuple[Runtime, str, int]) -> None:
+def test_raw_is_the_file(web: tuple[Runtime, str, int]) -> None:
     rt, sid, port = web
-    sql = 'SELECT quote, name, start, "end", link FROM candidates WHERE used = 1'
+    status, got = call(port, "GET", f"/api/raw?source={sid}")
+    assert (status, got) == (400, {"error": "이 source는 raw가 아직 없어요"})
+    path = rt.write_raw(sid).path
+    # JSON으로 읽고 다시 쓰면 달라지는 것: 5.0, 숫자처럼 생긴 key의 차례
+    path.write_text('{\n  "10": 5.0,\n  "2": "가"\n}\n', encoding="utf-8")
+    assert read(port, f"/api/raw?source={sid}") == (200, path.read_bytes())
+    assert path.read_text(encoding="utf-8").startswith('{\n  "10": 5.0')  # 보기만 해서는 안 바뀐다
+
+
+def test_preview_is_the_result_file(web: tuple[Runtime, str, int]) -> None:
+    rt, sid, port = web
+    sql = 'SELECT quote, name, start, "end", categories FROM candidates WHERE used = 1'
     assert call(port, "POST", "/api/filter", {"name": "씀", "sql": sql})[0] == 200
     assert rt.read_filter("씀") == sql + "\n"  # agent가 쓰는 것과 같은 파일
     rt.write_filter("agent가 쓴 것", "SELECT name FROM candidates")
@@ -81,25 +110,153 @@ def test_filters_preview_and_run(web: tuple[Runtime, str, int]) -> None:
         200,
         {"name": "씀", "sql": sql + "\n"},
     )
-
-    status, got = call(port, "POST", "/api/preview", {"source": sid, "sql": sql})
-    expected = rt.filter_candidates(sid, sql)
-    assert status == 200
-    assert (got["candidates"], got["total"]) == (expected.candidates, expected.total)
-    assert list(got["candidates"][0]) == ["quote", "name", "start", "end", "link"]  # SELECT의 순서
-    [row] = got["candidates"]
-    assert got["links"] == [{"start": row["link"], "end": f"{URL}?currentTime={int(row['end'])}"}]
-
-    status, made = call(port, "POST", "/api/run", {"source": sid, "name": "씀"})
+    folder = rt.workspace.source_dir(sid)
+    status, shown = read(port, "/api/preview", {"source": sid, "name": "씀", "sql": sql})
+    assert status == 200 and not (folder / "raw.json").exists()  # 돌려 보기는 파일을 쓰지 않는다
+    status, made = call(port, "POST", "/api/run", {"source": sid, "name": "씀", "sql": sql})
     path = Path(made["path"])
-    assert (status, made["candidates"], made["total"]) == (200, 1, expected.total)
-    assert json.loads(path.read_text())["candidates"] == expected.candidates
+    assert (status, made["candidates"], made["total"]) == (200, 1, 4)
+    assert no_time(shown) == no_time(path.read_bytes())  # 글자까지 같다
+
+    # 파일이 화면에 보이는 것과 다르면 결과를 쓰지 않는다
+    rt.write_filter("씀", "SELECT name FROM candidates")
+    status, got = call(port, "POST", "/api/run", {"source": sid, "name": "씀", "sql": sql})
+    assert (status, got["sql"]) == (409, "SELECT name FROM candidates\n")
+
+
+def no_time(result: bytes) -> bytes:
+    return re.sub(rb'"made_at": "[^"]*"', b"", result)
+
+
+def test_save_never_overwrites_unseen(web: tuple[Runtime, str, int]) -> None:
+    rt, _, port = web
+
+    def save(name: str, sql: str, **more: Any) -> tuple[int, Any]:
+        return call(port, "POST", "/api/filter", {"name": name, "sql": sql, **more})
+
+    rt.write_filter("케미", "SELECT 1")
+    assert save("케미", "SELECT 2")[0] == 400  # 새 filter가 있던 이름을 덮지 않는다
+    status, got = save("케미", "SELECT 2", unique=True)
+    assert (status, got) == (200, {"name": "케미 2", "sql": "SELECT 2\n"})
+    # 이름이 바뀌면 파일도 옮긴다
+    status, got = save("웃김", "SELECT 3", **{"from": "케미 2", "base": "SELECT 2\n"})
+    assert (status, got["name"]) == (200, "웃김")
+    assert rt.list_filters() == ["웃김", "케미"]
+    assert save("케미", "SELECT 3", **{"from": "웃김", "base": "SELECT 3"})[0] == 400
+    # 화면이 본 뒤에 agent가 고쳤으면 덮지 않고 지금 SQL을 알려 준다
+    rt.write_filter("웃김", "SELECT 4")
+    status, got = save("웃김", "SELECT 5", **{"from": "웃김", "base": "SELECT 3"})
+    assert (status, got["sql"]) == (409, "SELECT 4\n")
+    assert [rt.read_filter(n) for n in rt.list_filters()] == ["SELECT 4\n", "SELECT 1\n"]
+
+
+def test_lines_come_only_from_the_two_files(web: tuple[Runtime, str, int]) -> None:
+    rt, sid, port = web
+    folder = rt.workspace.source_dir(sid)
+    at = f"/api/lines?source={sid}&file="
+    for name in ("transcript", "chat"):
+        rows = [json.loads(x) for x in (folder / f"{name}.jsonl").read_text().splitlines()]
+        assert call(port, "GET", at + name) == (200, rows)
+        assert call(port, "GET", f"{at}{name}&ranges=1-1,2-2") == (200, rows[:2])
+    raw = json.loads(rt.write_raw(sid).path.read_text())
+    [r] = raw["candidates"][1]["transcript"]  # raw가 가리키는 줄
+    _, got = call(port, "GET", f"{at}transcript&ranges={r['first']}-{r['last']}")
+    assert [x["number"] for x in got] == list(range(r["first"], r["last"] + 1))
+    for bad in ("source.json", "../transcript", "", "chat.jsonl"):
+        assert call(port, "GET", at + bad)[0] == 400
+    for bad in ("..", "../../templates", "%2Fetc", ""):
+        assert call(port, "GET", f"/api/lines?source={bad}&file=chat")[0] == 400
+        assert call(port, "GET", f"/api/raw?source={bad}")[0] == 400
+
+
+def test_media_gives_only_the_source_file(web: tuple[Runtime, str, int], tmp_path: Path) -> None:
+    rt, sid, port = web
+    at = f"/api/media?source={sid}"
+    assert call(port, "GET", at)[0] == 400  # 주소 source
+    video = tmp_path / "가짜.mp4"
+    video.write_bytes(bytes(range(100)))
+    set_source(rt, sid, kind="file", location=str(video))
+    assert call(port, "GET", f"/api/video?source={sid}") == (200, {"kind": "video", "url": at})
+    assert read(port, at) == (200, video.read_bytes())
+    for asked, status, part in [
+        ("bytes=10-19", 206, slice(10, 20)),
+        ("bytes=90-", 206, slice(90, 100)),
+        ("bytes=-5", 206, slice(95, 100)),
+        ("bytes=90-500", 206, slice(90, 100)),
+        ("bytes=100-", 416, slice(0, 0)),
+    ]:
+        got = read(port, at, headers={"Range": asked})
+        assert got == (status, video.read_bytes()[part]), asked
+    for bad in (
+        f"{at}&path=/etc/hosts",
+        f"/api/media?source={sid}/../{sid}",
+        "/api/media?source=..",
+    ):
+        got = read(port, bad)
+        assert got[0] == 400 or got[1] == video.read_bytes()
+    assert read(port, at, headers={"Origin": "https://evil.example"})[0] == 403
+    video.unlink()
+    assert call(port, "GET", f"/api/video?source={sid}")[1]["kind"] == "none"
+
+
+@pytest.mark.parametrize(
+    ("location", "expected"),
+    [
+        (
+            "https://www.youtube.com/watch?v=abcdefghijk&t=3",
+            "https://www.youtube.com/embed/abcdefghijk?autoplay=1&start=",
+        ),
+        (
+            "https://youtu.be/abcdefghijk",
+            "https://www.youtube.com/embed/abcdefghijk?autoplay=1&start=",
+        ),
+        (
+            "https://vod.sooplive.com/player/123",
+            "https://vod.sooplive.com/player/123/embed?change_second=",
+        ),
+        ("https://example.com/v/1", None),
+    ],
+)
+def test_how_to_play(web: tuple[Runtime, str, int], location: str, expected: str | None) -> None:
+    rt, sid, port = web
+    set_source(rt, sid, location=location)
+    got = {"kind": "embed", "url": expected} if expected else {"kind": "link"}
+    assert call(port, "GET", f"/api/video?source={sid}") == (200, got)
+
+
+def test_chzzk_video_and_link(web: tuple[Runtime, str, int]) -> None:
+    class Fake:
+        def can_fetch(self, location: str) -> bool:
+            return location == URL
+
+        def fetch(self, source: Source, folder: Path) -> Fetched:
+            raise NotImplementedError
+
+        def locate_video(self, source: Source, start: float) -> LocatedVideo:
+            return LocatedVideo("https://example.com/signed.mp4")
+
+    rt, sid, port = web
+    at = f"/api/video?source={sid}"
+    assert call(port, "GET", at)[1]["kind"] == "link"  # 못 찾으면 새 탭
+    fake: list[SourceFetcher] = [Fake()]
+    rt.fetchers = fake
+    assert call(port, "GET", at) == (
+        200,
+        {"kind": "video", "url": "https://example.com/signed.mp4"},
+    )
+    assert call(port, "GET", f"/api/link?source={sid}&at=12.7") == (
+        200,
+        {"url": f"{URL}?currentTime=12"},
+    )
 
 
 def test_columns_and_conditions(web: tuple[Runtime, str, int]) -> None:
     rt, sid, port = web
+    path = rt.write_raw(sid).path
+    before = path.read_bytes()
     status, got = call(port, "GET", f"/api/columns?source={sid}")
-    raw = json.loads((rt.workspace.source_dir(sid) / "raw.json").read_text())
+    raw = json.loads(before)
+    assert path.read_bytes() == before  # 보기만 해서는 raw를 다시 만들지 않는다
     assert status == 200 and got == columns(raw)
     tree: dict[str, Any] = {"where": {"op": "and", "items": []}, "order": [], "columns": ["name"]}
     status, made = call(port, "POST", "/api/sql", {"tree": tree})
@@ -117,7 +274,7 @@ def test_errors_are_runtimes_words(web: tuple[Runtime, str, int]) -> None:
     sql = "SELECT nope FROM candidates"
     with pytest.raises(ValueError) as e:
         rt.filter_candidates(sid, sql)
-    assert call(port, "POST", "/api/preview", {"source": sid, "sql": sql}) == (
+    assert call(port, "POST", "/api/preview", {"source": sid, "name": "a", "sql": sql}) == (
         400,
         {"error": str(e.value)},
     )
@@ -154,9 +311,8 @@ def test_post_needs_json_and_accepts_own_origin(web: tuple[Runtime, str, int]) -
     assert call(port, "POST", "/api/filter", {"name": "a", "sql": "SELECT 1"}, form)[0] == 415
     for origin in [f"http://127.0.0.1:{port}", f"http://localhost:{port}"]:
         headers = {"Origin": origin, "Host": origin.removeprefix("http://")}
-        assert (
-            call(port, "POST", "/api/filter", {"name": "a", "sql": "SELECT 1"}, headers)[0] == 200
-        )
+        body = {"name": "a", "sql": "SELECT 1", "from": "a", "base": "SELECT 1"}
+        assert call(port, "POST", "/api/filter", body, headers)[0] == 200
     assert rt.list_filters() == ["a"]
 
 
