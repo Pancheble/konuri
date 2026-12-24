@@ -56,6 +56,17 @@
   .jl i { color: var(--dim); font-style: normal; }
   .jl small { flex: none; margin-left: 10px; color: var(--dim); font: 12px system-ui, sans-serif; }
   .jl a { color: var(--blue); }
+  /* 장면과 대화 줄: 화살표는 접고 펴기, 글은 재생과 멈춤 */
+  .jl .fold { position: absolute; left: calc(4px + var(--d) * 20px); top: 0; bottom: 0; width: 30px; padding: 0; border-radius: 8px; color: #8e8e93; }
+  .jl .fold svg { display: block; margin: auto; }
+  .jl .fold[aria-expanded="true"] svg { transform: rotate(90deg); }
+  .jl .go { display: flex; align-items: center; flex: 1; align-self: stretch; min-width: 0; padding: 0; text-align: left; font: inherit; }
+  .mark { flex: none; width: 16px; height: 16px; margin-left: 10px; fill: var(--blue); stroke: none; visibility: hidden; }
+  .jl:hover .mark, .go:focus-visible .mark, .jl.on .mark { visibility: visible; }
+  .mark .stop, .jl.on .mark .start { display: none; }
+  .jl.on .mark .stop { display: inline; }
+  .jl.on { background: #eaf2fb; color: var(--blue); }
+  .jl.on i, .jl.on small { color: var(--blue); }
   .at { flex: none; margin-left: 12px; padding: 2px 0; color: var(--blue); }
 
   aside { flex: none; width: 520px; display: flex; flex-direction: column; min-height: 0; padding: 20px 32px 16px 12px; }
@@ -295,12 +306,12 @@ function gist(node) {
 // info: {key, d(깊이), tail(쉼표), spot, role}. role은 "root", "candidates", "candidate" 가운데 하나거나 없다
 function draw(node, info) {
   const { key, d, tail, role } = info, comma = tail ? "," : "", label = key ? key + ": " : "";
-  let spot = info.spot;
-  if (role === "candidate" && node.kids) spot = spotOf(node);
+  let spot = info.spot, scene = false;  // scene: 장면이나 대화 한 줄. 누르면 재생된다
+  if (role === "candidate" && node.kids) scene = !!(spot = spotOf(node));
   else if (spot && node.kids && !node.arr) {  // 대화 한 줄. chat은 scene보다 25초 늦다(docs/raw.md)
     const start = plain(child(node, "start")), time = plain(child(node, "time"));
-    if (typeof start === "number") spot = { ...spot, t: start };
-    else if (typeof time === "number") spot = { ...spot, t: time - 25 };
+    const t = typeof start === "number" ? start : typeof time === "number" ? time - 25 : null;
+    if (t !== null) { spot = { ...spot, t }; scene = true; }
   }
   if (!node.kids?.length) return leaf(node, { ...info, spot }, label, comma);
 
@@ -309,13 +320,17 @@ function draw(node, info) {
     && node.kids.every((k) => child(k, "first") && child(k, "last"))
     ? node.kids.map((k) => [plain(child(k, "first")), plain(child(k, "last"))]) : null;
   const count = !node.arr ? "" : ranges ? ranges.reduce((n, [a, b]) => n + b - a + 1, 0) + "줄" : node.kids.length + "개";
-  const head = el("button", { className: "jl" + (role === "candidate" ? " tall" : ""), style: `--d: ${d}` });
+  const head = el(scene ? "div" : "button", { className: "jl" + (role === "candidate" ? " tall" : ""), style: `--d: ${d}` });
+  const fold = scene ? el("button", { className: "fold", "aria-label": "접고 펴기" }, icon("right")) : head;
+  const go = scene && el("button", { className: "go", onclick: () => toggle(spot) });
+  if (scene) head.append(fold, go);
   head.spot = spot;
   let open = role === "root" || role === "candidates";
   const paint = async () => {
-    head.setAttribute("aria-expanded", open);
+    fold.setAttribute("aria-expanded", open);
     const text = el("span", { className: "tx" }, ...(open ? segs([label + (node.arr ? "[" : "{")]) : segs([label], ...gist(node), [comma])));
-    head.replaceChildren(icon("right"), text, ...(open || !count ? [] : [el("small", {}, count)]));
+    if (scene) go.replaceChildren(text, playMark());
+    else head.replaceChildren(icon("right"), text, ...(open || !count ? [] : [el("small", {}, count)]));
     inner.replaceChildren();
     if (!open) return;
     let shown = node;
@@ -328,7 +343,7 @@ function draw(node, info) {
     fill(inner, shown, { ...info, spot }, role === "candidates" || !node.arr ? Infinity : PAGE);
     inner.append(line(d, spot, ...segs([(node.arr ? "]" : "}") + comma])));
   };
-  head.onclick = () => { open = !open; paint(); if (spot) look(spot); };
+  fold.onclick = () => { open = !open; paint(); if (spot) look(spot); };
   paint();
   box.append(head, inner);
   return box;
@@ -362,7 +377,7 @@ function leaf(node, { key, d, spot }, label, comma) {
   const row = line(d, spot, ...segs([label]), link ? el("a", { href: value, target: "_blank", rel: "noopener" }, lit) : lit, ...segs([comma]));
   if (spot && typeof value === "number" && ['"start"', '"end"', '"time"'].includes(key)) {
     const there = row.spot = { ...spot, t: value };
-    row.append(el("button", { className: "at", "aria-label": `${clock(value)}부터 재생`, onclick: () => play(there) }, clock(value)));
+    row.append(el("button", { className: "at", "aria-label": `${clock(value)}부터 재생하거나 멈추기`, onclick: () => toggle(there) }, clock(value)));
   }
   return row;
 }
@@ -377,20 +392,47 @@ let how = null;     // /api/video가 준 것: {kind, url?, error?}
 let video = null;   // <video>. 숲과 유튜브는 없다
 let cues = [];      // {start, row}
 let cue = null, seekTimer = null, retried = false;
+let played = null;  // 재생을 누른 자리. 그 JSON 줄이 파랗게 보인다
 const playing = () => video && !video.paused && !video.ended;
+const frame = () => $("screen").querySelector("iframe");
+
+function playMark() {  // 재생 세모와 멈춤 막대. 어느 쪽이 보일지는 줄의 .on이 정한다
+  const s = icon("right", 16);
+  s.setAttribute("class", "mark");
+  const stop = s.firstChild.cloneNode();
+  s.firstChild.setAttribute("d", "M4.500 3v10l8-5z");
+  s.firstChild.setAttribute("class", "start");
+  stop.setAttribute("d", "M4 3h3v10H4zM9 3h3v10H9z");
+  stop.setAttribute("class", "stop");
+  s.append(stop);
+  return s;
+}
+function paintPlayed() {
+  const on = playing() || frame();
+  for (const row of $("json").querySelectorAll(".jl")) row.classList.toggle("on", !!on && row.spot === played);
+}
+// JSON 줄을 눌렀을 때: 재생하고, 다시 누르면 멈춘다. 멈춘 뒤 다른 줄을 보지 않았으면 멈춘 데서 이어진다.
+function toggle(spot) {
+  if (spot !== played) return play(spot);
+  if (frame()) { frame().remove(); $("play").hidden = false; paintPlayed(); }  // 유튜브와 숲은 밖에서 멈출 수 없어 닫는다
+  else if (playing()) video.pause();
+  else if (video) video.play().catch(() => {});
+  else play(spot);
+}
 const sceneAt = (t) => src.cands.find((c) => c.start <= t && t <= c.end);
 
 // JSON 줄에 올렸을 때. 틀어 둔 영상은 옮기지 않는다(보던 것을 빼앗지 않게).
 function look(spot) {
-  if (playing()) return;
+  if (playing() || spot === played && !frame()) return;  // 멈춘 줄 위에서 움직여도 멈춘 자리를 지킨다
+  if (!frame()) played = null;
   now = spot;
   paintSpot();
   clearTimeout(seekTimer);  // 줄을 훑는 동안은 옮기지 않고 잠깐 멈췄을 때만 받는다
   if (video) seekTimer = setTimeout(() => { video.currentTime = spot.t; setControls(false); }, 180);
 }
 
-async function play(spot) {
-  now = spot;
+function play(spot) {
+  now = played = spot;
   paintSpot();
   clearTimeout(seekTimer);
   if (video) {
@@ -398,10 +440,11 @@ async function play(spot) {
     setControls(true);
     video.play().catch(() => {});  // 못 틀면 error가 따로 온다
   } else if (how?.kind === "embed") {
-    const frame = el("iframe", { src: how.url + Math.floor(spot.t), allow: "autoplay; fullscreen; encrypted-media", title: "영상" });
-    $("screen").querySelector("iframe")?.remove();
-    $("screen").append(frame);
+    const box = el("iframe", { src: how.url + Math.floor(spot.t), allow: "autoplay; fullscreen; encrypted-media", title: "영상" });
+    frame()?.remove();
+    $("screen").append(box);
     $("play").hidden = true;
+    paintPlayed();
   } else if (how?.kind === "link") openOut();
 }
 
@@ -424,6 +467,7 @@ async function loadVideo(s) {
   $("screen").querySelectorAll("video, iframe").forEach((x) => x.remove());
   video = null;
   how = null;
+  played = null;
   $("play").hidden = false;
   videoNote("");
   let got;
@@ -441,6 +485,7 @@ async function loadVideo(s) {
     now = { t, name: (same ?? sceneAt(t))?.name ?? "" };
     paintSpot();
   };
+  v.onplay = v.onpause = paintPlayed;
   v.onloadeddata = () => { retried = false; };
   v.onerror = () => {
     if (v !== video) return;
@@ -479,7 +524,7 @@ async function loadCues(s) {
     start,
     row: el("button", { className: "cu", onclick: () => {
       const spot = { t: start, name: sceneAt(start)?.name ?? "" };
-      if (playing() || $("screen").querySelector("iframe")) return play(spot);
+      if (playing() || frame()) return play(spot);
       look(spot);
     } }, el("span", {}, clock(start)), el("span", {}, text)),
   }));
