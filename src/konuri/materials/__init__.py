@@ -6,9 +6,10 @@ from itertools import chain
 from pathlib import Path
 
 import av
+import av.error
 
 from konuri.contract import Source
-from konuri.contract.plugins import Fetched
+from konuri.contract.plugins import Fetched, Looked
 
 SAMPLE_RATE = 16000
 
@@ -21,6 +22,19 @@ class FileFetcher:
 
     def fetch(self, source: Source, folder: Path) -> Fetched:
         return Fetched(media=Path(source.location))
+
+    def look(self, location: str) -> Looked:
+        path = Path(location)
+        try:
+            with av.open(str(path)) as media:
+                if not media.streams.video:
+                    raise ValueError(f"영상 파일이 아니에요: {path.name}")
+                if not media.streams.audio:
+                    raise ValueError(f"소리가 없는 파일이에요: {path.name}")
+                duration = media.duration / av.time_base if media.duration else None
+        except av.error.FFmpegError as e:
+            raise ValueError(f"영상 파일로 열 수 없어요: {path.name}") from e
+        return Looked(path.name, duration)
 
 
 def extract_audio(

@@ -1,0 +1,98 @@
+"""가짜 Claude Code. test_web_find.py가 임시 PATH에 `claude`로 놓는다. 모델도 네트워크도 쓰지 않는다.
+
+옆의 plan.json대로 움직이고, 받은 인자, 표준 입력, 환경을 옆의 seen.json에 적는다. 찾기는 진짜 konuri runtime으로
+하되 받아쓰기 엔진은 test_runtime의 것이다.
+"""
+
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+
+def say(row: dict[str, Any]) -> None:
+    print(json.dumps(row), flush=True)
+
+
+def limit(status: str) -> None:
+    # 평소에도 overageStatus는 rejected로 온다(2026-12-24 기록)
+    info = {"status": status, "resetsAt": 1798102800, "overageStatus": "rejected"}
+    say({"type": "rate_limit_event", "rate_limit_info": info})
+
+
+def main(here: Path) -> int:
+    plan = json.loads((here / "plan.json").read_text())
+    args = sys.argv[1:]
+    if args == ["--version"]:
+        print("9.9.9 (Claude Code)")
+        return 0
+    if args == ["auth", "status"]:
+        print(json.dumps({"loggedIn": plan["login"], "email": "fake@example.com"}))
+        return 0 if plan["login"] else 1
+
+    from test_raw import cand
+    from test_runtime import FakeEngine, wait_done
+
+    from konuri.contract import LineRange, SummaryNode
+    from konuri.materials import FileFetcher
+    from konuri.runtime import Runtime
+
+    prompt = sys.stdin.read()
+    config = json.loads(args[args.index("--mcp-config") + 1])["mcpServers"]["konuri"]["args"]
+    # SIGTERM을 듣지 않는 자식
+    deaf = "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(600)"
+    child = subprocess.Popen([sys.executable, "-c", deaf])
+    seen = {
+        "args": args,
+        "prompt": prompt,
+        "env": dict(os.environ),
+        "pids": [os.getpid(), os.getppid(), child.pid],
+    }
+    (here / "seen.part").write_text(json.dumps(seen))
+    (here / "seen.part").replace(here / "seen.json")
+
+    say({"type": "system", "subtype": "init"})
+    limit("allowed")
+    if plan["end"] == "early":
+        say({"type": "result", "is_error": False, "result": "됐어요"})
+        return 0
+    if plan["end"] == "fail":
+        say({"type": "result", "is_error": True, "result": "가짜 실패"})
+        return 1
+    if plan["end"] == "429":
+        say({"type": "result", "is_error": True, "api_error_status": 429, "result": "x"})
+        return 1
+
+    rt = Runtime(
+        Path(config[config.index("--workspace") + 1]),
+        fetchers=[FileFetcher()],
+        extractor=FakeEngine(count=10),
+        piece_tokens=int(config[config.index("--piece-tokens") + 1]),
+    )
+    location = prompt.rsplit("이 원고로 raw를 만들어 줘: ", 1)[1].split(" 스트리머는 ")[0]
+    sid = wait_done(rt, rt.add_source(location).id).source_id
+    for _ in range(plan["pieces"]):
+        claim = rt.claim_piece(sid, "가짜")
+        if claim.piece is None:
+            break
+        lines = LineRange(claim.piece.lines[0].number, claim.piece.lines[-1].number)
+        rt.write_candidate(sid, cand(f"장면 {claim.piece.number}", lines.first, lines.first))
+        rt.write_node(sid, SummaryNode(f"p{claim.piece.number}", "가짜", lines))
+    if plan["end"] == "hang":
+        time.sleep(600)
+    if plan["end"] == "limit":
+        limit("rejected")
+        say({"type": "result", "is_error": True, "api_error_status": 429, "result": "가짜 한도"})
+        return 1
+    say({"type": "result", "is_error": True, "result": "앞의 result"})  # 마지막 것만 본다
+    say({"type": "result", "is_error": False, "result": "됐어요"})
+    return 0
+
+
+if __name__ == "__main__":
+    signal.alarm(120)  # 테스트가 죽어도 남지 않는다
+    sys.exit(main(Path(sys.argv.pop(1))))

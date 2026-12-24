@@ -289,6 +289,12 @@ def _told(action: Callable[..., Any]) -> Callable[..., Any]:
     return told
 
 
+def raw_prompt(location: str, streamer: str = "") -> str:
+    """절차와 source. 프롬프트 make_raw와 웹의 찾기(ADR-0023)가 같은 글을 쓴다."""
+    who = f" 스트리머는 {streamer}다." if streamer else ""
+    return f"{PROCEDURE}\n이 원고로 raw를 만들어 줘: {location}{who}"
+
+
 def build_server(runtime: Runtime) -> MCPServer:
     """런타임의 공개 인터페이스를 그대로 MCP 도구로 내보낸다. 만든 동작만 붙인다.
 
@@ -354,8 +360,7 @@ def build_server(runtime: Runtime) -> MCPServer:
         title="raw 만들기", description="원고를 넣고 끝까지 읽어 후보를 쌓고 raw를 만드는 절차"
     )
     def make_raw(location: str, streamer: str = "") -> str:  # pyright: ignore[reportUnusedFunction]
-        who = f" 스트리머는 {streamer}다." if streamer else ""
-        return f"{PROCEDURE}\n이 원고로 raw를 만들어 줘: {location}{who}"
+        return raw_prompt(location, streamer)
 
     return server
 

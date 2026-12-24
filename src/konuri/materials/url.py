@@ -7,7 +7,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from konuri.contract import ChatMessage, Source, TranscriptLine
-from konuri.contract.plugins import Fetched, FetchedClip, LocatedVideo
+from konuri.contract.plugins import Fetched, FetchedClip, LocatedVideo, Looked
 from konuri.materials.captions import parse_json3
 from konuri_platforms.chzzk import Chzzk
 from konuri_platforms.chzzk import video_no as chzzk_no
@@ -25,6 +25,10 @@ Download = Callable[[str, Path], Path]
 Locate = Callable[[str, float], LocatedVideo]
 # (주소, 받을 폴더) -> (자막 줄, "manual"|"auto"), 자막이 없으면 None. 테스트는 이것을 바꿔 끼운다.
 Captions = Callable[[str, Path], tuple[list[TranscriptLine], str] | None]
+
+
+# 주소 -> 제목과 길이. 테스트는 이것을 바꿔 끼운다.
+Look = Callable[[str], Looked]
 
 
 class FetchFailed(Exception):
@@ -131,6 +135,30 @@ def ytdlp_locate(url: str, start: float) -> LocatedVideo:
     raise FetchFailed("영상 주소를 찾지 못했어요.")
 
 
+def ytdlp_look(url: str) -> Looked:
+    """제목과 길이만 본다(내려받지 않는다). 영상 하나의 주소가 아니면 거절한다."""
+    import yt_dlp  # pyright: ignore[reportMissingTypeStubs]
+
+    options: Any = {
+        "noplaylist": True,
+        "extract_flat": "in_playlist",  # 채널이나 재생목록이면 안의 영상을 하나하나 열지 않는다
+        "playlist_items": "1",
+        "quiet": True,
+        "noprogress": True,
+    }
+    try:
+        with yt_dlp.YoutubeDL(options) as ydl:  # pyright: ignore[reportUnknownVariableType]
+            info: Any = ydl.extract_info(url, download=False)  # pyright: ignore[reportUnknownMemberType]
+    except Exception as e:  # yt-dlp는 사이트마다 다른 예외를 낸다
+        raise FetchFailed(f"영상 주소로 열 수 없어요: {str(e).strip()[:300]}") from e
+    if info.get("_type") == "playlist":
+        raise FetchFailed("영상 하나의 주소가 아니에요(채널이나 재생목록).")
+    if info.get("is_live"):
+        raise FetchFailed("아직 방송 중이에요. 끝난 뒤 다시보기 주소를 넣어 주세요.")
+    duration = info.get("duration")
+    return Looked(info.get("title") or url, float(duration) if duration else None)
+
+
 class UrlFetcher:
     """어댑터가 없는 사이트: yt-dlp가 받는 만큼 받고 채팅 없이 처리한다."""
 
@@ -139,7 +167,9 @@ class UrlFetcher:
         download: Download = ytdlp_download,
         locate: Locate = ytdlp_locate,
         captions: Captions = ytdlp_captions,
+        look: Look = ytdlp_look,
     ) -> None:
+        self._look = look
         self._download = download
         self._locate = locate
         self._captions = captions
@@ -150,6 +180,9 @@ class UrlFetcher:
 
     def locate_video(self, source: Source, start: float) -> LocatedVideo:
         return self._locate(self._media_url(source.location), start)
+
+    def look(self, location: str) -> Looked:
+        return self._look(location)
 
     def can_fetch(self, location: str) -> bool:
         return bool(_host(location))
@@ -195,15 +228,23 @@ class _PlatformFetcher(UrlFetcher):
     def _clips(self) -> Chzzk | Soop:
         raise NotImplementedError
 
-    def fetch(self, source: Source, folder: Path) -> Fetched:
+    def _info(self, location: str) -> Video:
+        """원고 정보. 볼 수 없는 원고면 까닭을 알린다."""
         try:
-            video = self._video(source.location)
+            return self._video(location)
         except LoginRequired:
             raise FetchFailed(f"{self.name} 원고가 로그인해야 볼 수 있어요.") from None
         except VideoNotFound:
             raise FetchFailed(f"{self.name}에 없는 원고예요.") from None
         except PlatformError as e:
             raise FetchFailed(f"{self.name} 원고 정보를 받지 못했어요: {e}") from e
+
+    def look(self, location: str) -> Looked:
+        video = self._info(location)
+        return Looked(video.title, video.duration, video.channel.name)
+
+    def fetch(self, source: Source, folder: Path) -> Fetched:
+        video = self._info(source.location)
         try:
             url = self._media_url(source.location)
         except LoginRequired:
