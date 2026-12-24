@@ -25,9 +25,11 @@ from pathlib import Path
 from typing import IO, Any
 
 from konuri.contract.workspace import (
+    AUDIO_FILE,
     CANDIDATES_DIR,
     FIND_DIR,
     JOB_FILE,
+    MEDIA_DIR,
     TRANSCRIPT_FILE,
     file_name,
     source_id,
@@ -328,7 +330,12 @@ class Finder:
         said = result.get("result") if result.get("is_error") else None
         err = (self.folder / f"{run.source}.err").read_text(encoding="utf-8", errors="replace")
         why = said or self._job(run.source).get("error") or err.strip()[-300:]
-        why = why or f"다 읽기 전에 끝났어요(끝값 {code})"
+        # agent가 할 일이 남았는데 스스로 끝냈다(끝값 0). 이어서 찾으면 된다.
+        why = why or (
+            f"Claude Code가 도중에 꺼졌어요(끝값 {code})."
+            if code
+            else "Claude Code가 다 찾기 전에 끝냈어요."
+        )
         return {"state": "stopped", "reason": "failed", "error": str(why)[:300]}
 
     def _progress(self, source: str) -> dict[str, Any]:
@@ -342,6 +349,7 @@ class Finder:
         final = self._transcribed(source)
         out: dict[str, Any] = {
             "stage": "read" if final else "transcribe" if said or p else "fetch",
+            "fetched": None if final or said or p else self._fetched(source),
             "transcribed": 1.0 if final else int(said[1]) / 100 if said else None,
             "pieces": None,
             "candidates": p.candidates if p else 0,
@@ -351,6 +359,17 @@ class Finder:
             left = len(p.unread) + len(p.reading)
             out["pieces"] = {"read": p.pieces - left, "total": p.pieces}
         return out
+
+    def _fetched(self, source: str) -> int | None:
+        """지금까지 받은 소리의 크기(바이트). 전체 크기는 모른다. 파일 source는 받지 않으니 None."""
+        folder = self._runtime.workspace.source_dir(source) / MEDIA_DIR
+        try:
+            sizes = [
+                p.stat().st_size for p in folder.iterdir() if not p.name.startswith(AUDIO_FILE)
+            ]
+        except OSError:  # 아직 없거나, 보는 사이에 이름이 바뀌었다
+            return None
+        return sum(sizes) or None
 
     def _transcribed(self, source: str) -> bool:
         return (self._runtime.workspace.source_dir(source) / TRANSCRIPT_FILE).exists()

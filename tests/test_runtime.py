@@ -11,7 +11,8 @@ from typing import Any
 import pytest
 from mcp.client import Client
 
-from konuri.contract import Job, JobState, LineRange, TranscriptLine
+from konuri.contract import Job, JobState, LineRange, Source, TranscriptLine
+from konuri.contract.plugins import Fetched
 from konuri.contract.workspace import (
     AUDIO_FILE,
     JOB_FILE,
@@ -22,6 +23,7 @@ from konuri.contract.workspace import (
 )
 from konuri.materials import FileFetcher
 from konuri.mcp import build_server
+import konuri.mcp
 import konuri.runtime
 from konuri.runtime import Runtime
 
@@ -155,6 +157,34 @@ def test_failed_job_says_why(tmp_path: Path) -> None:
     rt = runtime(tmp_path, FakeEngine())
     job = wait_done(rt, rt.add_source(str(broken)).id)
     assert job.state is JobState.FAILED and job.error
+
+
+def test_job_status_tool_waits_while_fetching(
+    tmp_path: Path, sample: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """소리를 받는 동안 바로 답하면 agent가 되풀이해 묻다가 끝내 버린다. 도구는 단계가 바뀔 때까지 기다린다."""
+    fetching = threading.Event()
+
+    class Slow(FileFetcher):
+        def fetch(self, source: Source, folder: Path) -> Fetched:
+            fetching.wait(10)
+            return super().fetch(source, folder)
+
+    rt = Runtime(tmp_path / "ws", fetchers=[Slow()], extractor=FakeEngine())
+    job_id = rt.add_source(str(sample)).id
+
+    async def ask() -> dict[str, Any]:
+        async with Client(build_server(rt)) as client:
+            got = await client.call_tool("job_status", {"job_id": job_id})
+            assert not got.is_error and got.structured_content
+            return got.structured_content
+
+    monkeypatch.setattr(konuri.mcp, "STATUS_WAIT", 0.2)
+    assert asyncio.run(ask())["step"] == "소리 뽑기"  # 너무 오래면 지금 단계로 답한다
+    monkeypatch.setattr(konuri.mcp, "STATUS_WAIT", 10.0)
+    timer = threading.Timer(0.5, fetching.set)
+    timer.start()
+    assert asyncio.run(ask())["step"] != "소리 뽑기"
 
 
 def test_mcp_tools_are_wired(tmp_path: Path, sample: Path) -> None:

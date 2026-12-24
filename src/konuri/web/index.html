@@ -805,7 +805,7 @@ function paintFind() {
   $("track").firstChild.style.width = far.bar * 100 + "%";
 
   const now = { fetch: 0, transcribe: 1, read: 2 }[f.stage];
-  const names = ["영상 받기", "받아쓰기" + (now === 1 ? ` ${Math.round(far.heard * 100)}%` : ""),
+  const names = ["영상 받기" + (now === 0 && f.fetched ? ` ${Math.round(f.fetched / 1e6)}MB` : ""), "받아쓰기" + (now === 1 ? ` ${Math.round(far.heard * 100)}%` : ""),
     "읽고 고르기" + (p ? p.read < p.total ? ` ${p.read}/${p.total}` : " 마무리" : "")];
   $("steps").hidden = !on;
   $("steps").replaceChildren(...(on ? names.map((text, i) => {
