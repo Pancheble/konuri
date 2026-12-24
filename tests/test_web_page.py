@@ -1,6 +1,7 @@
 """konuri web의 화면: 컴퓨터에 깔린 Chrome을 창 없이 띄워 사람처럼 누르고 치고, 작업 폴더의 파일로 확인한다.
 
-자료가 틀어질 수 있는 동작(저장, 결과 파일로 쓰기, 저장한 filter 열기)만 본다. 모양은 보지 않는다.
+자료가 틀어질 수 있는 동작(저장, 결과 파일로 쓰기, 저장한 filter 열기)과 웹에서 시킨 찾기(가짜 claude)만 본다.
+모양은 보지 않는다.
 새 의존성 없이 DevTools 프로토콜을 파이프(--remote-debugging-pipe)로 말한다. 내용은 모두 가짜다.
 """
 
@@ -12,16 +13,21 @@ import signal
 import subprocess
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 import pytest
+from test_capture import RED, make_video
 from test_filter import make
+from test_raw import cand
+from test_web_find import Fake, serve
 
 from konuri.runtime import Runtime
+from konuri.web import find as find_module
 from konuri.web.conditions import to_sql
-from konuri.web.server import make_server
+from konuri.web.server import Server, make_server
 
 TIMEOUT = 30.0
 NAMES = ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser")
@@ -96,10 +102,16 @@ class Page:
 
     def wait(self, expression: str) -> Any:
         end = time.monotonic() + TIMEOUT
-        while not (value := self.js(expression)):
+        while True:
+            try:
+                if value := self.js(expression):
+                    return value
+            except AssertionError as error:
+                # 묻는 사이에 페이지가 바뀌었으면 새 페이지에 다시 묻는다
+                if "Inspected target navigated or closed" not in str(error):
+                    raise
             assert time.monotonic() < end, f"기다렸지만 안 된다: {expression}"
             time.sleep(0.02)
-        return value
 
     def click(self, selector: str, text: str | None = None) -> None:
         """보이고 누를 수 있게 되면 그 가운데를 마우스로 누른다. text는 요소의 글(앞부분)."""
@@ -123,11 +135,23 @@ class Page:
                 clickCount=1,
             )
 
-    def type_sql(self, sql: str) -> None:
-        """SQL 칸의 글을 모두 고르고 새로 친다."""
-        self.click("#sql")
+    def type(self, selector: str, text: str) -> None:
+        """칸의 글을 모두 고르고 새로 친다."""
+        self.click(selector)
         self.send("Input.dispatchKeyEvent", type="keyDown", commands=["selectAll"])
-        self.send("Input.insertText", text=sql)
+        self.send("Input.insertText", text=text)
+
+    def type_sql(self, sql: str) -> None:
+        self.type("#sql", sql)
+
+    def text(self, selector: str) -> str:
+        """보이는 요소의 글. 없거나 숨었으면 빈 글."""
+        return self.js(f"document.querySelector({json.dumps(selector)})?.innerText ?? ''")
+
+    def has(self, selector: str, text: str) -> None:
+        """그 글이 보일 때까지 기다린다."""
+        find = f"document.querySelector({json.dumps(selector)})?.innerText"
+        self.wait(f"!!{find}?.includes({json.dumps(text)})")
 
 
 @pytest.fixture
@@ -137,24 +161,31 @@ def ws(tmp_path: Path, sample: Path) -> tuple[Runtime, str]:
     return rt, sid
 
 
-@pytest.fixture
-def page(ws: tuple[Runtime, str], tmp_path: Path) -> Iterator[Page]:
+@contextmanager
+def opened(server: Server, tmp_path: Path) -> Generator[Page]:
+    """서버의 화면을 연 탭."""
     chrome = next(filter(None, map(shutil.which, (*NAMES, MAC))), None)
     if chrome is None:
         why = "Chrome이 없어 화면 테스트를 돌릴 수 없어요"
         if os.environ.get("CI"):
             pytest.fail(why)  # CI에서 조용히 건너뛰면 아무것도 지키지 못한다
         pytest.skip(why)
+    tab = Page(chrome, tmp_path / "chrome")
+    try:
+        tab.send("Page.navigate", url=f"http://127.0.0.1:{server.server_address[1]}/")
+        yield tab
+    finally:
+        tab.close()
+
+
+@pytest.fixture
+def page(ws: tuple[Runtime, str], tmp_path: Path) -> Iterator[Page]:
     server = make_server(ws[0], 0)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
-        tab = Page(chrome, tmp_path / "chrome")
-        try:
-            tab.send("Page.navigate", url=f"http://127.0.0.1:{server.server_address[1]}/")
+        with opened(server, tmp_path) as tab:
             tab.wait("!!document.querySelector('#json .jl')")  # raw가 보인다
             yield tab
-        finally:
-            tab.close()
     finally:
         server.shutdown()
         server.server_close()
@@ -260,3 +291,176 @@ def test_does_not_overwrite_a_change_made_elsewhere(ws: tuple[Runtime, str], pag
     assert rt.read_filter("씀") == "SELECT quote FROM candidates\n"
     assert rt.list_filters() == ["씀"]
     assert not rt.workspace.filtered_path(sid, "씀").exists()
+
+
+# 웹에서 시킨 찾기
+
+
+@pytest.fixture
+def fake(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Fake:
+    fake = Fake(tmp_path / "bin")
+    monkeypatch.setenv("PATH", f"{fake.folder}:/usr/bin:/bin")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(find_module, "TICK", 0.1)
+    return fake
+
+
+@pytest.fixture
+def empty(tmp_path: Path, fake: Fake) -> Iterator[Page]:
+    """source가 하나도 없는 작업 폴더의 화면."""
+    server = serve(tmp_path)
+    try:
+        with opened(server, tmp_path) as tab:
+            yield tab
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+@pytest.fixture
+def video(tmp_path: Path) -> str:
+    return str(make_video(tmp_path / "가짜 영상.mkv", [RED], seconds_each=1))
+
+
+def start(page: Page, video: str) -> None:
+    """파일을 넣고 찾기를 누른다."""
+    page.type("#link", video)
+    page.click("#act button", "찾기")
+    page.wait("!document.querySelector('#view').hidden")
+
+
+def wait_count(page: Page, count: int) -> None:
+    page.wait(f"document.querySelector('.tab small')?.textContent === '{count}'")
+
+
+def found(tmp_path: Path) -> tuple[Runtime, str]:
+    rt = Runtime(tmp_path / "ws")
+    [source] = rt.list_sources()
+    return rt, source.id
+
+
+ROW = "[...document.querySelectorAll('.jl.tall')].find((e) => e.textContent.includes('장면 2'))"
+
+
+def test_find_grow_stop_resume_done(empty: Page, fake: Fake, video: str, tmp_path: Path) -> None:
+    page = empty
+    page.wait("!document.querySelector('#new').hidden")  # source가 없으면 넣는 화면이 첫 화면이다
+    assert page.js("document.querySelector('#view').hidden && !document.querySelector('.big')")
+    fake.plan("hang", pieces=2)
+    page.type("#link", video)
+    page.has("#card", "가짜 영상.mkv")
+    page.has("#act", "13~28달러")  # 누르기 전에 드는 양이 보인다
+    page.type("#who", "가짜 곰")
+    assert not fake.started()
+    page.click("#act button", "찾기")
+    page.has("#title", "가짜 곰")
+    page.has("#steps", "읽고 고르기 2/5")
+    wait_count(page, 2)
+
+    # 늘어나도 보던 것은 그대로다: 펴 둔 줄(같은 요소), 줄의 높이, 옆의 자리
+    rt, sid = found(tmp_path)
+    for i in range(40):
+        rt.write_candidate(sid, cand(f"뒤 {i:02}", 9, 9))
+    wait_count(page, 42)
+    page.js(f"window.row = {ROW}; row.scrollIntoView({{ block: 'center' }}); true")
+    page.click(".jl.tall .fold[aria-expanded=false]")  # 첫 candidate를 펴서 자리를 어긋나게 해 둔다
+    page.js("row.scrollIntoView({ block: 'center' }); row.querySelector('.fold').click(); true")
+    x, y = page.js("(({ x, y }) => [x + 200, y + 10])(row.getBoundingClientRect())")
+    page.send("Input.dispatchMouseEvent", type="mouseMoved", x=x, y=y)
+    page.wait("row.matches(':hover')")
+    before = page.js("[row.getBoundingClientRect().y, document.querySelector('#at').textContent]")
+    rt.write_candidate(sid, cand("맨 앞", 1, 1))
+    rt.write_candidate(sid, cand("사이", 2, 2))
+    wait_count(page, 44)
+    after = page.js("[row.getBoundingClientRect().y, document.querySelector('#at').textContent]")
+    assert abs(after[0] - before[0]) < 1 and after[1] == before[1]
+    assert page.js("row.isConnected && row.querySelector('.fold').ariaExpanded === 'true'")
+
+    # 창을 닫아도 계속 찾고, 다시 열면 그사이 찾은 것까지 보인다
+    url = page.js("location.href")
+    page.send("Page.navigate", url="about:blank")
+    page.wait("location.href === 'about:blank'")
+    rt.write_candidate(sid, cand("그사이", 3, 3))
+    raw = rt.workspace.source_dir(sid) / "raw.json"
+    end = time.monotonic() + TIMEOUT
+    while "그사이" not in raw.read_text(encoding="utf-8"):
+        assert time.monotonic() < end
+        time.sleep(0.05)
+    page.send("Page.navigate", url=url)
+    page.has("#steps", "읽고 고르기 2/5")
+    wait_count(page, 45)
+
+    pids = fake.seen()["pids"]
+    page.click("#findgo", "멈추기")
+    page.has("#why", "멈췄어요")
+    fake.gone(pids)
+    fake.plan("done")
+    page.click("#findgo", "이어서 찾기")
+    page.wait("document.querySelector('#find').hidden")  # 다 되면 줄이 사라진다
+    wait_count(page, 48)
+    assert len(rt.list_candidates(sid)) == 48
+
+
+@pytest.mark.parametrize("missing", [True, False])
+def test_without_claude_code(empty: Page, fake: Fake, video: str, missing: bool) -> None:
+    claude = fake.folder / "claude"
+    if missing:
+        claude.rename(fake.folder / "없음")
+    else:
+        fake.plan(login=False)
+    empty.js("window.old = true")
+    empty.send("Page.reload")
+    empty.wait("!window.old && document.querySelector('#new')?.hidden === false")
+    empty.type("#link", video)
+    empty.has("#act", "Claude Code가 필요해요" if missing else "claude auth login")
+    empty.has("#card", "가짜 영상.mkv")
+    assert not empty.js("document.querySelector('.big')")  # 찾기가 없다
+    if missing:
+        (fake.folder / "없음").rename(claude)
+    fake.plan()
+    empty.click("#act button", "다시 확인")
+    empty.has("#act .big", "찾기")
+    assert not fake.started()  # 저절로 시작하지 않는다
+
+
+def test_filters_while_it_grows(empty: Page, fake: Fake, video: str, tmp_path: Path) -> None:
+    page = empty
+    fake.plan("hang", pieces=2)
+    start(page, video)
+    wait_count(page, 2)
+    rt, sid = found(tmp_path)
+    count = 2
+
+    def grows() -> None:
+        nonlocal count
+        count += 1
+        rt.write_candidate(sid, cand(f"새 {count}", 1, 1))
+        wait_count(page, count)
+
+    rt.write_filter("씀", used(True))
+    open_saved(page, "씀")
+    page.click("#pill")
+    wrong = "SELECT nope FROM candidates"
+    page.type_sql(wrong)
+    page.wait("!document.querySelector('#error').hidden")
+    grows()
+    assert page.js("document.querySelector('#sql').value") == wrong
+    assert page.js("document.querySelector('#write').disabled")
+    assert rt.read_filter("씀") == used(True) + "\n"
+
+    typed = "select name,   quote from candidates"
+    page.type_sql(typed)
+    page.wait("document.querySelector('#error').hidden")
+    grows()
+    page.wait(f"document.querySelector('.tab.on small')?.textContent === '{count}'")
+    assert page.js("document.querySelector('#panel').matches(':popover-open')")
+    assert page.js("document.querySelector('#sql').value") == typed
+    assert rt.read_filter("씀") == typed + "\n"
+
+    rt.write_filter("씀", "SELECT quote FROM candidates")  # agent가 고쳤다
+    page.type_sql("SELECT name FROM candidates")
+    page.has("#note", "다른 곳에서")
+    grows()
+    assert page.js("document.querySelector('#sql').value") == "SELECT name FROM candidates"
+    assert rt.read_filter("씀") == "SELECT quote FROM candidates\n"
+    assert rt.list_filters() == ["씀"]

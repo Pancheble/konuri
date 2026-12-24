@@ -36,13 +36,50 @@
   .in:focus-visible { outline-offset: -2px; }
 
   main { flex: 1; min-height: 0; display: flex; }
+  #new { flex-direction: column; overflow: auto; padding: 20px 32px; }
+  #back { align-self: flex-start; flex: none; height: 44px; margin-left: -10px; }
+  #form { width: 100%; max-width: 560px; margin: 14vh auto 0; }
+  #back[hidden] + #form { margin-top: calc(14vh + 44px); }
+  h1 { margin: 0 0 24px; font-size: 34px; line-height: 1.2; font-weight: 600; letter-spacing: -.6px; }
+  .ask { display: flex; align-items: center; gap: 8px; }
+  #link { flex: 1; min-width: 0; height: 48px; padding: 0 16px; border-radius: 12px; font-size: 17px; }
+  #pick { flex: none; height: 48px; padding: 0 18px; border-radius: 12px; background: var(--hover); font-size: 15px; }
+  #pick:hover:enabled { background: var(--line); }
+  #badlink { margin: 12px 16px 0; font-size: 14px; }
+  #card { margin-top: 24px; color: var(--dim); }
+  #card b { display: block; margin-bottom: 2px; color: var(--ink); font-size: 17px; font-weight: 600; overflow-wrap: anywhere; }
+  #card i { display: block; width: 200px; height: 14px; margin: 5px 0; border-radius: 4px; background: var(--line); }
+  #card i + i { width: 120px; height: 12px; margin-top: 10px; }
+  #who { height: 44px; margin-top: 16px; padding: 0 16px; border-radius: 12px; font-size: 15px; }
+  .act { display: flex; word-break: keep-all; align-items: center; gap: 16px; margin-top: 24px; color: var(--dim); }
+  .big { flex: none; height: 48px; padding: 0 24px; border-radius: 24px; background: var(--blue); color: #fff; font-size: 17px; }
+  .big:disabled { background: var(--line); color: var(--dim); opacity: 1; }
+  .need { margin-top: 24px; padding: 16px 18px; border-radius: 12px; background: var(--hover); }
+  .need b { font-weight: 600; }
+  .need p { margin: 4px 0 12px; color: #515154; }
+  .need code { font: 13px ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0; }
+  .need a { margin-right: 20px; color: var(--blue); text-decoration: none; }
+
   #left { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+  /* 찾는 중의 한 줄 */
+  #find { flex: none; padding: 14px 32px 0; }
+  #find > div:first-child { display: flex; align-items: center; gap: 8px 20px; min-height: 32px; }
+  #steps { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 6px 20px; color: var(--dim); font-variant-numeric: tabular-nums; }
+  #steps span { display: flex; align-items: center; gap: 6px; }
+  #steps .now { color: var(--ink); font-weight: 600; }
+  #why { flex: 1; }
+  #findgo { flex: none; margin-right: -10px; }
+  #findgo.go { color: var(--blue); }
+  #track { height: 2px; margin-top: 8px; border-radius: 1px; background: var(--line); }
+  #track div { height: 2px; border-radius: 1px; background: var(--blue); transition: width .35s linear; }
+  #track.off div { background: #a1a1a6; }
   #bar { flex: none; padding: 14px 32px 6px; }
   #pill { display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 16px; background: var(--hover); color: #515154; font-weight: 600; }
   #pill.on { background: #eaf2fb; color: #0058b0; }
   .bad { margin: 8px 0 0; color: var(--red); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
   .link { padding: 0; color: var(--blue); }
-  #json { flex: 1; min-height: 0; overflow: auto; padding: 14px 20px 80px; font: 13px/1.5 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0; }
+  .link:disabled { color: var(--dim); opacity: 1; }
+  #json { flex: 1; min-height: 0; overflow: auto; overflow-anchor: none; padding: 14px 20px 80px; font: 13px/1.5 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0; }
   #json.old { opacity: .4; }
   #json > p { margin: 24px 12px; font: 14px/1.6 system-ui, sans-serif; color: var(--dim); white-space: pre-wrap; }
   .jl { position: relative; display: flex; align-items: center; width: 100%; min-height: 28px; padding: 0 12px 0 calc(34px + var(--d) * 20px); border-radius: 8px; text-align: left; }
@@ -96,6 +133,7 @@
   .mi .box svg { display: block; color: #fff; }
   .mi[aria-checked="true"] .box { border-color: var(--blue); background: var(--blue); }
   #sources .mi { min-height: 56px; }
+  #sources .link { min-height: 44px; margin-bottom: 4px; padding: 0 10px; color: var(--blue); }
   #sources small { display: block; }
   .find { position: sticky; top: 0; z-index: 1; margin-bottom: 4px; }
   #panel { padding: 0; width: min(880px, calc(100vw - 64px)); }
@@ -121,6 +159,7 @@
 
   @media (max-width: 960px) {
     main { flex-direction: column; }
+    #form { margin-top: 24px; }
     aside { order: -1; width: auto; padding: 16px 32px 12px; }
     #screen { aspect-ratio: auto; height: 150px; }
     h2 { margin-top: 8px; }
@@ -133,15 +172,30 @@
 </style>
 </head>
 <body>
-<header>
+<header id="head">
   <div class="top">
     <button id="source"><span class="cut" id="title">konuri</span></button>
     <div class="take"><button class="ad" id="copy" disabled>복사</button><button class="ad" id="write" hidden>파일로 저장</button></div>
   </div>
   <div id="tabs" role="group" aria-label="raw와 filter"></div>
 </header>
-<main>
+<main id="new" hidden>
+  <button class="ad" id="back">돌아가기</button>
+  <div id="form">
+    <h1>source 넣기</h1>
+    <div class="ask"><input class="in" id="link" placeholder="방송 링크 붙여 넣기" aria-label="방송 링크" autocomplete="off" spellcheck="false"><button id="pick">파일 고르기</button></div>
+    <p class="bad" id="badlink" role="alert" hidden></p>
+    <div id="card" role="status" hidden></div>
+    <input class="in" id="who" placeholder="streamer 이름 (비워도 돼요)" aria-label="streamer 이름" maxlength="50" autocomplete="off" hidden>
+    <div id="act"></div>
+  </div>
+</main>
+<main id="view">
   <div id="left">
+    <div id="find" role="group" aria-label="찾기" hidden>
+      <div><div id="steps"></div><span class="cut" id="why" role="status"></span><button class="ad" id="findgo"></button></div>
+      <div id="track"><div></div></div>
+    </div>
     <div id="bar" hidden>
       <button id="pill"><span></span></button>
       <p class="bad" id="error" hidden></p>
@@ -190,11 +244,11 @@ function icon(name, size = 12) {
 async function call(method, path, body) {
   const res = await fetch(path, method === "GET" ? {} : {
     method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-  });
+  }).catch((e) => { throw Object.assign(e, { offline: true }); });
   const text = await res.text();
   if (res.ok) return text;
   const got = JSON.parse(text);
-  throw Object.assign(new Error(got.error), { sql: got.sql });
+  throw Object.assign(new Error(got.error), { sql: got.sql, code: got.code });
 }
 const get = async (path, query = {}) => call("GET", `${path}?${new URLSearchParams(query)}`);
 const post = async (path, body) => call("POST", path, body);
@@ -245,7 +299,7 @@ function choices(menu, items, { find = false, many = false } = {}) {
 }
 
 // JSON 읽기. JSON.parse는 5.0을 5로, 숫자처럼 생긴 key의 차례를 바꾸므로 파일의 글자를 그대로 들고 있는다.
-// 값은 {lit: 글자} 아니면 {arr, keys: [글자], kids: [값]}.
+// 값은 {lit: 글자} 아니면 {arr, keys: [글자], kids: [값], raw: 글자}. raw는 다시 만든 파일에서 달라진 데를 찾는 데 쓴다.
 function parse(text) {
   let i = 0;
   const skip = () => { while (text.charCodeAt(i) <= 32) i++; };
@@ -259,24 +313,24 @@ function parse(text) {
       while (i < text.length && !",]} \n\r\t".includes(text[i])) i++;
       return { lit: text.slice(from, i) };
     }
-    const node = { arr: c === "[", keys: [], kids: [] };
-    i++;
+    const node = { arr: c === "[", keys: [], kids: [], raw: "" }, from = i++;
     skip();
-    if (text[i] === "]" || text[i] === "}") { i++; return node; }
+    if (text[i] === "]" || text[i] === "}") { node.raw = text.slice(from, ++i); return node; }
     for (;;) {
       if (!node.arr) { skip(); node.keys.push(string()); skip(); i++; }
       node.kids.push(value());
       skip();
-      if (text[i++] !== ",") return node;
+      if (text[i++] !== ",") { node.raw = text.slice(from, i); return node; }
     }
   };
   return value();
 }
 const child = (node, key) => node?.kids?.[node.keys.indexOf(JSON.stringify(key))];
+const same = (a, b) => a === b || (a.raw ?? a.lit) === (b.raw ?? b.lit);
 const plain = (node) => node?.lit === undefined ? undefined : JSON.parse(node.lit);
 
 // 지금 보는 source
-let src = null;    // {id, title, text, node, cands: [{name, start, end}], total}
+let src = null;    // {id, title, text, node, cands: [{name, start, end}], total, find: 웹에서 시킨 찾기(없으면 null)}
 let cols = [];     // 이 source의 열: {name, kind, values?}
 let tabs = [];     // 연 filter. 아래 "filter 탭"
 let at = null;     // 보고 있는 tab. null이면 raw
@@ -303,23 +357,33 @@ function gist(node) {
   return [[`{ ${JSON.stringify(key)}: `], [child(node, key).lit, true], [node.keys.length > 1 ? ", … }" : " }"]];
 }
 
-// info: {key, d(깊이), tail(쉼표), spot, role}. role은 "root", "candidates", "candidate" 가운데 하나거나 없다
+// info: {key, d(깊이), tail(쉼표), spot, role}. role은 "root", "candidates", "candidate" 가운데 하나거나 없다.
+// 돌려주는 요소의 update(node, tail)는 다시 만든 파일의 같은 자리로 고쳐 그린다. 달라진 글만 바꿔서 펴 둔 줄, 고른 글,
+// 포커스가 그대로다. 모양이 달라 고칠 수 없으면 false를 돌려주고, 부른 쪽이 새로 그린다.
 function draw(node, info) {
-  const { key, d, tail, role } = info, comma = tail ? "," : "", label = key ? key + ": " : "";
-  let spot = info.spot, scene = false;  // scene: 장면이나 대화 한 줄. 누르면 재생된다
+  const { key, d, role } = info, label = key ? key + ": " : "";
+  let { tail, spot } = info, scene = false;  // scene: 장면이나 대화 한 줄. 누르면 재생된다
   if (role === "candidate" && node.kids) scene = !!(spot = spotOf(node));
   else if (spot && node.kids && !node.arr) {  // 대화 한 줄. chat은 scene보다 25초 늦다(docs/raw.md)
     const start = plain(child(node, "start")), time = plain(child(node, "time"));
     const t = typeof start === "number" ? start : typeof time === "number" ? time - 25 : null;
     if (t !== null) { spot = { ...spot, t }; scene = true; }
   }
-  if (!node.kids?.length) return leaf(node, { ...info, spot }, label, comma);
+  if (!node.kids?.length) {
+    const row = leaf(node, { ...info, spot }, label, tail ? "," : "");
+    row.update = (next, last) => same(next, node) && last === tail;
+    return row;
+  }
 
   const box = el("div"), inner = el("div");
-  const ranges = info.parent === "candidate" && DIALOG.includes(key)
-    && node.kids.every((k) => child(k, "first") && child(k, "last"))
-    ? node.kids.map((k) => [plain(child(k, "first")), plain(child(k, "last"))]) : null;
-  const count = !node.arr ? "" : ranges ? ranges.reduce((n, [a, b]) => n + b - a + 1, 0) + "줄" : node.kids.length + "개";
+  let ranges, count, limit = role === "candidates" || !node.arr ? Infinity : PAGE;
+  const measure = () => {
+    ranges = info.parent === "candidate" && DIALOG.includes(key)
+      && node.kids.every((k) => child(k, "first") && child(k, "last"))
+      ? node.kids.map((k) => [plain(child(k, "first")), plain(child(k, "last"))]) : null;
+    count = !node.arr ? "" : ranges ? ranges.reduce((n, [a, b]) => n + b - a + 1, 0) + "줄" : node.kids.length + "개";
+  };
+  measure();
   const head = el(scene ? "div" : "button", { className: "jl" + (role === "candidate" ? " tall" : ""), style: `--d: ${d}` });
   const fold = scene ? el("button", { className: "fold", "aria-label": "접고 펴기" }, icon("right")) : head;
   const go = scene && el("button", { className: "go", onclick: () => toggle(spot) });
@@ -327,43 +391,72 @@ function draw(node, info) {
   if (scene) head.append(fold, go);
   head.spot = spot;
   let open = role === "root" || role === "candidates";
-  const paint = async () => {
+  const paintHead = () => {
+    const comma = tail ? "," : "";
     fold.setAttribute("aria-expanded", open);
     const text = el("span", { className: "tx" }, ...(open ? segs([label + (node.arr ? "[" : "{")]) : segs([label], ...gist(node), [comma])));
     if (scene) go.replaceChildren(text, playMark());
     else head.replaceChildren(icon("right"), text, ...(open || !count ? [] : [el("small", {}, count)]));
-    inner.replaceChildren();
-    if (!open) return;
-    let shown = node;
-    if (ranges) {
-      try {
-        shown = parse(await get("/api/lines", { source: src.id, file: JSON.parse(key), ranges: ranges.map((r) => r.join("-")).join(",") }));
-      } catch (e) { inner.append(el("p", { className: "bad", style: `margin-left: ${54 + d * 20}px` }, e.message)); return; }
-      if (!open || inner.childNodes.length) return;  // 받는 사이에 접었거나 이미 그렸다
-    }
-    fill(inner, shown, { ...info, spot }, role === "candidates" || !node.arr ? Infinity : PAGE);
-    inner.append(line(d, spot, ...segs([(node.arr ? "]" : "}") + comma])));
+  };
+  const paintInner = (shown) => fill(inner, shown, { ...info, spot }, limit, (node.arr ? "]" : "}") + (tail ? "," : ""),
+    () => { limit += MORE; paintInner(shown); });
+  const paint = async () => {
+    paintHead();
+    if (!open) return inner.replaceChildren();
+    if (!ranges) return paintInner(node);
+    const mine = node;
+    try {
+      const shown = parse(await get("/api/lines", { source: src.id, file: JSON.parse(key), ranges: ranges.map((r) => r.join("-")).join(",") }));
+      if (open && mine === node) hold(() => paintInner(shown));  // 받는 사이에 접었거나 바뀌었으면 그만둔다
+    } catch (e) { if (open) inner.replaceChildren(el("p", { className: "bad", style: `margin-left: ${54 + d * 20}px` }, e.message)); }
   };
   fold.onclick = () => { open = !open; paint(); if (spot) look(spot); };
   paint();
   box.append(head, inner);
+  box.update = (next, last) => {
+    if (same(next, node) && last === tail) return true;
+    const now = role === "candidate" && next.kids ? spotOf(next) : null;
+    if (!next.kids?.length || next.arr !== node.arr || role === "candidate" && !now !== !scene || scene && role !== "candidate") return false;
+    if (now) Object.assign(spot, now);  // 재생 중인 줄은 이 객체로 알아본다
+    node = next;
+    tail = last;
+    measure();
+    paint();
+    return true;
+  };
   return box;
 }
 
-function fill(box, node, { d, spot, role }, limit, from = 0) {
-  const n = node.kids.length, to = Math.min(n, from + limit), out = document.createDocumentFragment();
-  for (let i = from; i < to; i++) {
-    const key = node.arr ? null : node.keys[i];
+// 안의 줄을 그린다. 이미 그려 둔 줄은 그 자리에 두고, 새 것을 끼우고 없어진 것을 뺀다. candidate는 번호가 아니라 이름으로 알아본다.
+function fill(box, node, { d, spot, role }, limit, close, more) {
+  const n = node.kids.length, had = new Map([...box.children].map((e) => [e.seat, e])), rows = [];
+  for (let i = 0; i < Math.min(n, limit); i++) {
+    const kid = node.kids[i], key = node.arr ? null : node.keys[i], tail = i < n - 1;
+    const part = role === "candidates" ? plain(child(kid, "name")) ?? i : key ?? i;
     const next = role === "root" && key === '"candidates"' ? "candidates" : role === "candidates" ? "candidate" : null;
-    out.append(draw(node.kids[i], { key, d: d + 1, tail: i < n - 1, spot, role: next, parent: role }));
+    const old = had.get(part), row = old?.update?.(kid, tail) ? old : draw(kid, { key, d: d + 1, tail, spot, role: next, parent: role });
+    had.delete(part);  // 같은 이름이 또 나와도 한 줄을 두 번 쓰지 않는다
+    row.seat = part;
+    rows.push(row);
   }
-  const last = box.lastChild && from ? box.lastChild : null;  // 닫는 괄호 앞에 이어 그린다
-  if (to < n) {
-    const more = el("button", { className: "jl tall link", style: `--d: ${d + 1}` }, `${n - to}줄 더 보기`);
-    more.onclick = () => { more.remove(); fill(box, node, { d, spot, role }, MORE, to); };
-    out.append(more);
-  }
-  box.insertBefore(out, last);
+  if (limit < n) rows.push(el("button", { className: "jl tall link", style: `--d: ${d + 1}`, onclick: more }, `${n - limit}줄 더 보기`));
+  rows.push(line(d, spot, ...segs([close])));
+  const keep = new Set(rows);
+  for (const e of [...box.children]) if (!keep.has(e)) e.remove();
+  let here = box.firstChild;
+  for (const e of rows) if (e === here) here = here.nextSibling; else box.insertBefore(e, here);
+}
+
+// 고쳐 그려도 보던 줄이 같은 높이에 있게 한다: 마우스가 있는 줄, 없으면 맨 위에 보이는 줄. 맨 위까지 올려 뒀으면 그대로 늘어난다.
+function hold(paint) {
+  const box = $("json"), rows = [...box.querySelectorAll(".jl")], top = box.getBoundingClientRect().top;
+  let i = rows.indexOf(box.querySelector(".jl:hover"));
+  if (i < 0 && box.scrollTop > 0) i = rows.findIndex((r) => r.getBoundingClientRect().bottom > top);
+  // 그 줄이 없어지면(이름이 바뀌거나 합쳐졌다) 가까운 줄로 붙잡는다
+  const from = Math.max(0, i - 40), near = i < 0 ? [] : rows.slice(from, i + 40).map((r, k) => ({ r, far: Math.abs(from + k - i), y: r.getBoundingClientRect().top }));
+  paint();
+  const kept = near.sort((a, b) => a.far - b.far).find(({ r }) => r.isConnected);
+  if (kept) box.scrollTop += kept.r.getBoundingClientRect().top - kept.y;
 }
 
 function line(d, spot, ...kids) {
@@ -392,7 +485,7 @@ $("json").addEventListener("focusin", (e) => { const row = e.target.closest(".jl
 let now = { t: 0, name: "" };
 let how = null;     // /api/video가 준 것: {kind, url?, error?}
 let video = null;   // <video>. 숲과 유튜브는 없다
-let cues = [];      // {start, row}
+let cues = [];      // {start, text, row}
 let cue = null, seekTimer = null, retried = false;
 let played = null;  // 재생을 누른 자리. 그 JSON 줄이 파랗게 보인다
 const playing = () => video && !video.paused && !video.ended;
@@ -473,7 +566,8 @@ async function loadVideo(s) {
   $("play").hidden = false;
   videoNote("");
   let got;
-  try { got = JSON.parse(await get("/api/video", { source: s.id })); } catch (e) { got = { kind: "none", error: e.message }; }
+  // 막 넣은 source는 띄운 Claude Code가 폴더를 만들 때까지 영상도 없다. 찾는 동안 다시 물어본다(beat)
+  try { got = JSON.parse(await get("/api/video", { source: s.id })); } catch (e) { got = { kind: "none", error: s.find ? "" : e.message, early: true }; }
   if (s !== src) return;
   how = got;
   $("play").hidden = how.kind === "none";
@@ -516,22 +610,26 @@ function paintSpot() {
   $("cues").scrollTop = cues[Math.max(0, i - ($("cues").clientHeight > 200 ? 3 : 1))].row.offsetTop;
 }
 
-async function loadCues(s) {
-  cues = [];
-  cue = null;
-  $("cues").replaceChildren();
-  const got = JSON.parse(await get("/api/lines", { source: s.id, file: "transcript" }));
-  if (s !== src) return;
-  cues = got.map(({ start, text }) => ({
+// 자막. more면 받아쓰는 동안 늘어난 줄만 더 받는다. 이미 있는 줄은 그대로 둔다.
+async function loadCues(s, more = false) {
+  const from = more ? cues.length : 0;
+  const got = JSON.parse(await get("/api/lines", { source: s.id, file: "transcript", ...(from && { ranges: `${from + 1}-99999999` }) }));
+  if (s !== src || more && from !== cues.length) return;
+  let k = 0;
+  while (k < got.length && cues[from + k]?.start === got[k].start && cues[from + k].text === got[k].text) k++;
+  for (const { row } of cues.splice(from + k)) row.remove();
+  const rows = got.slice(k).map(({ start, text }) => ({
     start,
+    text,
     row: el("button", { className: "cu", onclick: () => {
       const spot = { t: start, name: sceneAt(start)?.name ?? "" };
       if (playing() || frame()) return play(spot);
       look(spot);
     } }, el("span", {}, clock(start)), el("span", {}, text)),
   }));
-  $("cues").append(...cues.map((c) => c.row));
-  paintSpot();
+  cues.push(...rows);
+  $("cues").append(...rows.map((c) => c.row));
+  if (rows.length) paintSpot();
 }
 
 // source
@@ -540,15 +638,25 @@ const site = (s) => {  // 같은 streamer의 source를 가르는 짧은 말
   if (s.kind === "file") return s.location.split(/[/\\]/).pop();
   try { const u = new URL(s.location); return u.host.replace(/^www\./, "") + u.pathname + (u.searchParams.has("v") ? "?v=" + u.searchParams.get("v") : ""); } catch { return s.location; }
 };
-const titleOf = (s) => s.streamer || site(s);
-const getSources = async () => JSON.parse(await get("/api/sources"));
+const titleOf = (s) => s.streamer || s.find?.streamer || s.find?.channel || site(s);
+const lengthOf = (s) => s.duration ?? s.find?.duration;
+// 웹에서 시킨 것이 나중에 시킨 순으로 먼저, 그다음이 MCP로 넣은 것. 막 시킨 것은 아직 /api/sources에 없다.
+async function getSources() {
+  const [list, all] = (await Promise.all([get("/api/sources"), get("/api/finds")])).map((x) => JSON.parse(x));
+  const known = new Map(list.map((s) => [s.id, s]));
+  const asked = all.map((find) => ({ ...(known.get(find.source) ?? blankSource(find)), find }));
+  return [...asked, ...list.filter((s) => !all.some((f) => f.source === s.id))];
+}
+const blankSource = (find) => ({ id: find.source, streamer: null, location: find.location, kind: find.kind, raw: false, duration: null, candidates: null });
 
 $("source").append(icon("down", 16));
 const sourceMenu = menuOn($("source"), async (menu) => {
   let list;
   try { list = await getSources(); } catch (e) { menu.append(el("p", { className: "bad" }, e.message)); return; }
-  menu.replaceChildren(...list.map((s) => {
-    const about = [s.streamer && site(s), s.raw ? s.duration != null && clock(s.duration) : "raw 아직 없음", s.raw && `${s.candidates}개`];
+  const add = el("button", { className: "mi link", onclick: () => { sourceMenu.hidePopover(); openNew(); } }, "+ source 넣기");
+  menu.replaceChildren(add, ...list.map((s) => {
+    const how = { running: "찾는 중", stopped: "멈춤" }[s.find?.state] ?? (s.raw ? `${s.candidates}개` : "raw 아직 없음");
+    const about = [titleOf(s) !== site(s) && site(s), lengthOf(s) != null && clock(lengthOf(s)), how];
     const b = el("button", { className: "mi", "aria-checked": s.id === src?.id, role: "menuitemradio" },
       el("span", {}, titleOf(s), el("small", {}, about.filter(Boolean).join(" · "))), icon("tick", 16));
     b.onclick = () => { sourceMenu.hidePopover(); openSource(s); };
@@ -559,33 +667,312 @@ sourceMenu.id = "sources";
 $("source").after(sourceMenu);
 
 async function openSource(s) {
-  src = { ...s, title: titleOf(s), cands: [], total: s.duration };
+  const mine = src = { ...s, find: s.find ?? null, title: titleOf(s), cands: [], total: lengthOf(s) };
+  $("new").hidden = true;
+  $("head").hidden = $("view").hidden = false;
   cols = [];
+  cues = [];
+  cue = null;
+  $("cues").replaceChildren();
   now = { t: 0, name: "" };
   $("title").textContent = src.title;
-  $("total").textContent = s.duration != null ? clock(s.duration) : "";
+  $("total").textContent = src.total != null ? clock(src.total) : "";
   retried = false;
-  const mine = src;
+  readAt = 0;
   for (const t of tabs) { t.good = null; t.err = null; }
+  paintSpot();
   paintAll();
+  paintFind();
   loadVideo(mine);
   loadCues(mine).catch(() => {});  // transcript가 없으면 자막만 비운다
-  if (s.raw) {
-    try {
-      const [text, columns] = await Promise.all([get("/api/raw", { source: s.id }), get("/api/columns", { source: s.id })]);
-      if (mine !== src) return;
-      src.text = text;
-      src.node = parse(text);
-      cols = JSON.parse(columns);
-      src.cands = (child(src.node, "candidates")?.kids ?? []).map((c) => ({ name: plain(child(c, "name")), start: plain(child(c, "start")), end: plain(child(c, "end")) }))
+  if (mine.find) { soon(); if (mine.find.state === "stopped") checkClaude(); }
+  if (s.raw) await grow(mine);
+}
+
+// raw를 읽는다. 찾는 동안에는 몇 초마다 다시 불러, 바뀌었으면 보던 것을 그대로 두고 늘어난 것만 더한다.
+async function grow(s) {
+  s.more = true;
+  if (s.growing) return;  // 도는 것이 한 번 더 본다
+  s.growing = true;
+  try {
+    while (s.more && s === src) {
+      s.more = false;
+      const text = await get("/api/raw", { source: s.id });
+      if (text === s.text) continue;
+      const columns = JSON.parse(await get("/api/columns", { source: s.id }));
+      if (s !== src) return;
+      Object.assign(s, { raw: true, text, node: parse(text), error: null, grown: !!s.node });
+      cols = columns;
+      s.cands = (child(s.node, "candidates")?.kids ?? []).map((c) => ({ name: plain(child(c, "name")), start: plain(child(c, "start")), end: plain(child(c, "end")) }))
         .filter((c) => typeof c.start === "number");
-    } catch (e) {
-      if (mine !== src) return;
-      src.error = e.message;
+      paintAll();
+      // 고치는 중인 filter는 곧 새 raw로 돌 테니 치던 것을 끊지 않는다
+      for (const t of [at, ...tabs.filter((x) => x !== at)]) if (t && !(t.dirty && t.timer)) await change(t, "run", 0);
     }
+  } catch (e) {
+    if (s.raw && !s.node) s.error = e.message;  // 찾는 중이면 다음 번에 다시 읽는다
+    if (s === src) paintAll();
+  } finally { s.growing = false; }
+}
+
+// 웹에서 시킨 찾기(docs/web-find.md). 상태는 서버에 있고 화면은 물어보기만 한다. 창을 닫았다 열어도 같다.
+
+let finds = [];       // 시킨 찾기 전부
+let claude = null;    // Claude Code의 상태: missing, logged_out, ready. 아직 모르면 null
+let checking = false, turn = 0, beating = null, readAt = 0;
+let gone = false;     // konuri web이 답하지 않는다
+let stopping = false;
+const high = new Map();  // source마다 가장 멀리 간 진행. 이어서 찾은 직후 잠깐 0이 와도 막대가 뒤로 가지 않게 한다
+const runningNow = () => finds.find((f) => f.state === "running");
+
+async function beat() {
+  const mine = turn, s = src;
+  try {
+    const all = JSON.parse(await get("/api/finds"));
+    const known = s && all.find((f) => f.source === s.id);
+    const got = known && JSON.parse(await get("/api/find", { source: s.id }));
+    if (mine !== turn) return;  // 묻는 사이에 단추를 눌렀다. 옛 답이다
+    gone = false;
+    finds = all;
+    if (got && s === src) follow(s, got);
+  } catch (e) { gone = !!e.offline; } finally {
+    paintFind();
+    if (!$("new").hidden) paintAct();
+    clearTimeout(beating);
+    beating = setTimeout(beat, runningNow() ? 1000 : 5000);
   }
+}
+const soon = () => { clearTimeout(beating); beating = setTimeout(beat, 0); };
+
+function follow(s, got) {
+  const was = s.find;
+  s.find = got;
+  if (s !== src) return;
+  if (was?.state !== "running" && got.state !== "running") return;
+  if (got.state === "stopped") checkClaude();
+  const ended = got.state !== "running", heard = got.stage === "read" && was?.stage !== "read";
+  if (!ended && !heard && Date.now() - readAt < 3000) return;  // raw는 3초마다 다시 만들어진다
+  readAt = Date.now();
+  if (how?.early) loadVideo(s);
+  if (got.candidates) grow(s);
+  loadCues(s, !ended && !heard).catch(() => {});
+}
+
+async function checkClaude() {
+  checking = true;
+  try { claude = JSON.parse(await post("/api/ready", {})).state; } catch { claude ??= "ready"; /* 모르면 눌러 보게 둔다. 서버가 다시 본다 */ }
+  checking = false;
+  paintFind();
+  paintAct();
+}
+
+// 시작, 멈추기, 이어서 찾기. 서버가 거절하면 그 까닭에 맞게 화면을 고친다.
+async function ask(path, body) {
+  turn++;
+  try {
+    const got = JSON.parse(await post(path, body));
+    finds = [got, ...finds.filter((f) => f.source !== got.source)];
+    return got;
+  } catch (e) {
+    if (e.code === "missing" || e.code === "logged_out") claude = e.code;
+    else if (e.code === "busy") finds = JSON.parse(await get("/api/finds").catch(() => "[]"));
+    if (!e.code || e.code === "busy" && !runningNow()) throw e;
+    return null;
+  } finally { turn++; soon(); }
+}
+
+function whenFree(at) {  // 한도가 풀리는 때. 오늘이 아니면 날짜도
+  const when = new Date(at * 1000), day = when.toDateString() !== new Date().toDateString();
+  return when.toLocaleString("ko-KR", { ...(day && { month: "long", day: "numeric" }), hour: "numeric", minute: "2-digit" });
+}
+function whyStopped(f) {
+  if (f.reason === "limit") return !f.resets_at ? "사용 한도가 다 됐어요." : f.resets_at * 1000 > Date.now() ? `사용 한도가 다 됐어요. ${whenFree(f.resets_at)}에 풀려요.` : "사용 한도가 다 돼서 멈췄어요.";
+  if (f.reason === "closed") return "konuri web이 꺼져서 멈췄어요.";
+  return f.reason === "failed" ? `문제가 생겨서 멈췄어요. ${(f.error ?? "").trim().split("\n")[0]}` : "멈췄어요";
+}
+
+function paintFind() {
+  const f = src?.find;
+  $("find").hidden = !f || f.state === "done" || !f.stage;
+  if ($("find").hidden) return;
+  const on = f.state === "running" && !gone, far = high.get(f.source) ?? { heard: 0, bar: 0 };
+  const p = f.pieces, read = p ? p.read / p.total : 0;
+  far.heard = Math.max(far.heard, f.transcribed ?? 0);
+  // 서버는 전체 진행을 주지 않는다. 받아쓰기와 읽기를 반씩으로 어림하고, 마무리할 자리를 조금 남긴다
+  far.bar = Math.max(far.bar, f.stage === "fetch" ? .02 : f.stage === "transcribe" ? .04 + .44 * far.heard : .48 + .48 * read);
+  high.set(f.source, far);
+  $("track").className = on ? "" : "off";
+  $("track").firstChild.style.width = far.bar * 100 + "%";
+
+  const now = { fetch: 0, transcribe: 1, read: 2 }[f.stage];
+  const names = ["영상 받기" + (now === 0 && f.fetched ? ` ${Math.round(f.fetched / 1e6)}MB` : ""), "받아쓰기" + (now === 1 ? ` ${Math.round(far.heard * 100)}%` : ""),
+    "읽고 고르기" + (p ? p.read < p.total ? ` ${p.read}/${p.total}` : " 마무리" : "")];
+  $("steps").hidden = !on;
+  $("steps").replaceChildren(...(on ? names.map((text, i) => {
+    const row = el("span", { className: i === now || i === 2 && f.candidates > 0 ? "now" : "" }, ...(i < now ? [icon("tick", 14)] : []), text);
+    if (i < now) row.append(el("span", { className: "sr" }, "끝남"));
+    return row;
+  }) : []));
+
+  const other = runningNow(), b = $("findgo");
+  let why = "", does = null;  // [단추의 글, 하는 일]
+  if (gone) why = "konuri web이 꺼져서 멈췄어요.";
+  else if (on) does = [stopping ? "멈추는 중…" : "멈추기", stopFind];
+  else if (claude === "logged_out" || claude === "missing") {
+    why = claude === "missing" ? "Claude Code가 필요해요. 이 컴퓨터에 설치하고 로그인해 주세요." : "Claude Code에 로그인해 주세요. 터미널에서 claude auth login을 실행하면 돼요.";
+    does = [checking ? "확인하는 중…" : "다시 확인", recheck];
+  } else if (other && other.source !== f.source) {
+    why = "멈췄어요. 지금은 다른 source를 찾고 있어요.";
+    does = ["보러 가기", () => seeFind(other)];
+  } else {
+    why = src.refused ?? whyStopped(f);
+    does = ["이어서 찾기", () => resumeFind(src)];
+  }
+  $("why").hidden = on;
+  if ($("why").textContent !== why) $("why").textContent = $("why").title = why;  // 같은 글을 다시 읽어 주지 않게
+  b.hidden = !does;
+  b.classList.toggle("go", !on);
+  b.disabled = stopping || checking && does?.[1] === recheck;
+  if (does) [b.textContent, b.onclick] = does;
+}
+function recheck() { const done = checkClaude(); paintFind(); paintAct(); return done; }
+
+async function stopFind() {
+  const s = src;
+  stopping = true;
+  paintFind();
+  try { const got = await ask("/api/find/stop", { source: s.id }); if (got) follow(s, got); } catch { /* 다음 물음이 지금 상태를 보여 준다 */ }
+  stopping = false;
+  paintFind();
+}
+
+async function resumeFind(s) {
+  $("findgo").disabled = true;
+  s.refused = null;
+  try {
+    const got = await ask("/api/find/resume", { source: s.id });
+    if (got) { s.find = got; readAt = 0; }
+    else if (!s.find) s.refused = runningNow() ? "지금은 다른 source를 찾고 있어요." : "Claude Code를 설치하고 로그인한 뒤 다시 눌러 주세요.";
+  } catch (e) { s.refused = e.message; }
+  if (s !== src) return;
   paintAll();
-  if (src.node) for (const t of [at, ...tabs.filter((x) => x !== at)]) if (t) await change(t, "run", 0);
+  paintFind();
+}
+
+async function seeFind(find) {
+  const s = (await getSources()).find((x) => x.id === find.source);
+  if (s) openSource(s);
+}
+
+// source 넣기
+
+const cost = () => ["방송 하나에 Claude 사용량이 13~28달러어치쯤 들어요.", el("br"), "구독이면 한도에서 빠져요."];
+let looked = null;    // 살펴본 것: /api/look이 준 것에 이미 넣은 source면 had
+let looking = 0, starting = false, typing = null;
+
+function openNew() {
+  if (playing()) video.pause();
+  if (frame()) { frame().remove(); $("play").hidden = false; paintPlayed(); }
+  $("head").hidden = $("view").hidden = true;
+  $("new").hidden = false;
+  $("back").hidden = !src;
+  document.title = "source 넣기 · konuri";
+  $("link").value = $("who").value = "";
+  lookAt("");
+  checkClaude();
+  soon();
+}
+$("back").onclick = () => { $("new").hidden = true; $("head").hidden = $("view").hidden = false; paintAll(); };
+
+const NOT_LINK = "방송 링크가 아니에요. 주소를 통째로 붙여 넣어 주세요.";
+const isPath = (text) => /^[/~]/.test(text);
+function whyNot(message, path) {
+  if (/로그인해야|sign in|log in|members-only/i.test(message)) return "로그인해야 볼 수 있는 방송이라 가져올 수 없어요. 영상 파일이 있으면 파일로 넣어 주세요.";
+  if (path) return message;
+  if (/쓸 수 없는 글자|가져올 수 없는/.test(message)) return NOT_LINK;
+  if (/에 없는 원고/.test(message)) return "없는 방송이에요. 주소를 다시 확인해 주세요.";
+  if (/열 수 없어요|받지 못했어요/.test(message)) return "이 주소에서 방송을 찾지 못했어요. 주소와 인터넷 연결을 확인해 주세요.";  // 뒤에 붙는 글은 영어이거나 길다
+  return message;
+}
+
+// 넣은 것이 무엇인지 살펴본다. 링크든 파일 경로든 같은 칸으로 받는다.
+async function lookAt(text) {
+  const mine = ++looking;
+  looked = null;
+  const place = /^[\w-]+(\.[\w-]+)+\//.test(text) ? "https://" + text : text, path = isPath(place);
+  const show = (busy, bad = "") => {
+    $("badlink").hidden = !bad;
+    $("badlink").textContent = bad;
+    $("card").hidden = !busy && !looked;
+    if (busy) $("card").setAttribute("aria-label", "살펴보는 중"); else $("card").removeAttribute("aria-label");
+    $("card").replaceChildren(...(busy ? [el("i"), el("i")] : looked ? [el("b", {}, looked.title),
+      [looked.streamer, looked.duration != null && clock(looked.duration)].filter(Boolean).join(" · ")] : []));
+    $("who").hidden = looked?.kind !== "file" || !!looked.had;
+    paintAct();
+  };
+  if (!text) return show(false);
+  if (!path && !/^https?:\/\/\S+\.\S+/i.test(place)) return show(false, NOT_LINK);
+  show(true);
+  try {
+    const got = JSON.parse(await post("/api/look", { location: place }));
+    const had = (await getSources()).find((s) => s.id === got.source);
+    if (mine !== looking) return;
+    looked = { ...got, had };
+    show(false);
+  } catch (e) { if (mine === looking) show(false, whyNot(e.message, path)); }
+}
+$("link").oninput = () => {
+  clearTimeout(typing);
+  looking++;  // 살펴보던 것은 버린다
+  const text = $("link").value.trim();
+  if (looked || !text) lookAt("");
+  if (text) typing = setTimeout(() => lookAt(text), 400);
+};
+$("link").onkeydown = $("who").onkeydown = (e) => { if (e.key === "Enter" && !e.isComposing) $("act").querySelector(".big:enabled")?.click(); };
+$("pick").onclick = async () => {
+  $("pick").disabled = true;
+  try {
+    const { path } = JSON.parse(await post("/api/pick", {}));
+    if (path) { clearTimeout(typing); $("link").value = $("who").value = ""; await lookAt(path); }
+  } catch (e) {
+    $("badlink").hidden = false;
+    $("badlink").textContent = e.code === "unsupported" ? "파일 고르는 창은 맥에서만 떠요. 왼쪽 칸에 영상 파일의 전체 경로를 붙여 넣어 주세요." : e.message;
+  }
+  $("pick").disabled = false;
+};
+
+let acted = "";  // 지금 그려 둔 모습. 같으면 다시 그리지 않아 누르던 단추가 사라지지 않는다
+function paintAct() {
+  const other = runningNow(), had = looked?.had;
+  const is = had ? "had" : claude === "missing" || claude === "logged_out" ? claude : !looked || !claude ? "" : other ? "busy" : "go";
+  const key = [is, looked?.source, other?.source, checking, starting].join();
+  if (key === acted && $("act").hasChildNodes() === !!is) return;
+  acted = key;
+  const row = (button, ...text) => [el("div", { className: "act" }, button, el("span", {}, ...text))];
+  const big = (text, onclick, disabled = false) => el("button", { className: "big", onclick, disabled }, text);
+  const again = el("button", { className: "link", onclick: recheck, disabled: checking }, checking ? "확인하는 중…" : "다시 확인");
+  $("act").replaceChildren(...{
+    "": () => [],
+    had: () => row(big("열기", () => openSource(had)), "이미 넣은 source예요."),
+    go: () => row(big("찾기", startFind, starting), ...cost()),
+    busy: () => row(big("찾기", null, true), "다른 source를 찾고 있어요. 한 번에 하나만 찾아요.", el("br"), el("button", { className: "link", onclick: () => seeFind(other) }, "보러 가기")),
+    missing: () => [el("div", { className: "need", role: "alert" }, el("b", {}, "Claude Code가 필요해요"), el("p", {}, "이 컴퓨터에 설치하고 로그인해 주세요."),
+      el("a", { href: "https://code.claude.com/docs", target: "_blank", rel: "noopener" }, "설치 방법"), again)],
+    logged_out: () => [el("div", { className: "need", role: "alert" }, el("b", {}, "Claude Code에 로그인해 주세요"),
+      el("p", {}, "터미널에서 ", el("code", {}, "claude auth login"), "을 실행하면 돼요."), again)],
+  }[is]());
+}
+
+async function startFind() {
+  if (starting) return;
+  starting = true;
+  paintAct();
+  let find = null;
+  try { find = await ask("/api/find/start", { location: looked.location, streamer: looked.kind === "file" ? $("who").value.trim() : "" }); }
+  catch (e) { $("badlink").hidden = false; $("badlink").textContent = e.message; }
+  starting = false;
+  if (find) return openSource({ ...blankSource(find), find });
+  paintAct();
 }
 
 // filter 탭. 하나가 filters/<이름>.sql 하나다.
@@ -626,12 +1013,14 @@ function change(t, kind, wait = kind === "sql" ? 500 : 300) {
 // 기다리는 바꿈을 끝까지 반영한다. 복사와 파일로 저장은 이것을 기다린 뒤에 해서 고치기 전 것을 가져가지 않는다.
 function settle(t) {
   clearTimeout(t.timer);
+  t.timer = null;
   return t.job = (t.job ?? Promise.resolve()).then(() => work(t));
 }
 
 async function work(t) {
   while (t.dirty && src?.node) {
-    const kind = t.dirty, v = t.v, s = src;
+    // 틀려서 못 읽은 SQL은 다시 돌릴 때도 처음부터 읽는다. 안 그러면 옛 조건이 새 SQL의 것인 줄 안다
+    const kind = t.dirty === "run" ? t.redo ?? "run" : t.dirty, v = t.v, s = src;
     const moved = () => {  // 도는 사이에 또 바뀌었으면 처음부터. 아직 반영 못 한 고침은 잃지 않는다
       if (v === t.v && s === src) return false;
       if (!t.dirty || t.dirty === "run") t.dirty = kind;
@@ -654,14 +1043,15 @@ async function work(t) {
       const text = await post("/api/preview", { source: s.id, name: next, sql: t.sql });
       if (moved()) continue;
       if (read) adopt(t, read);
-      t.err = null;
-      t.good = { text, node: parse(text) };
+      t.err = t.redo = null;
+      t.good = { text, node: parse(text), grown: kind === "run" };
       t.good.kept = child(child(t.good.node, "counts"), "kept").lit;
       if (t.edited) await save(t, next);
       if (moved()) continue;
     } catch (e) {
       if (moved()) continue;
       t.err = e.message;
+      if (kind !== "run") t.redo = kind;
     }
     if (t === at) paintAll(); else paintTabs();
   }
@@ -708,9 +1098,9 @@ async function save(t, name) {
 async function rename(t, typed) {
   const name = fileName(typed);
   if (!name || name === t.name) return paintTabs();
-  await settle(t);
-  const was = { name: t.name, auto: t.auto };
-  t.job = (async () => {
+  settle(t);
+  await (t.job = t.job.then(async () => {
+    const was = { name: t.name, auto: t.auto };
     t.auto = false;
     if (t.base === null) t.name = name;
     const sql = t.err ? t.base ?? t.sql : t.sql;  // 틀린 SQL은 저장하지 않는다
@@ -722,8 +1112,7 @@ async function rename(t, typed) {
       if (e.sql !== undefined) t.clash = e.sql;
       t.note = e.message;
     }
-  })();
-  await t.job;
+  }));
   paintAll();
   change(t, "run", 0);
 }
@@ -765,17 +1154,25 @@ window.onbeforeunload = (e) => { if (tabs.some((t) => t.edited && !t.err)) e.pre
 // 탭 줄
 
 let naming = null;
+let tabKey = [], tabCounts = [];
 const labelOf = (t) => t.name ?? (t.code ? "SQL filter" : label(t.tree));
 
 function paintTabs() {
-  const box = $("tabs"), tab = (t, text, n) => {
-    const b = el("button", { "aria-pressed": t === at }, text, el("small", {}, n ?? ""));
+  const countOf = (t) => (t ? t.good?.kept : src?.node && child(src.node, "candidates")?.kids.length) ?? "";
+  const key = [at, naming, ...tabs, ...tabs.map(labelOf)];
+  if (key.length === tabKey.length && key.every((x, i) => x === tabKey[i])) {  // 수만 달라졌으면 열린 목록과 치던 이름을 건드리지 않는다
+    for (const [t, small] of tabCounts) small.textContent = countOf(t);
+    return;
+  }
+  const counts = [], box = $("tabs"), tab = (t, text) => {
+    const small = el("small", {}, countOf(t)), b = el("button", { "aria-pressed": t === at }, text, small);
+    counts.push([t, small]);
     b.onclick = (e) => { if (t && e.detail === 2) startNaming(t); else if (t !== at) pick(t); };
     if (t) b.onkeydown = (e) => { if (e.key === "F2") startNaming(t); };
     return el("span", { className: "tab" + (t === at ? " on" : "") }, b);
   };
   if (naming && document.activeElement?.closest("#tabs input")) return;  // 이름을 치는 동안은 그대로 둔다
-  const raw = tab(null, "raw", src?.node ? src.cands.length && child(src.node, "candidates").kids.length : null);
+  const raw = tab(null, "raw");
   const rest = tabs.map((t) => {
     if (t === naming) {
       const input = el("input", { className: "in", value: labelOf(t), "aria-label": "filter 이름", style: "width: 200px; height: 32px" });
@@ -784,11 +1181,13 @@ function paintTabs() {
       input.onkeydown = (e) => { if (e.isComposing) return; if (e.key === "Enter") done(true); if (e.key === "Escape") done(false); };
       return el("span", { className: "tab on" }, input);
     }
-    const one = tab(t, labelOf(t), t.good && t.good.kept);
+    const one = tab(t, labelOf(t));
     if (t === at) one.append(el("button", { className: "sm", "aria-label": "이 filter 닫기", onclick: () => closeTab(t) }, icon("x")));
     return one;
   });
   box.replaceChildren(raw, ...rest, plus, plusMenu);
+  tabKey = key;
+  tabCounts = counts;
 }
 function startNaming(t) { naming = t; at = t; paintAll(); const i = $("tabs").querySelector("input"); i.focus(); i.select(); }
 
@@ -981,8 +1380,9 @@ $("fresh").onclick = () => { $("panel").hidePopover(); addTab(); };  // 저장�
 // 전체 그리기
 
 let shown = null;  // 지금 그려 둔 JSON
+let drawn = null;  // 그것을 그린 자리: {src, at, root}
 function paintAll() {
-  document.title = src ? `${src.title} · konuri` : "konuri";
+  if ($("new").hidden) document.title = src ? `${src.title} · konuri` : "konuri";
   paintTabs();
   $("bar").hidden = !at;
   $("write").hidden = !at;
@@ -995,16 +1395,29 @@ function paintAll() {
   if (view && view.node === shown) return;
   if (at && !view && src?.node && !at.err) return;  // 처음 도는 동안은 보던 것을 둔다
   shown = view?.node ?? null;
+  if (view?.grown && drawn?.src === src && drawn.at === at) {  // 같은 것을 다시 만들었다. 보던 자리에서 달라진 것만 고친다
+    let done = false;
+    hold(() => { done = drawn.root.update(view.node, false); });
+    if (done) return paintPlayed();
+  }
   $("json").scrollTop = 0;
   const first = child(view?.node, "candidates")?.kids[0], spot = first?.kids && spotOf(first);
   if (spot) look(spot);
-  if (view) return $("json").replaceChildren(draw(view.node, { key: null, d: 0, tail: false, spot: null, role: "root" }));
-  const why = !src ? "" : src.error ?? (src.raw ? at ? "" : "읽는 중…" : "이 source는 raw가 아직 없어요. agent에게 raw를 만들어 달라고 한 뒤 다시 열어 주세요.");
-  $("json").replaceChildren(el("p", {}, why));
+  drawn = null;
+  if (view) {
+    drawn = { src, at, root: draw(view.node, { key: null, d: 0, tail: false, spot: null, role: "root" }) };
+    return $("json").replaceChildren(drawn.root);
+  }
+  $("json").replaceChildren(...(!src || src.find && !src.error ? [] : src.error ?? src.raw ? [el("p", {}, src.error ?? (at ? "" : "읽는 중…"))] : noRaw(src)));
+}
+// MCP로 넣었는데 raw가 아직 없다. 터미널의 agent가 찾는 중일 수도 있어서 저절로 잇지 않는다.
+function noRaw(s) {
+  return [el("p", {}, "raw가 아직 없어요. 다른 데서 찾고 있지 않으면 여기서 이어서 찾을 수 있어요.\n", ...cost()),
+    el("p", {}, el("button", { className: "link", onclick: () => resumeFind(s) }, "이어서 찾기"), s.refused ? el("span", { className: "bad" }, "  " + s.refused) : "")];
 }
 // 조건을 만지는 동안(값 칸에 치거나 목록이 열려 있을 때)은 다시 그리지 않는다. 치던 자리를 놓친다.
 function paintRulesIfIdle() {
-  if (!$("panel").contains(document.activeElement) || document.activeElement === $("sql") || painted !== at) paintRules();
+  if (!$("panel").contains(document.activeElement) && !$("panel").querySelector(":popover-open") || document.activeElement === $("sql") || painted !== at) paintRules();
   else paintPill();
   painted = at;
 }
@@ -1047,8 +1460,9 @@ $("write").onclick = async () => {
 
 paintAll();
 getSources().then((list) => {
-  if (list.length) return openSource(list[0]);
-  $("json").replaceChildren(el("p", {}, "작업 폴더에 source가 없어요. agent에게 source를 넣어 달라고 해 주세요."));
+  if (!list.length) return openNew();
+  openSource(list[0]);
+  soon();
 }).catch((e) => $("json").replaceChildren(el("p", { className: "bad" }, e.message)));
 </script>
 </body>

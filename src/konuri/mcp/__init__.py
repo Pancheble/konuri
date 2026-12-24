@@ -3,6 +3,7 @@
 import argparse
 import functools
 import sys
+import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
@@ -10,11 +11,14 @@ from typing import Any
 from mcp.server.mcpserver import Image, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
-from konuri.contract import LineRange
+from konuri.contract import Job, JobState, LineRange
 from konuri.materials import FileFetcher
 from konuri.materials.asr import MODELS, SpeechEngine
 from konuri.materials.url import ChzzkFetcher, SoopFetcher, UrlFetcher
 from konuri.runtime import CAPTURE_LIMIT, PAST_CLIPS, PIECE_TOKENS, Runtime
+
+STATUS_WAIT = 60.0
+"""소리를 받는 동안 job_status가 답을 미루는 시간(초)."""
 
 # 아직 런타임에 없는 동작. 절차는 "도구 목록에 있으면 쓰고 없으면 건너뛴다"로 말한다.
 NOT_YET: tuple[str, ...] = ()
@@ -301,9 +305,25 @@ def build_server(runtime: Runtime) -> MCPServer:
     절차는 프롬프트 make_raw로 주고, 프롬프트를 안 띄우는 에이전트도 보도록 서버 안내에도 넣는다.
     """
     server = MCPServer("konuri", instructions=PROCEDURE)
+
+    @functools.wraps(runtime.job_status)
+    def job_status(job_id: str) -> Job:
+        # 소리를 받는 동안에는 agent가 할 일이 없다. 바로 답하면 되풀이해 묻다가 다 받기 전에 끝내 버리고,
+        # 화면 없이 띄운 때(ADR-0023)는 받던 것까지 끊긴다. 단계가 바뀌거나 STATUS_WAIT가 지나면 답한다.
+        deadline = time.monotonic() + STATUS_WAIT
+        while True:
+            job = runtime.job_status(job_id)
+            fetching = job.state in (JobState.QUEUED, JobState.RUNNING) and job.step in (
+                "기다리는 중",
+                "소리 뽑기",
+            )
+            if not fetching or time.monotonic() >= deadline:
+                return job
+            time.sleep(0.5)
+
     for action in (
         runtime.add_source,
-        runtime.job_status,
+        job_status,
         runtime.read_piece,
         runtime.claim_piece,
         runtime.read_lines,

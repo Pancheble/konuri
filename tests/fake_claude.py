@@ -75,8 +75,10 @@ def main(here: Path) -> int:
     )
     location = prompt.rsplit("이 원고로 raw를 만들어 줘: ", 1)[1].split(" 스트리머는 ")[0]
     sid = wait_done(rt, rt.add_source(location).id).source_id
+    # 읽다 끊긴 조각부터 넘겨받는다(절차의 0장). 안 그러면 맡은 채로 남아 끝까지 읽은 것이 되지 않는다
+    left = [r.piece for r in rt.read_progress(sid).reading]
     for _ in range(plan["pieces"]):
-        claim = rt.claim_piece(sid, "가짜")
+        claim = rt.claim_piece(sid, "가짜", left.pop() if left else None)
         if claim.piece is None:
             break
         lines = LineRange(claim.piece.lines[0].number, claim.piece.lines[-1].number)

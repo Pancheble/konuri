@@ -32,6 +32,7 @@ POST는 `Content-Type: application/json`이어야 하고 보낼 것이 없어도
 | `resets_at` | `limit`일 때 풀리는 때(유닉스 초). 모르면 `null` |
 | `started_at`, `ended_at` | 이번에 시작하고 끝난 때(ISO 8601, UTC) |
 | `stage` | `fetch`(영상 받기), `transcribe`(받아쓰기), `read`(읽고 고르기) |
+| `fetched` | `fetch`일 때 지금까지 받은 크기(바이트). 전체 크기는 모른다. 파일 source이거나 아직 받은 것이 없으면 `null` |
 | `transcribed` | 받아쓰기 진행 0~1. 시작 전이면 `null`. 이어서 찾은 직후에는 잠깐 0으로 보였다가 하던 자리로 돌아올 수 있다 |
 | `pieces` | `{read, total}`: 다 읽은 piece와 전체. 받아쓰기가 끝나야 나온다(그 전에는 `null`) |
 | `candidates` | 지금까지 쌓인 candidate 수. 받아쓰는 동안에도 늘어난다 |
