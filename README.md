@@ -2,6 +2,12 @@
 
 editor가 source에서 highlight를 찾도록 돕는 runtime과 MCP. 무엇을 만드는지는 `docs/prd/`, 말은 `GLOSSARY.md`에 있어요.
 
+## 되는 곳과 드는 양
+
+- **되는 곳**: 맥에서 써 봤어요. 리눅스는 테스트만 돌려 봤고 실제 source로는 써 보지 않았어요. **윈도우는 아직 안 돼요.** 파일 잠금에 `fcntl`을 쓰는데 맥과 리눅스에만 있어서요.
+- **드는 양**: 5.3시간과 7.8시간짜리 원고를 Claude Code로 나눠 읽었을 때 API 정가로 13~28달러어치가 들었어요(Opus 5.5로 잰 값, 받아쓰기 빼고). 방송마다 달라요. 구독이면 돈이 따로 나가지 않고 사용 한도에서 빠져요. 한도(5시간)에 걸려 끊긴 실행도 있었어요.
+- **시간과 디스크**: 받아쓰기 시간과 모델 크기는 아래 "Claude Code에 연결하기"의 목록에 있어요.
+
 ## Claude Code에 연결하기
 
 runtime은 editor 컴퓨터에서 돌고, Claude Code가 MCP(stdio)로 띄워요. [uv](https://docs.astral.sh/uv/)가 있어야 해요.
