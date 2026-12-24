@@ -4,6 +4,8 @@
 
 > 2026-12-24 바뀜: 웹에 영상 재생기를 넣는다(#145, 주인 결정). JSON 줄에 마우스를 올리면 옆의 영상이 그 장면으로 따라가는 화면을 골랐다. 영상은 플랫폼에서 바로 틀고 컴퓨터에 받아 두지 않는다. 영상을 자르거나 내보내지 않는 것은 그대로다([화면 구성](../design/145-raw-view/README.md)).
 
+> 2026-12-24 바뀜: "안 하는 것"에서 source를 넣고 찾기를 돌리는 것을 뺀다(#150, 주인 결정). 웹이 editor의 Claude Code를 띄운다([ADR-0023](0023-web-launches-the-editors-claude-code.md)). runtime이 모델을 부르지 않는 것과 candidate를 웹에서 고치지 않는 것은 그대로다.
+
 [ADR-0016](0016-konuri-stops-at-the-digest-document.md)은 웹 화면을 만들지 않기로 했다. 그때는 보여 줄 내용과 모양이 정해지지 않은 채 화면부터 만들게 된다는 것이 까닭이었다. 3단계에서 보여 줄 것이 정해졌다. filter의 결과다([ADR-0020](0020-konuri-stops-at-the-filter-result.md)). 주인이 filter 다음에 konuri의 GUI 같은 간단한 웹을 하나 만들기로 했다(2026-12-21 주인 결정). filter만 하고 끝내면 코드를 안 짜는 editor는 여전히 볼 것이 없다.
 
 웹은 runtime 안이 아니라 결과를 받는 쪽이다. 구성 요소 `web`으로 따로 두고, runtime의 공개 인터페이스만 부른다.

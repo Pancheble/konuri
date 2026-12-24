@@ -1,5 +1,7 @@
 # 판단은 연결한 에이전트가 하고 런타임은 모델을 부르지 않는다
 
+> 2026-12-24 더함: runtime이 모델을 부르지 않는 것은 그대로다. 다만 editor가 터미널에서만 켜던 agent를 `konuri web`도 켤 수 있다. editor의 컴퓨터에 깔린 Claude Code를 editor의 로그인으로 띄운다([ADR-0023](0023-web-launches-the-editors-claude-code.md)). 아래는 처음 정한 그대로 둔다.
+
 원고를 읽고 하이라이트를 고르는 일은 편집자가 MCP로 연결한 에이전트(Claude Code, Codex 등)가 한다. 런타임은 재료를 준비해 조각으로 내주고 정리와 메모리를 보관할 뿐, 모델을 직접 부르지 않는다. 편집자가 이미 내는 구독만으로 쓸 수 있고 API 키와 모델 비용이 들지 않기 때문이다.
 
 ## Considered Options
