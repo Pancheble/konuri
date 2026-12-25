@@ -41,6 +41,8 @@ def main(here: Path) -> int:
     from konuri.materials import FileFetcher
     from konuri.runtime import Runtime
 
+    if plan.get("err"):  # 까닭의 글(.err)로 남는 것
+        print(plan["err"], file=sys.stderr, flush=True)
     prompt = sys.stdin.read()
     config = json.loads(args[args.index("--mcp-config") + 1])["mcpServers"]["konuri"]["args"]
     # SIGTERM을 듣지 않는 자식

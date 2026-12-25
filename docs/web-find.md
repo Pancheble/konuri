@@ -41,3 +41,11 @@ POST는 `Content-Type: application/json`이어야 하고 보낼 것이 없어도
 - `pieces`가 다 찬 뒤에도 요약 나무, 견주기, memory 정리가 남아 몇 분 더 `running`이다.
 - candidate가 바뀌면 3초 안에 `raw.json`을 다시 만든다. 화면은 `/api/raw`로 읽는다.
 - `konuri web`이 강제로 죽었다 켜지면 돌던 찾기는 `stopped`, `closed`로 바뀐다. 저절로 다시 시작하지 않는다.
+
+## 기록과 끝난 까닭
+
+- `find/<source id>.jsonl`(Claude Code의 기록)과 `.err`(까닭의 글)는 띄울 때마다 뒤에 이어 쓴다. 이어서 찾아도 앞 구간의 줄을 지우지 않는다. 그래서 파일은 계속 커진다.
+- 구간은 한 번 띄운 것이다. 구간의 시작은 `{"type": "system", "subtype": "init"}` 줄이다. Claude Code가 띄울 때 쓰는 줄이고 가짜 claude도 같게 쓴다. 실제 기록에서 확인하지는 않았다.
+- 끝난 까닭(`state`, `reason`, `error`)은 이번 구간의 줄만 본다: 마지막 `result`, 마지막 `rate_limit_event`, `.err`에서 이번 구간이 쓴 부분. 앞 구간의 한도나 오류가 이번 찾기의 `reason`이나 `error`가 되지 않는다.
+- 정가는 `result` 줄의 `total_cost_usd`다. 한 구간에 `result`가 여러 번 나오면 그 구간의 `total_cost_usd`는 누적값이고 마지막 것을 읽는다. 전체 정가는 구간마다 읽은 값을 더해서 구한다.
+- 한계: 강제로 꺼진 구간은 `result`가 없어서 정가가 안 남는다. 그 구간의 값은 0이 아니라 모르는 값이다. 멈추기로 끝난 구간에 `result`가 남는지는 실제 기록으로 확인하지 않았다.

@@ -67,9 +67,9 @@ class Fake:
         path.write_text(f"#!/bin/sh\n{script}\n")
         path.chmod(0o755)
 
-    def plan(self, end: str = "done", pieces: int = 99, login: bool = True) -> None:
+    def plan(self, end: str = "done", pieces: int = 99, login: bool = True, err: str = "") -> None:
         (self.folder / "seen.json").unlink(missing_ok=True)
-        plan = {"end": end, "pieces": pieces, "login": login}
+        plan = {"end": end, "pieces": pieces, "login": login, "err": err}
         (self.folder / "plan.json").write_text(json.dumps(plan))
 
     def started(self) -> bool:
@@ -286,6 +286,71 @@ def test_why_it_stopped(
     assert bool(got["error"]) == (reason == "failed")
     fake.gone(fake.seen()["pids"])
     assert got["candidates"] == (1 if end == "limit" else 0)  # 찾은 것은 남는다
+
+
+def kill_claude(fake: Fake) -> None:
+    """띄운 가짜 claude를 SIGKILL로 죽인다. 멈추기가 아니라 강제로 꺼진 것이다(result가 남지 않는다)."""
+    os.kill(fake.seen()["pids"][0], signal.SIGKILL)
+
+
+def test_resume_keeps_the_log_before(port: int, fake: Fake, video: Path, tmp_path: Path) -> None:
+    fake.plan("hang", pieces=1)
+    sid = post(port, "/api/find/start", location=str(video))[1]["source"]
+    pids = fake.seen()["pids"]
+    log = tmp_path / "ws" / "find" / f"{sid}.jsonl"
+    until(lambda: log.exists() and log.stat().st_size > 0, "기록이 생긴다")
+    assert post(port, "/api/find/stop", source=sid)[1]["state"] == "stopped"
+    fake.gone(pids)
+    before = log.read_bytes()
+    with log.open("ab") as f:
+        f.write(b'{"type": "res')  # 쓰다 끊긴 줄
+
+    fake.plan("done")
+    assert post(port, "/api/find/resume", source=sid)[0] == 200
+    assert ended(port, sid)["state"] == "done"
+    fake.gone(fake.seen()["pids"])
+    after = log.read_bytes()
+    assert after.startswith(before + b'{"type": "res\n')  # 새 구간은 새 줄에서 시작한다
+    rows: list[dict[str, Any]] = []
+    for line in after.splitlines():
+        try:
+            rows.append(json.loads(line))
+        except ValueError:  # 끊긴 줄
+            pass
+    assert sum(r.get("subtype") == "init" for r in rows) == 2  # 구간마다 init 줄이 하나씩
+
+
+def test_earlier_limit_does_not_stop_later_done(port: int, fake: Fake, video: Path) -> None:
+    fake.plan("limit", pieces=1)
+    sid = post(port, "/api/find/start", location=str(video))[1]["source"]
+    assert ended(port, sid)["reason"] == "limit"
+    fake.gone(fake.seen()["pids"])
+
+    fake.plan("done")
+    assert post(port, "/api/find/resume", source=sid)[0] == 200
+    got = ended(port, sid)
+    assert (got["state"], got["reason"], got["error"]) == ("done", None, None)
+    fake.gone(fake.seen()["pids"])
+
+
+@pytest.mark.parametrize("first", ["limit", "killed"])
+def test_forced_stop_reads_only_its_own_log(port: int, fake: Fake, video: Path, first: str) -> None:
+    """앞 구간이 한도나 강제 종료로 멈췄고, 이번 구간은 result 없이 강제로 꺼진다. 까닭은 이번 구간의 것이다."""
+    fake.plan("limit" if first == "limit" else "hang", pieces=1, err="앞 구간의 글")
+    sid = post(port, "/api/find/start", location=str(video))[1]["source"]
+    if first == "killed":
+        kill_claude(fake)
+    assert ended(port, sid)["state"] == "stopped"
+    fake.gone(fake.seen()["pids"])
+
+    fake.plan("hang", pieces=1)
+    assert post(port, "/api/find/resume", source=sid)[0] == 200
+    kill_claude(fake)
+    got = ended(port, sid)
+    assert (got["state"], got["reason"]) == ("stopped", "failed")
+    # 앞 구간의 글과 result가 섞이지 않는다
+    assert got["error"] == "Claude Code가 도중에 꺼졌어요(끝값 137)."
+    fake.gone(fake.seen()["pids"])
 
 
 def test_resumes_source_added_by_mcp(port: int, fake: Fake, video: Path, tmp_path: Path) -> None:
