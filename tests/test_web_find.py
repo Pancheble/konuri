@@ -317,7 +317,8 @@ def test_resume_keeps_the_log_before(port: int, fake: Fake, video: Path, tmp_pat
             rows.append(json.loads(line))
         except ValueError:  # 끊긴 줄
             pass
-    assert sum(r.get("subtype") == "init" for r in rows) == 2  # 구간마다 init 줄이 하나씩
+    # 구간은 session_id로 나뉜다. 띄운 것이 두 번이니 session_id도 두 가지다
+    assert len({r.get("session_id") for r in rows if r.get("subtype") == "init"}) == 2
 
 
 def test_earlier_limit_does_not_stop_later_done(port: int, fake: Fake, video: Path) -> None:

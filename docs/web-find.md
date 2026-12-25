@@ -45,7 +45,7 @@ POST는 `Content-Type: application/json`이어야 하고 보낼 것이 없어도
 ## 기록과 끝난 까닭
 
 - `find/<source id>.jsonl`(Claude Code의 기록)과 `.err`(까닭의 글)는 띄울 때마다 뒤에 이어 쓴다. 이어서 찾아도 앞 구간의 줄을 지우지 않는다. 그래서 파일은 계속 커진다.
-- 구간은 한 번 띄운 것이다. 구간의 시작은 `{"type": "system", "subtype": "init"}` 줄이다. Claude Code가 띄울 때 쓰는 줄이고 가짜 claude도 같게 쓴다. 실제 기록에서 확인하지는 않았다.
+- 구간은 한 번 띄운 것이고, 구간을 가르는 것은 `session_id`다. 한 구간의 모든 줄(`init`, `result` 등)은 같은 `session_id`를 가지고, 따로 띄운 구간은 서로 다르다. `{"type": "system", "subtype": "init"}` 줄은 한 구간에도 여러 번 나온다(실제 기록 셋에서 2번, 3번, 12번 이상). 그래서 `init`으로 나누면 한 구간이 여럿으로 쪼개지니 `init`으로 나누지 않는다. 실제 기록 셋에서 확인했다.
 - 끝난 까닭(`state`, `reason`, `error`)은 이번 구간의 줄만 본다: 마지막 `result`, 마지막 `rate_limit_event`, `.err`에서 이번 구간이 쓴 부분. 앞 구간의 한도나 오류가 이번 찾기의 `reason`이나 `error`가 되지 않는다.
-- 정가는 `result` 줄의 `total_cost_usd`다. 한 구간에 `result`가 여러 번 나오면 그 구간의 `total_cost_usd`는 누적값이고 마지막 것을 읽는다. 전체 정가는 구간마다 읽은 값을 더해서 구한다.
-- 한계: 강제로 꺼진 구간은 `result`가 없어서 정가가 안 남는다. 그 구간의 값은 0이 아니라 모르는 값이다. 멈추기로 끝난 구간에 `result`가 남는지는 실제 기록으로 확인하지 않았다.
+- 정가는 `result` 줄의 `total_cost_usd`다. 한 구간에 `result`가 여러 번 나와도 `total_cost_usd`는 같은 누적값이라, 그 구간의 값은 마지막 `result`에서 읽는다. 전체 정가는 `session_id`마다 마지막 `result`의 `total_cost_usd`를 더해서 구한다.
+- 한계: 끝까지 가지 못한 기록에는 `result`가 없었다(실제 기록 셋에서 두 개 확인). 그런 구간은 정가가 안 남는다. 그 구간의 값은 0이 아니라 모르는 값이다.

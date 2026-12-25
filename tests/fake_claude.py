@@ -10,12 +10,17 @@ import signal
 import subprocess
 import sys
 import time
+import uuid
 from pathlib import Path
 from typing import Any
 
 
+SESSION = uuid.uuid4().hex
+"""띄울 때마다 새로 정한다. 진짜 Claude Code처럼 한 구간의 모든 줄이 같은 session_id를 가진다."""
+
+
 def say(row: dict[str, Any]) -> None:
-    print(json.dumps(row), flush=True)
+    print(json.dumps({"session_id": SESSION, **row}), flush=True)
 
 
 def limit(status: str) -> None:
