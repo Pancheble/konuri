@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 from test_memory import term
-from test_platforms_clips import API, CARD, CLIPS, REPLAY, rec
+from test_platforms_clips import API, CARD, CHANNEL, CLIPS, REPLAY, rec
 from test_runtime import FakeEngine, wait_done
 
 from konuri.contract import ChatMessage, JobState, MemoryPlace, Source, SourceKind
@@ -172,3 +172,47 @@ def test_progress_survives_clips_fetch(tmp_path: Path, sample: Path) -> None:
         gate.set()
         release.set()
     assert wait_done(rt, sid).state is JobState.DONE
+
+
+def test_clip_without_video_id_has_unknown_origin() -> None:
+    # 방금 만든 클립은 다시보기 번호(videoId)가 아직 없다. 카드를 못 받으니 나온 곳을 모른다고 둔다.
+    raw = json.loads(rec("chzzk/clips-recent.json"))["content"]["data"][0]
+    raw["videoId"] = None
+    routes = {
+        f"{CLIPS}&orderType=RECENT&size=1": json.dumps(
+            {"content": {"data": [raw], "page": {"next": None}}}
+        )
+    }
+    calls: list[str] = []
+
+    def fetch(url: str) -> tuple[int, str]:
+        calls.append(url)
+        return 200, routes[url]
+
+    clip = Chzzk(interval=0, fetch=fetch).clips(CHANNEL, "recent", 1)[0]
+    assert (clip.title, clip.clipped_from, clip.clipped_at) == (raw["clipTitle"], None, None)
+    assert not any(url.startswith(CARD) for url in calls)
+
+
+def test_read_clips_while_downloading_says_why_and_saves_nothing(
+    tmp_path: Path, sample: Path
+) -> None:
+    class Slow(Platform):
+        def fetch(self, source: Source, folder: Path) -> Fetched:
+            go.wait(5)  # 소리를 받는 동안(원고 정보가 다 차지 않은 때)
+            return super().fetch(source, folder)
+
+    go = threading.Event()
+    rt = runtime(tmp_path, Slow(sample))
+    sid = rt.add_source(URL).id
+    try:
+        early = rt.read_clips(sid)
+        assert (early.total, early.clips) == (0, []) and "다 받은 뒤에 다시" in early.note
+        assert not (
+            tmp_path / "ws" / "sources" / sid / CLIPS_FILE
+        ).exists()  # 빈 결과를 저장하지 않는다
+    finally:
+        go.set()
+    assert wait_done(rt, sid).state is JobState.DONE
+    late = rt.read_clips(sid)  # 다 받은 뒤에 다시 부르면 지난 클립이 나온다
+    assert (late.total, late.note) == (4, "")
