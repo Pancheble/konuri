@@ -64,6 +64,10 @@ class _Run:
     lifeline: int
     """guard와 이어진 파이프의 쓰는 쪽. 닫으면 찾기가 묶음째 꺼진다."""
     lock: IO[str]
+    start: int = 0
+    """이번 구간이 기록(jsonl)에서 시작하는 바이트. 앞 구간의 줄은 이 앞에 남는다."""
+    err_start: int = 0
+    """이번 구간이 .err에서 시작하는 바이트."""
     why: str | None = None
     """멈추라고 한 까닭(user, closed)."""
     thread: threading.Thread | None = None
@@ -228,11 +232,13 @@ class Finder:
                 }
                 self._write(record)  # 띄우기 전에 적는다. 띄운 뒤에 실패해서 혼자 도는 찾기가 없게.
                 log = self.folder / f"{source}.jsonl"
+                errlog = log.with_suffix(".err")
+                start, err_start = _append_from(log), _append_from(errlog)
                 ends.extend(os.pipe())  # 다른 자식에게 물려주지 않는다(파이썬의 기본)
                 with (
                     tempfile.TemporaryFile() as prompt,
-                    open(log, "wb") as out,
-                    open(log.with_suffix(".err"), "wb") as err,
+                    open(log, "ab") as out,
+                    open(errlog, "ab") as err,
                 ):
                     prompt.write(raw_prompt(place, record["streamer"] or "").encode())
                     prompt.seek(0)
@@ -248,7 +254,7 @@ class Finder:
                         pass_fds=(ends[0], lock.fileno()),
                         start_new_session=True,
                     )
-                run = _Run(source, proc, ends.pop(), lock)
+                run = _Run(source, proc, ends.pop(), lock, start, err_start)
             except BaseException:
                 lock.close()
                 raise
@@ -315,7 +321,7 @@ class Finder:
 
     def _ended(self, run: _Run, code: int) -> dict[str, Any]:
         """끝난 까닭. 끝값 0만으로 됐다고 하지 않는다: 마지막 result와 다 읽었는지를 같이 본다."""
-        result, limit = _read_log(self.folder / f"{run.source}.jsonl")
+        result, limit = _read_log(self.folder / f"{run.source}.jsonl", run.start)
         now = self._progress(run.source)
         pieces = now["pieces"]
         read_all = pieces is not None and pieces["total"] == pieces["read"]
@@ -328,7 +334,7 @@ class Finder:
         if full or (not limit and result.get("api_error_status") == 429):
             return {"state": "stopped", "reason": "limit", "resets_at": limit.get("resetsAt")}
         said = result.get("result") if result.get("is_error") else None
-        err = (self.folder / f"{run.source}.err").read_text(encoding="utf-8", errors="replace")
+        err = _read_from(self.folder / f"{run.source}.err", run.err_start)
         why = said or self._job(run.source).get("error") or err.strip()[-300:]
         # agent가 할 일이 남았는데 스스로 끝냈다(끝값 0). 이어서 찾으면 된다.
         why = why or (
@@ -475,11 +481,31 @@ def _kill_group(pid: int) -> None:
         pass
 
 
-def _read_log(path: Path) -> tuple[dict[str, Any], dict[str, Any]]:
-    """기록의 마지막 result와 마지막 rate_limit_info. 나눠 읽으면 result가 여러 번 나온다."""
+def _append_from(path: Path) -> int:
+    """이어 쓸 자리(바이트 수). 쓰다 끊긴 줄이 남았으면 줄바꿈을 넣어 새 구간이 새 줄에서 시작하게 한다."""
+    with path.open("a+b") as f:
+        size = f.seek(0, os.SEEK_END)
+        if size:
+            f.seek(-1, os.SEEK_END)
+            if f.read(1) != b"\n":
+                f.write(b"\n")
+                size += 1
+    return size
+
+
+def _read_from(path: Path, start: int) -> str:
+    """파일을 start 바이트부터 끝까지. 이번 구간이 쓴 것만 읽는다."""
+    with path.open("rb") as f:
+        f.seek(start)
+        return f.read().decode("utf-8", errors="replace")
+
+
+def _read_log(path: Path, start: int) -> tuple[dict[str, Any], dict[str, Any]]:
+    """이번 구간(start 바이트부터)의 마지막 result와 마지막 rate_limit_info. 한 구간에서도 result가 여러 번 나온다."""
     result: dict[str, Any] = {}
     limit: dict[str, Any] = {}
-    with open(path, encoding="utf-8", errors="replace") as f:
+    with path.open("rb") as f:
+        f.seek(start)
         for line in f:
             try:
                 row = json.loads(line)
