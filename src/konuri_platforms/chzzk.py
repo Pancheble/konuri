@@ -217,10 +217,13 @@ class Chzzk:
             query |= {k: str(v) for k, v in nxt.items()}  # 인기순은 readCount도 같이 넣는다
 
     def _clip(self, raw: dict[str, Any]) -> Clip:
-        status, body = self._http.get(CARD + raw["videoId"])
-        if status != 200:
-            raise PlatformError(f"클립 카드: HTTP {status} ({raw['clipUID']})")
-        clipped_from, clipped_at = parse_clip_card(body, raw["videoId"])
+        clipped_from = clipped_at = None
+        # 성인 클립은 목록에서 videoId가 null로 온다(실제로 본 것). 카드를 못 받으니 나온 곳은 모른다고 둔다.
+        if raw.get("videoId"):
+            status, body = self._http.get(CARD + raw["videoId"])
+            if status != 200:
+                raise PlatformError(f"클립 카드: HTTP {status} ({raw['clipUID']})")
+            clipped_from, clipped_at = parse_clip_card(body, raw["videoId"])
         return Clip(
             platform="chzzk",
             id=raw["clipUID"],

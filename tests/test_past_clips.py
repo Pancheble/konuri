@@ -172,3 +172,37 @@ def test_progress_survives_clips_fetch(tmp_path: Path, sample: Path) -> None:
         gate.set()
         release.set()
     assert wait_done(rt, sid).state is JobState.DONE
+
+
+def test_clip_without_video_id_keeps_the_rest() -> None:
+    # 성인 클립은 로그인 없이 목록에서 videoId가 null이다. 그 하나 때문에 나머지를 못 받으면 안 된다.
+    popular = json.loads(rec("chzzk/clips-popular.json"))
+    odd = popular["content"]["data"][1]  # 가운데에 섞인다. 방송보다 앞서 만든 클립이다
+    odd["videoId"] = None
+    routes = {
+        f"{API}/v3/videos/{REPLAY}": rec("chzzk/video-16581620.json"),
+        f"{CLIPS}&orderType=POPULAR&size=3": json.dumps(popular),
+        f"{CLIPS}&orderType=RECENT&size=14": rec("chzzk/clips-recent.json"),
+    }
+    cards = {
+        raw["videoId"]: raw["clipUID"]
+        for name in ("clips-recent.json", "clips-popular.json")
+        for raw in json.loads(rec(f"chzzk/{name}"))["content"]["data"]
+        if raw["videoId"]
+    }
+
+    def fetch(url: str) -> tuple[int, str]:
+        if url.startswith(CARD):
+            return 200, rec(f"chzzk/clip-cards/{cards[url.removeprefix(CARD)]}.json")
+        if "/chats?" in url:
+            return 404, rec("chzzk/video-missing.json")
+        return 200, routes[url]
+
+    fetcher = ChzzkFetcher(
+        download=lambda url, folder: Path("/dev/null"), client=Chzzk(interval=0, fetch=fetch)
+    )
+    source = Source("x", SourceKind.URL, f"https://chzzk.naver.com/video/{REPLAY}")
+    clips = {c.title: c for c in fetcher.past_clips(source, 3, 14)}
+    assert odd["clipTitle"] in clips  # 나온 곳을 모르는 클립도 목록에 남는다
+    assert clips[odd["clipTitle"]].chat == []  # 채팅은 비어 있다
+    assert len(clips) == 3 + 5  # 나머지는 그대로다(방송 뒤 규칙이 빼는 것도 같다)
