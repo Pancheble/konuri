@@ -1571,13 +1571,6 @@ class Runtime:
             running.join()  # 작업이 뒤에서 받는 중이면 같이 받지 않고 기다린다
         path = self.workspace.source_dir(source_id) / CLIPS_FILE
         if not path.exists():
-            if running is None and self._preparing(source_id):
-                # 원고를 아직 받는 중이라 채널의 지난 클립을 지금 받으면 덜 찬 결과를 저장할 수 있다.
-                return PastClips(
-                    0,
-                    [],
-                    "원고를 아직 받는 중이라 지난 클립은 다 받은 뒤에 다시 불러 주세요. 이 단계는 그때까지 건너뛰어요.",
-                )
             note = self._fetch_clips(source_id)
             if note:
                 return PastClips(0, [], note)
@@ -1595,15 +1588,6 @@ class Runtime:
             if first <= n < first + count
         ]
         return PastClips(len(rows), clips)
-
-    def _preparing(self, source_id: str) -> bool:
-        """채널이 있는 원고가 아직 작업 중인지(받는 중이나 대기 중). 지난 클립은 그때 받지 않는다."""
-        job = self._read_job(source_id)
-        return (
-            job is not None
-            and job.state in (JobState.QUEUED, JobState.RUNNING)
-            and self._clip_source(self.read_source(source_id)) is not None
-        )
 
     def _clip_source(self, source: Source) -> ClipSource | None:
         return next(

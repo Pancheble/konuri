@@ -218,7 +218,7 @@ class Chzzk:
 
     def _clip(self, raw: dict[str, Any]) -> Clip:
         clipped_from = clipped_at = None
-        # 방금 만든 클립은 재생 키(videoId)가 아직 없다. 카드가 없으니 나온 곳은 모른다고 둔다.
+        # 성인 클립은 목록에서 videoId가 null로 온다(실제로 본 것). 카드를 못 받으니 나온 곳은 모른다고 둔다.
         if raw.get("videoId"):
             status, body = self._http.get(CARD + raw["videoId"])
             if status != 200:
