@@ -169,6 +169,7 @@ def test_workspace_is_compared_and_rescored_in_a_copy(tmp_path: Path, sample: Pa
         sid, Candidate("하나", LineRange(4, 5), body, scores={"웃김/수위": 1}, quote="말 4")
     )
     rt.rank_candidates(sid, ["둘"])
+    rt.title_candidates(sid, {"둘": "노래하다 들킨 별이"})
     assert rt.read_chat(sid, 0, 100) == [ChatMessage(27.0, "가짜A", "ㅋㅋ", 1000)]
 
     rows = clip_rows((8.0, 9.0, "뒤쪽 클립"), (100.0, 130.0, "원고 밖"))
@@ -199,7 +200,8 @@ def test_workspace_is_compared_and_rescored_in_a_copy(tmp_path: Path, sample: Pa
         assert (tmp_path / "again" / media / name).samefile(tmp_path / "ws" / media / name)
     assert bench.strip_scores(tmp_path / "again", sid) == 2
     again = Runtime(tmp_path / "again")
-    assert [(c.scores, c.rank) for c in again.list_candidates(sid)] == [({}, None), ({}, None)]
+    left = [(c.scores, c.rank, c.title) for c in again.list_candidates(sid)]
+    assert left == [({}, None, None), ({}, None, None)]
     assert [c.scores for c in rt.list_candidates(sid)] == [{"웃김/수위": 2}, {"웃김/수위": 1}]
     again.write_candidate(sid, Candidate("둘", LineRange(1, 2), body, scores={"웃김/수위": 3}))
     got = bench.agree(rt.list_candidates(sid), again.list_candidates(sid))

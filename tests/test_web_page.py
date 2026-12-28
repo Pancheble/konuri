@@ -232,6 +232,23 @@ def test_typed_sql_is_saved_as_typed(ws: tuple[Runtime, str], page: Page) -> Non
     assert [c["name"] for c in got["candidates"]] == ["a 벌칙"]
 
 
+def test_opens_raw_with_titles(ws: tuple[Runtime, str], page: Page) -> None:
+    """제목이 있는 raw와 제목을 고르는 filter를 열어도 깨지지 않는다(보여 주는 것은 #176이다)."""
+    rt, sid = ws
+    title = "이긴 줄 알고 춤추다 벌칙 받은 별이"
+    rt.title_candidates(sid, {"a 벌칙": title})
+    rt.write_raw(sid)
+    rt.write_filter("제목", "SELECT name, title FROM candidates WHERE title IS NOT NULL")
+    page.send("Page.reload")
+    page.wait("!!document.querySelector('#json .jl')")
+    open_saved(page, "제목")
+    page.click("#json .fold")  # candidate는 접혀 있다
+    page.has("#json", title)
+    assert page.js("document.querySelector('.tab.on small').textContent").startswith("1")
+    page.click("#pill")  # 조건 칸도 열린다
+    page.has("#panel", "title")
+
+
 def test_changed_condition_is_saved(ws: tuple[Runtime, str], page: Page) -> None:
     rt, _ = ws
     rt.write_filter("씀", used(True))

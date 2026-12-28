@@ -44,6 +44,10 @@ _Avoid_: 후보, 하이라이트 후보, 픽
 **rubric**의 큰 갈래(category) **score**가 2 이상인 **candidate**. 따로 잘라도 되는 **scene**이다.
 _Avoid_: 하이라이트, 클립, 명장면
 
+**title**:
+**highlight**에 붙이는 짧은 한 줄. **editor**가 이것만 보고 무슨 **scene**인지 알고 고른다. **agent**가 **source**를 다 읽은 뒤에 짓는다. **candidate**의 이름(`name`)은 따로 있고 그대로 둔다. 이름은 candidate를 가리는 말이라 겹치지 않고, title은 겹칠 수 있다(`docs/bench/titles.md`).
+_Avoid_: 제목, 이름, 헤드라인
+
 **evidence**:
 **candidate**가 재미있다고 볼 사람의 반응. **chat**, 후원, 소리, **streamer**가 직접 짚은 말, **editor**의 기준이 있다. **runtime**이 그 구간에서 잰 숫자가 같이 붙는다.
 _Avoid_: 근거, 증거, 이유
@@ -149,6 +153,7 @@ _Avoid_: 플러그인, 확장, 애드온, 모듈
 | 주제 | topic |
 | 후보 | candidate |
 | 하이라이트 | highlight |
+| 제목 | title |
 | 근거 | evidence |
 | 태그 | tag |
 | 채점 기준 | rubric |

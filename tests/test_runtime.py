@@ -230,6 +230,7 @@ def test_mcp_tools_are_wired(tmp_path: Path, sample: Path) -> None:
                 "add_memory",
                 "merge_memory",
                 "score_candidates",
+                "title_candidates",
                 "piece_guide",
                 "write_filter",
                 "read_filter",
@@ -264,6 +265,12 @@ def test_mcp_tools_are_wired(tmp_path: Path, sample: Path) -> None:
             assert not (
                 await client.call_tool("rank_candidates", {"source_id": job_id, "names": ["인사"]})
             ).is_error
+            titles = {"인사": "인사하다 넘어진 별이"}
+            titled = await client.call_tool(
+                "title_candidates", {"source_id": job_id, "titles": titles}
+            )
+            assert not titled.is_error
+            assert rt.read_candidate(job_id, "인사").title == "인사하다 넘어진 별이"
             marked = await client.call_tool("mark_used", {"source_id": job_id, "used": ["인사"]})
             assert not marked.is_error
             raw = content(await client.call_tool("write_raw", {"source_id": job_id}))
