@@ -58,7 +58,9 @@ _TOKEN = re.compile(
 
 # 열의 종류(docs/filter.md의 "candidates의 열"). 안에 값이 든 열은 점 앞의 이름으로 정한다.
 _KINDS = {
-    **dict.fromkeys(("name", "link", "quote", "no_match", "node", "file", "sections"), TEXT),
+    **dict.fromkeys(
+        ("name", "title", "link", "quote", "no_match", "node", "file", "sections"), TEXT
+    ),
     **dict.fromkeys(("start", "end", "rank", "lines", "categories", "scores", "measures"), NUMBER),
     **dict.fromkeys(("used", "highlight", "unknown"), BOOL),
     **dict.fromkeys(("tags", "people", "memory", "candidate_links"), LIST),
