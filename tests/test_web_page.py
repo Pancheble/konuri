@@ -236,20 +236,27 @@ def test_typed_sql_is_saved_as_typed(ws: tuple[Runtime, str], page: Page) -> Non
 
 
 def test_opens_raw_with_titles(ws: tuple[Runtime, str], page: Page) -> None:
-    """제목이 있는 raw와 제목을 고르는 filter를 열어도 깨지지 않는다(보여 주는 것은 #176이다)."""
+    """영상 곁에는 제목이, 없으면 이름이 보인다. 제목을 고르는 filter도 열리고 열 목록에서 이름 옆이다."""
     rt, sid = ws
     title = "이긴 줄 알고 춤추다 벌칙 받은 별이"
     rt.title_candidates(sid, {"a 벌칙": title})
     rt.write_raw(sid)
-    rt.write_filter("제목", "SELECT name, title FROM candidates WHERE title IS NOT NULL")
+    rt.write_filter("제목", "SELECT name, title FROM candidates WHERE NOT is_empty(title)")
     page.send("Page.reload")
     page.wait("!!document.querySelector('#json .jl')")
+    page.click(".cu", "0:00:02")  # 제목이 있는 scene의 자막
+    page.has("#name", title)
+    page.click(".cu", "0:00:10")  # 제목이 없는 scene의 자막
+    page.has("#name", "b 노래")
     open_saved(page, "제목")
     page.click("#json .fold")  # candidate는 접혀 있다
     page.has("#json", title)
     assert page.js("document.querySelector('.tab.on small').textContent").startswith("1")
     page.click("#pill")  # 조건 칸도 열린다
     page.has("#panel", "title")
+    page.click('#panel [data-id="0c"]')
+    names = "[...document.querySelectorAll('.mn:popover-open .mi span')].map((e) => e.textContent)"
+    assert page.wait(names)[:2] == ["name", "title"]
 
 
 def test_changed_condition_is_saved(ws: tuple[Runtime, str], page: Page) -> None:
@@ -456,6 +463,11 @@ def test_filters_while_it_grows(empty: Page, fake: Fake, video: str, tmp_path: P
         count += 1
         rt.write_candidate(sid, cand(f"새 {count}", 1, 1))
         wait_count(page, count)
+
+    looked = page.text("#name")  # 보고 있는 scene에 그사이 제목이 붙는다
+    rt.title_candidates(sid, {looked: "가짜 제목"})
+    grows()
+    page.has("#name", "가짜 제목")
 
     rt.write_filter("씀", used(True))
     open_saved(page, "씀")
