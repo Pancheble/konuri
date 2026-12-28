@@ -453,11 +453,15 @@ def copy_workspace(src: Path, dst: Path) -> None:
 
 
 def strip_scores(workspace: Path, source_id: str) -> int:
-    """다시 채점하기 전에 점수, 맞는 항목 없음, 순서를 지운다. 복사한 작업 폴더에서만 쓴다."""
+    """다시 채점하기 전에 점수, 맞는 항목 없음, 순서, 제목, 판정을 지운다. 복사한 작업 폴더에서만 쓴다.
+
+    제목은 하이라이트에만 붙어서 남겨 두면 앞서 2점 이상이었던 것이 보인다. 고쳐 써도 남으니 지우고 다시 쓴다.
+    """
     rt = Runtime(workspace)
     found = rt.list_candidates(source_id)
     rt.rank_candidates(source_id, [])
     for c in found:
+        rt.delete_candidate(source_id, c.name)
         rt.write_candidate(source_id, dataclasses.replace(c, scores={}, no_match=None))
     return len(found)
 

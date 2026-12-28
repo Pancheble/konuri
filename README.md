@@ -1,6 +1,12 @@
 # konuri
 
-editor가 source에서 highlight를 찾도록 돕는 runtime과 MCP. 무엇을 만드는지는 `docs/prd/`, 말은 `GLOSSARY.md`에 있어요.
+긴 방송을 대신 읽고, 쓸 만한 장면을 찾아 줘요.
+
+![konuri 웹 화면: 지어낸 방송에서 찾은 장면](docs/design/168-site/demo.jpg)
+
+konuri는 방송 다시보기(source)에서 편집에 쓸 장면(highlight)을 찾아 줘요. 찾은 것은 source마다 JSON 파일 하나(raw)로 남아요. 화면에서 보고 거르거나, Claude Code에 말로 시켜 원하는 것만 받을 수 있어요. 위 그림은 지어낸 방송이에요.
+
+무엇을 만드는지는 `docs/prd/`, 말은 `GLOSSARY.md`에 있어요.
 
 ## 되는 곳과 드는 양
 
@@ -16,35 +22,12 @@ editor가 source에서 highlight를 찾도록 돕는 runtime과 MCP. 무엇을 �
 - [Claude Code](https://code.claude.com/docs). 깐 뒤 터미널에서 `claude auth login`으로 로그인해 두세요. konuri는 로그인 정보를 읽지 않아요.
 
 ```bash
-uvx --from git+https://github.com/Pancheble/konuri konuri web --workspace ~/konuri
+uvx --from https://github.com/Pancheble/konuri/archive/refs/heads/main.zip konuri web
 ```
 
 레포를 클론해 두었다면 `uv run konuri web --workspace ~/konuri`. 브라우저가 `http://127.0.0.1:8130/`으로 열려요(다른 포트는 `--port`). 이 컴퓨터에서만 뜨고, 다른 곳에서 온 요청은 받지 않아요. 끄려면 Ctrl+C.
 
-### 찾기
-
-1. 방송 링크를 붙여 넣거나 `파일 고르기`로 영상을 골라요. 파일은 복사하지 않고 그 자리에서 읽어요. 파일 고르는 창은 맥에서만 떠요. 링크 칸에 파일의 전체 경로를 붙여 넣어도 돼요.
-2. 제목과 길이가 맞는지 보고 `찾기`를 눌러요. 누르기 전에는 사용량이 들지 않아요.
-3. 영상 받기, 받아쓰기, 읽고 고르기가 차례로 나와요. 찾은 것은 그때그때 JSON에 늘어나고, 그동안에도 보고 거르고 가져갈 수 있어요.
-
-- 한 번에 source 하나만 찾아요. 다른 source는 맨 위 제목을 누르고 `+ source 넣기`로 넣어요.
-- 브라우저 창을 닫아도 계속 찾아요. `konuri web`이나 컴퓨터를 끄면 멈춰요.
-- 직접 멈췄든 한도가 다 됐든 찾은 것은 남아요. `이어서 찾기`를 누르면 읽던 데부터 이어 가요. 저절로 이어지지는 않아요.
-
-### 보고 거르기
-
-JSON 줄에 마우스를 올리면 옆의 영상과 자막이 그 장면으로 따라가요.
-
-- **source**: 맨 위 제목을 누르면 다른 source로 바꿔요. 웹에서 찾은 것이 최근 것부터 먼저, 그다음이 MCP로 넣은 것이에요. 처음에는 목록의 첫 source가 열려요. MCP로 넣었는데 raw가 아직 없으면 `이어서 찾기`가 보여요.
-- **JSON**: `raw.json`의 글자 그대로예요. 화살표를 눌러 접고 펴요. candidate의 `transcript`와 `chat`을 펴면 줄 범위 대신 그 구간의 대화가 나와요(파일은 그대로예요).
-- **영상과 자막**: candidate나 대화 줄의 글을 누르면 그 장면이 재생되고, 다시 누르면 멈춰요. 재생 중인 줄은 파랗게 보여요. `start`, `end` 옆의 시각을 눌러도 거기부터 재생돼요. 틀어 둔 동안에는 마우스를 올려도 영상이 옮겨 가지 않아요. 치지직과 파일 source는 호버를 따라오고, 숲과 유튜브는 눌렀을 때 그 시각에 열려요. 화면 안에서 틀 수 없는 영상은 새 탭에서 열어요.
-- **filter**: `raw` 옆의 `+`로 탭을 만들어요. 탭마다 남은 수가 보이고, `raw`를 누르면 전체로 돌아와요. source를 바꿔도 탭은 그대로예요.
-  - 알약("조건 2개, 정렬")을 누르면 왼쪽에 조건, 오른쪽에 그것을 합친 SQL이 나와요. 어느 쪽을 고쳐도 다른 쪽이 따라 바뀌어요. 받을 key는 SQL의 `SELECT` 뒤에서 골라요.
-  - 값을 안 채운 조건은 걸리지 않아요. "그리고"와 "또는"을 섞으려면 "+ 논리"로 괄호를 만들어요.
-  - 조건으로 나타낼 수 없는 SQL(다른 표와 묶기, 셈해서 만든 열, 주석)은 SQL로만 고쳐요. SQL이 틀리면 까닭이 빨갛게 나오고, 마지막으로 맞았던 결과가 흐리게 남아요.
-  - 맞는 filter를 고치면 저절로 `filters/<이름>.sql`에 저장돼요. 이름은 조건으로 저절로 붙고(조건을 고치면 파일 이름도 바뀌어요), 탭을 두 번 누르면 직접 지어요. 직접 지은 이름은 그대로 남아요.
-  - `×`는 탭만 닫아요. 닫은 filter와 agent가 만든 filter는 `+`에서 다시 열어요. 열기만 해서는 파일이 바뀌지 않아요. 그사이 agent가 같은 filter를 고쳤으면 덮어쓰지 않고 물어봐요.
-- **가져가기**: "복사"는 지금 탭의 JSON 전체를, "파일로 저장"은 결과를 source 폴더의 `filtered/<이름>.json`에 써요.
+화면에서 찾고, 보고, 거르는 법은 [docs/web.md](docs/web.md)에 있어요.
 
 ## 터미널에서 MCP로 찾기
 
@@ -53,7 +36,7 @@ JSON 줄에 마우스를 올리면 옆의 영상과 자막이 그 장면으로 �
 runtime은 editor 컴퓨터에서 돌고, Claude Code가 MCP(stdio)로 띄워요. [uv](https://docs.astral.sh/uv/)가 있어야 해요.
 
 ```bash
-claude mcp add --scope user konuri -- uvx --from git+https://github.com/Pancheble/konuri konuri --workspace ~/konuri
+claude mcp add --scope user konuri -- uvx --from https://github.com/Pancheble/konuri/archive/refs/heads/main.zip konuri --workspace ~/konuri
 ```
 
 레포를 클론해 두었다면 그 폴더에서 바로 띄워도 돼요.

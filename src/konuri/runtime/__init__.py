@@ -654,6 +654,7 @@ class Runtime:
                 said = _runs(i for i, m in enumerate(chat, 1) if start <= _scene_time(m) <= end)
             return {
                 "name": c.name,
+                "title": c.title,
                 "lines": dataclasses.asdict(c.lines),
                 "start": c.start,
                 "end": c.end,
@@ -754,7 +755,7 @@ class Runtime:
         editor가 말로 한 것("케미 2점 이상만, 시각이랑 인용만")을 SQL로 적는다. 어떤 candidate를 받을지는 WHERE,
         어떤 key를 받을지는 SELECT 뒤의 이름, 순서는 ORDER BY다. 표는 candidates(candidate 하나에 한 줄)이고
         그 source의 chat, transcript, measures 표도 같이 쓸 수 있다(query와 같다).
-        - 열 이름은 raw의 candidate key 이름이다: name, start, "end", link, quote, rank, used, highlight, unknown,
+        - 열 이름은 raw의 candidate key 이름이다: name, title, start, "end", link, quote, rank, used, highlight, unknown,
           node, file, no_match. 참·거짓은 1과 0, 없는 값은 NULL이다(used IS NULL은 판정 없음).
         - 안에 값이 든 key는 점으로 이은 이름을 큰따옴표로 감싼다: "categories.케미", "scores.웃김/수위",
           "measures.chat_surge", "sections.왜 재미있나", "lines.first". 그 칸이 없는 candidate는 NULL이다.
@@ -1301,8 +1302,12 @@ class Runtime:
                     "이 후보의 구간을 옮기는 것이면 delete_candidate로 지운 뒤 다시 써 주세요."
                 )
             self._guard(path, "read_candidate", reader)
+            # 제목도 여기서 바뀌지 않는다. 도구 설명은 찾는 동안 읽히니 거기에는 적지 않는다(ADR-0012).
             candidate = dataclasses.replace(
-                candidate, rank=kept.rank if kept else None, used=kept.used if kept else None
+                candidate,
+                rank=kept.rank if kept else None,
+                used=kept.used if kept else None,
+                title=kept.title if kept else None,
             )
             return self._save_candidate(source_id, candidate, True, reader)
 
@@ -1440,6 +1445,24 @@ class Runtime:
             if errors:
                 raise ValueError("점수를 고치지 않았어요. 고칠 것:\n" + "\n".join(errors))
             for c in changed:
+                self._save_candidate(source_id, c, False)
+
+    def title_candidates(self, source_id: str, titles: dict[str, str]) -> None:
+        """title 칸만 적기: 후보 이름마다 title을 넘긴다. 이름과 본문은 바뀌지 않고, 넘기지 않은 후보는 그대로다.
+
+        원고를 다 읽고 정리까지 끝난 뒤에만 쓴다. 조각을 읽고 후보를 쓰는 동안에는 쓰지 않는다.
+        하나라도 틀리면(없는 후보, 빈 글, 줄바꿈) 아무것도 바꾸지 않고 틀린 것을 모두 알려 준다.
+        """
+        with self._candidates_locked(source_id):
+            found = {c.name: c for c in self._candidates(source_id)}
+            errors = [f"없는 후보예요: {name}" for name in sorted(set(titles) - set(found))]
+            for name, title in titles.items():
+                if len(title.strip().splitlines()) != 1:
+                    errors.append(f"{name}: 제목은 비우지 말고 한 줄로 써 주세요: {title!r}")
+            if errors:
+                raise ValueError("제목을 적지 않았어요. 고칠 것:\n" + "\n".join(errors))
+            for name, title in titles.items():
+                c = dataclasses.replace(found[name], title=title.strip())
                 self._save_candidate(source_id, c, False)
 
     def _candidates_locked(self, source_id: str) -> contextlib.AbstractContextManager[None]:
@@ -2061,6 +2084,7 @@ MEASURES = (
 
 _FILTER_KEYS = (
     "name",
+    "title",
     "lines",
     "start",
     "end",
@@ -2234,6 +2258,7 @@ def _rubric_text(name: str, meaning: str, levels: tuple[str, str, str, str]) -> 
 #
 # ---
 # name: <이름>
+# title: <제목>                   (찾은 뒤에 붙였을 때)
 # lines: 12~15
 # time: 0:01:02~0:01:30
 # link: <주소>                    (플랫폼 주소일 때)
@@ -2250,7 +2275,10 @@ def _rubric_text(name: str, meaning: str, levels: tuple[str, str, str, str]) -> 
 
 
 def _render_candidate(c: Candidate) -> str:
-    head = [f"name: {c.name}", f"lines: {c.lines.first}~{c.lines.last}"]
+    head = [f"name: {c.name}"]
+    if c.title is not None:
+        head.append(f"title: {c.title}")
+    head.append(f"lines: {c.lines.first}~{c.lines.last}")
     if c.start is not None and c.end is not None:
         head.append(f"time: {_clock(c.start)}~{_clock(math.ceil(c.end))}")
     if c.link:
@@ -2296,6 +2324,7 @@ def _parse_candidate(text: str, path: Path) -> Candidate:
             people=[n.strip() for n in head.get("people", "").split(",") if n.strip()],
             rank=int(head["rank"]) if "rank" in head else None,
             used={v: k for k, v in _USED.items()}[head["used"].strip()] if "used" in head else None,
+            title=head.get("title", "").strip() or None,
         )
     except (ValueError, KeyError) as e:
         raise ValueError(

@@ -16,7 +16,7 @@ raw는 source 하나에서 찾은 것을 빠짐없이 닿게 하는 JSON 파일 
 
 | 열 | 뜻 |
 |---|---|
-| `version` | raw의 판(`CONTRACT_VERSION`, 지금 6) |
+| `version` | raw의 판(`CONTRACT_VERSION`, 지금 7) |
 | `made_at` | 만든 시각(UTC, ISO 8601) |
 | `source` | source의 정보. 아래 "source" |
 | `counts` | `candidates`(candidate 수), `highlights`(highlight 수: 큰 갈래 score가 2 이상), `unknown`(까닭 모름 수: score도 "맞는 항목 없음"도 없다) |
@@ -104,7 +104,7 @@ candidate 구간 밖의 앞뒤 맥락은 같은 파일의 앞뒤 줄을 읽는�
 
 받는 쪽과의 약속(`CONTRACT_VERSION`)에는 raw의 모양과, 위 "가리키는 파일"과 candidate 파일(`candidates/<이름>.md`)의 모양과 줄 순서가 든다. 이것들이 바뀌면 숫자를 올린다. source 폴더의 나머지(`job.json`, `job.lock`, `claims/`, `summary/`, `memory/`, `.seen`, `.lock`, `.part`, 받는 동안의 파일)는 runtime이 일하려고 두는 것이라 약속이 아니다. summary tree와 source memory는 raw의 `flow`와 `memory`에 담겨 있다.
 
-filter(ADR-0021)도 약속에 든다(`CONTRACT_VERSION` 6부터): filter 파일(`filters/<이름>.sql`)과 결과 파일(`filtered/<이름>.json`)의 자리와 모양, filter가 쓰는 `candidates` 표의 열 이름(raw의 candidate key 이름과 `"categories.케미"`처럼 점으로 이은 이름), 함수 `has`와 `is_empty`다. 그래서 raw의 candidate key 이름을 바꾸면 저장해 둔 filter도 깨진다. 모양은 `docs/filter.md`에 있다.
+filter(ADR-0021)도 약속에 든다(`CONTRACT_VERSION` 6부터): filter 파일(`filters/<이름>.sql`)과 결과 파일(`filtered/<이름>.json`)의 자리와 모양, filter가 쓰는 `candidates` 표의 열 이름(raw의 candidate key 이름과 `"categories.케미"`처럼 점으로 이은 이름), 함수 `has`와 `is_empty`다. candidate의 `title`은 `CONTRACT_VERSION` 7부터 있다. 6 이하의 `raw.json`에는 그 key가 없고, `write_raw`를 다시 부르면 `null`로 들어온다. 그래서 raw의 candidate key 이름을 바꾸면 저장해 둔 filter도 깨진다. 모양은 `docs/filter.md`에 있다.
 
 ## candidate
 
@@ -112,7 +112,8 @@ candidate 파일의 머리와 본문 칸 전부에 runtime이 계산한 것과 �
 
 | 열 | 뜻 |
 |---|---|
-| `name` | 이름 |
+| `name` | 이름. source 안에서 겹치지 않는다. 같은 candidate인지는 이것으로 가린다 |
+| `title` | highlight의 제목. 상황을 짧게 적은 한 줄이고 다 찾은 뒤에 붙인다. 붙이지 않았으면 `null`(highlight가 아닌 것, 제목이 없던 때 찾은 source). 제목끼리는 겹칠 수 있다 |
 | `lines` | transcript 줄 범위 `{first, last}` |
 | `start`, `end` | 구간의 시작과 끝 시각. 줄 범위가 transcript 밖이면(editor가 고치다 틀렸다) `null`이고, 그때는 구간의 materials가 빈 목록이다 |
 | `link` | source의 그 시각으로 가는 링크(플랫폼 주소일 때) |
