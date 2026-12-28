@@ -162,8 +162,8 @@ def ws(tmp_path: Path, sample: Path) -> tuple[Runtime, str]:
 
 
 @contextmanager
-def opened(server: Server, tmp_path: Path) -> Generator[Page]:
-    """서버의 화면을 연 탭."""
+def opened(server: Server | str, tmp_path: Path) -> Generator[Page]:
+    """서버의 화면이나 주소를 연 탭."""
     chrome = next(filter(None, map(shutil.which, (*NAMES, MAC))), None)
     if chrome is None:
         why = "Chrome이 없어 화면 테스트를 돌릴 수 없어요"
@@ -172,7 +172,8 @@ def opened(server: Server, tmp_path: Path) -> Generator[Page]:
         pytest.skip(why)
     tab = Page(chrome, tmp_path / "chrome")
     try:
-        tab.send("Page.navigate", url=f"http://127.0.0.1:{server.server_address[1]}/")
+        url = server if isinstance(server, str) else f"http://127.0.0.1:{server.server_address[1]}/"
+        tab.send("Page.navigate", url=url)
         yield tab
     finally:
         tab.close()
