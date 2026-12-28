@@ -162,8 +162,8 @@ def ws(tmp_path: Path, sample: Path) -> tuple[Runtime, str]:
 
 
 @contextmanager
-def opened(server: Server, tmp_path: Path) -> Generator[Page]:
-    """서버의 화면을 연 탭."""
+def opened(server: Server | str, tmp_path: Path) -> Generator[Page]:
+    """서버의 화면이나 주소를 연 탭."""
     chrome = next(filter(None, map(shutil.which, (*NAMES, MAC))), None)
     if chrome is None:
         why = "Chrome이 없어 화면 테스트를 돌릴 수 없어요"
@@ -172,7 +172,8 @@ def opened(server: Server, tmp_path: Path) -> Generator[Page]:
         pytest.skip(why)
     tab = Page(chrome, tmp_path / "chrome")
     try:
-        tab.send("Page.navigate", url=f"http://127.0.0.1:{server.server_address[1]}/")
+        url = server if isinstance(server, str) else f"http://127.0.0.1:{server.server_address[1]}/"
+        tab.send("Page.navigate", url=url)
         yield tab
     finally:
         tab.close()
@@ -223,6 +224,8 @@ def test_typed_sql_is_saved_as_typed(ws: tuple[Runtime, str], page: Page) -> Non
     typed = "select name,   quote from candidates where used = 1"
     page.click("#plus")  # 저장해 둔 것이 없으니 바로 새 filter와 조건 칸이 뜬다
     wait_filter(page)
+    assert page.js("document.querySelector('#panel').matches(':popover-open')")
+    assert not page.js("!!document.querySelector('#panel .mn:popover-open')")  # 열 목록은 안 열린다
     page.type_sql(typed)
     write_result(page)  # 반영을 기다리지 않고 바로 누른다
     [name] = rt.list_filters()
