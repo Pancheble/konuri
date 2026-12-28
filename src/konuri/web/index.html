@@ -1208,7 +1208,7 @@ function addTab() {
   change(t, "run", 0);
   if (!src?.node) return;
   $("panel").showPopover();
-  openCell("add");
+  openCell("add", false);  // 목록은 + 조건을 눌러야 열린다
 }
 
 // 조건과 SQL

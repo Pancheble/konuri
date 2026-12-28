@@ -224,6 +224,8 @@ def test_typed_sql_is_saved_as_typed(ws: tuple[Runtime, str], page: Page) -> Non
     typed = "select name,   quote from candidates where used = 1"
     page.click("#plus")  # 저장해 둔 것이 없으니 바로 새 filter와 조건 칸이 뜬다
     wait_filter(page)
+    assert page.js("document.querySelector('#panel').matches(':popover-open')")
+    assert not page.js("!!document.querySelector('#panel .mn:popover-open')")  # 열 목록은 안 열린다
     page.type_sql(typed)
     write_result(page)  # 반영을 기다리지 않고 바로 누른다
     [name] = rt.list_filters()
