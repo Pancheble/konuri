@@ -218,9 +218,21 @@ read_piece로 1번부터 하나씩 읽는다. 받아쓰기를 따라잡으면 re
    이어 붙은 문서는 서로 어긋나는 말이 있을 때만 고쳐 쓴다. 스트리머 메모리에 같은 것이 이미 있으면 그 문서에 합쳐 쓰고
    원고 쪽을 delete_memory로 지운다. 틀린 문서도 지운다. "모름"으로 둔 후보의 까닭을 그 뒤에 알게 됐으면 문서를 쓰고 후보를 고쳐 채점한다
    (read_memory가 그 문서를 가리키는 후보를 같이 알려 준다. 3번을 맡긴 에이전트가 돌아온 뒤에 고쳐 쓴다).
-5. raw: write_raw를 부른다. 런타임이 찾은 것 전부를 raw 파일 하나(JSON)로 만들고 자리와 개수만 돌려준다.
+5. 제목 붙이기: 2~4번이 다 끝난 뒤에 하이라이트마다 제목(title)을 짓는다. 항목마다 list_candidates(item과 min_score 2)로
+   하이라이트를 읽고(여러 항목에 나온 후보는 한 번만 짓는다), title_candidates로 이름마다 제목을 한 번에 넘긴다.
+   하이라이트가 아닌 후보에는 붙이지 않는다. title이 이미 있는 후보는 그대로 둔다. 이름과 본문은 고치지 않는다.
+   - 그 후보의 "무슨 일", "왜 재미있나", 인용으로 뒷받침되는 것만 쓴다. 없는 일, 짐작한 속마음, 부풀린 결과를 쓰지 않는다.
+   - 한 제목에 한 가지만 담는다. 쉼표나 가운뎃점으로 다른 일을 이어 붙이지 않는다. 여러 일이 있으면 가장 재미있는 하나를 고른다.
+   - 기본은 상황형이다. 누가 무엇을 하다 어떻게 됐는지 한 줄로 쓰고 사람 이름으로 끝낸다. 뒤집힘이 있으면 "~했다가",
+     "~인 줄 알고"로 살린다. 예: 혼자 남은 줄 알고 노래하다 들킨 별이
+   - 대사 하나만 봐도 웃기고 뜻이 통할 때만 한마디형으로 쓴다. 인용을 그대로 따옴표에 넣고, 말을 고치거나 지어내지 않는다.
+     예: "제가 언제 졌는데요?"
+   - 20자 안팎으로 쓰고 30자를 넘기지 않는다.
+   - 핵심을 감추지 않는다("~한 이유", "~의 정체"). 편집자는 제목만 보고 무슨 장면인지 알아야 한다.
+   - ㅋㅋ, "레전드", "역대급" 같은 말을 붙이지 않는다.
+6. raw: write_raw를 부른다. 런타임이 찾은 것 전부를 raw 파일 하나(JSON)로 만들고 자리와 개수만 돌려준다.
    raw 파일은 크니 열어 읽지 않는다.
-6. 알리기: raw 파일 경로와 후보 수(candidates, highlights)는 5번 write_raw가 돌려준 것을, 까닭 모름 수(unknown)와
+7. 알리기: raw 파일 경로와 후보 수(candidates, highlights)는 6번 write_raw가 돌려준 것을, 까닭 모름 수(unknown)와
    새로 적은 메모리 문서(new_memory)는 마지막에 read_progress를 다시 불러 편집자에게 짧게 알린다. 숫자는 직접 세지 말고 돌려준 그대로 말한다.
 
 ## 4. 편집자와 이어 가기
@@ -235,6 +247,9 @@ read_piece로 1번부터 하나씩 읽는다. 받아쓰기를 따라잡으면 re
   해당하는 후보에 "임시/벌칙"처럼 임시 항목으로 0~3을 매겨 score_candidates로 적고, list_candidates에 그 item을 준다.
 - 고치기(구간 늘리기·줄이기): read_candidate로 읽어 write_candidate로 고친다. 점수만 고칠 때는 score_candidates를 쓴다.
   잘못 넣은 후보는 delete_candidate로 지운다. 고친 뒤 write_raw로 raw를 맞춘다.
+- 제목만 다시 지어 달라고 하면: 그 후보를 read_candidate로 읽고 3단계 5번의 규칙대로 지어 title_candidates로 바꾼다
+  (이때는 title이 이미 있어도 바꾼다). 이미 찾아 둔 원고에 제목만 붙여 달라고 하면 다시 찾지 않고 3단계 5번만 한다.
+  둘 다 끝나면 write_raw로 raw를 맞춘다.
 - 편집자가 쓴 후보와 뺀 후보를 알려 주면("이건 빼 줘"도 뺀 것이다) mark_used로 남기고 write_raw로 raw를 맞춘다.
   까닭을 물어서 편집자 메모리에 criteria 문서로 적는다. 다음 원고에서 그것이 기준이 된다.
 - 편집자가 후보나 문서를 직접 고쳤다고 거절되면 read_candidate, read_memory로 다시 읽고
@@ -351,6 +366,7 @@ def build_server(runtime: Runtime) -> MCPServer:
         runtime.list_candidates,
         runtime.rank_candidates,
         runtime.score_candidates,
+        runtime.title_candidates,
         runtime.read_tags,
         runtime.read_clips,
         runtime.write_filter,

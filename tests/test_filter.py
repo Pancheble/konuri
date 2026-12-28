@@ -102,7 +102,7 @@ def test_run_writes_result_file(tmp_path: Path, sample: Path) -> None:
     assert text.startswith('{\n  "version"')  # 2칸 들여쓴다
     got = json.loads(text)
     raw = json.loads((folder / "raw.json").read_text(encoding="utf-8"))  # raw도 다시 만들었다
-    assert got["version"] == CONTRACT_VERSION == 6
+    assert got["version"] == CONTRACT_VERSION == 7
     assert got["made_at"].endswith("+00:00")
     assert got["source"] == raw["source"]
     assert got["filter"] == {"name": "고른 것", "sql": sql + "\n"}
@@ -113,6 +113,19 @@ def test_run_writes_result_file(tmp_path: Path, sample: Path) -> None:
         {"name": "a 벌칙", "start": 2.0, "end": 5.5, "link": None, "quote": "말 1"},
     ]
     assert list(got) == ["version", "made_at", "source", "filter", "counts", "candidates"]
+
+
+def test_title_in_raw_and_filter(tmp_path: Path, sample: Path) -> None:
+    rt, sid = make(tmp_path, sample)
+    rt.title_candidates(sid, {"a 벌칙": "이긴 줄 알고 춤추다 벌칙 받은 별이"})
+    raw = json.loads(rt.write_raw(sid).path.read_text(encoding="utf-8"))
+    titles = {c["name"]: c["title"] for c in raw["candidates"]}
+    title = "이긴 줄 알고 춤추다 벌칙 받은 별이"
+    assert titles == {"a 벌칙": title, "b 노래": None, "c 게임": None, "d 인사": None}
+    assert names(rt, sid, "title LIKE '%벌칙%'") == ["a 벌칙"]
+    assert names(rt, sid, "is_empty(title)") == ["d 인사", "c 게임", "b 노래"]
+    got = rt.filter_candidates(sid, "SELECT title, name FROM candidates WHERE title IS NOT NULL")
+    assert got.candidates == [{"title": title, "name": "a 벌칙"}]
 
 
 @pytest.mark.parametrize(

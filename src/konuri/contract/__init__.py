@@ -10,7 +10,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-CONTRACT_VERSION = 6
+CONTRACT_VERSION = 7
 """공개 인터페이스(타입, 도구, 작업 폴더 파일)의 모양이 바뀔 때마다 올리는 숫자. 1단계(v0.2.0)까지는 상수가 없었고 1로 친다.
 
 2: 후보에 나오는 사람(`Candidate.people`)이 더해졌다.
@@ -23,6 +23,8 @@ CONTRACT_VERSION = 6
    media/audio.wav, captures/, candidates/)의 모양과 줄 순서도 이 숫자에 든다.
 6: filter(ADR-0021)가 더해졌다. 작업 폴더의 filters/<이름>.sql, source 폴더의 filtered/<이름>.json(`FilteredFile`),
    filter가 쓰는 `candidates` 표의 열 이름과 함수(has, is_empty)가 이 숫자에 든다. 모양은 docs/filter.md에 있다.
+7: candidate에 제목(`Candidate.title`)이 더해졌다. candidate 파일의 머리, raw의 candidate, filter의 `candidates` 표에
+   `title`이 나온다. 있던 이름은 그대로다. `Runtime.title_candidates`로만 바뀐다.
 """
 
 
@@ -292,6 +294,8 @@ class Candidate:
     """둘씩 견줘 정한 위쪽 순서(1이 맨 위). `Runtime.rank_candidates`로만 바뀐다. 같은 점수 안에서 잰 숫자보다 먼저 본다."""
     used: bool | None = None
     """편집자의 판정: 최종 편집에 썼으면 True, 뺐으면 False. `Runtime.mark_used`로만 바뀐다."""
+    title: str | None = None
+    """하이라이트의 제목. 다 찾은 뒤에 붙인다. `Runtime.title_candidates`로만 바뀐다. 이름과 달리 겹칠 수 있다."""
     start: float | None = None
     end: float | None = None
     link: str | None = None

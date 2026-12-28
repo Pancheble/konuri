@@ -178,6 +178,52 @@ def test_rank_orders_within_the_same_score(tmp_path: Path, sample: Path) -> None
         rt.rank_candidates(sid, ["a", "a"])
 
 
+def test_title_is_put_on_after_finding(tmp_path: Path, sample: Path) -> None:
+    rt = runtime(tmp_path, FakeEngine())
+    sid = source(rt, sample)
+    path = tmp_path / "ws" / "sources" / sid / "candidates" / "a.md"
+    # 쓸 때 넘긴 제목은 보지 않는다. 제목이 없으면 파일의 모양이 전과 같다(옛 candidate 파일이다).
+    a = rt.write_candidate(sid, cand("a", 1, 1, scores={"웃김/수위": 2}, title="미리 지은 제목"))
+    rt.write_candidate(sid, cand("b", 2, 2))
+    assert a.title is None and "title" not in path.read_text(encoding="utf-8")
+    assert rt.read_candidate(sid, "a").title is None
+
+    title = '"제가: 언제 졌는데요?"'
+    rt.title_candidates(sid, {"a": f" {title} "})
+    assert f"\ntitle: {title}\n" in path.read_text(encoding="utf-8")
+    assert [c.title for c in rt.list_candidates(sid)] == [title, None]
+    assert rt.read_candidate(sid, "a") == dataclasses.replace(a, title=title)  # 제목만 바뀐다
+
+    # 고쳐 쓰고, 점수와 순서와 판정을 고치고, 메모리를 합쳐도 남는다.
+    body = BODY.replace("[[가짜A]]", "[[가짜B]]")
+    assert rt.write_candidate(sid, cand("a", 1, 2, body=body)).title == title
+    rt.score_candidates(sid, {"a": {"웃김/수위": 3}})
+    rt.rank_candidates(sid, ["a"])
+    rt.mark_used(sid, used=["a"])
+    rt.write_memory(sid, MemoryPlace.SOURCE, person("가짜A"))
+    rt.write_memory(sid, MemoryPlace.SOURCE, person("가짜B"))
+    rt.merge_memory(sid, "가짜A", ["가짜B"])
+    got = rt.read_candidate(sid, "a")
+    assert "[[가짜A]]" in got.body
+    assert (got.title, got.rank, got.used, got.scores) == (title, 1, True, {"웃김/수위": 3})
+
+    # 하나라도 틀리면 아무것도 바꾸지 않고 틀린 것을 모두 알려 준다.
+    with pytest.raises(ValueError) as e:
+        rt.title_candidates(sid, {"a": "새 제목", "없음": "제목", "b": "  "})
+    assert "없는 후보예요: 없음" in str(e.value) and "b: 제목은" in str(e.value)
+    for bad in ["두\n줄", "두\r줄", "두\u2028줄"]:
+        with pytest.raises(ValueError, match="한 줄로"):
+            rt.title_candidates(sid, {"b": bad})
+    assert [c.title for c in rt.list_candidates(sid)] == [title, None]
+
+    # editor가 고친 파일은 읽지 않은 채로 둔다. 비운 제목은 없는 것이다.
+    path.write_text(path.read_text(encoding="utf-8").replace(title, ""), encoding="utf-8")
+    assert [c.title for c in rt.list_candidates(sid)] == [None, None]
+    rt.title_candidates(sid, {"a": "다시 지은 제목"})
+    with pytest.raises(ValueError, match="직접 고쳤어요"):
+        rt.write_candidate(sid, cand("a", 1, 2))
+
+
 def test_temporary_item_for_what_the_editor_only_said(tmp_path: Path, sample: Path) -> None:
     rt = runtime(tmp_path, FakeEngine())
     sid = source(rt, sample)
