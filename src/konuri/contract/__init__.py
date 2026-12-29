@@ -10,7 +10,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-CONTRACT_VERSION = 7
+CONTRACT_VERSION = 8
 """공개 인터페이스(타입, 도구, 작업 폴더 파일)의 모양이 바뀔 때마다 올리는 숫자. 1단계(v0.2.0)까지는 상수가 없었고 1로 친다.
 
 2: 후보에 나오는 사람(`Candidate.people`)이 더해졌다.
@@ -25,6 +25,11 @@ CONTRACT_VERSION = 7
    filter가 쓰는 `candidates` 표의 열 이름과 함수(has, is_empty)가 이 숫자에 든다. 모양은 docs/filter.md에 있다.
 7: candidate에 제목(`Candidate.title`)이 더해졌다. candidate 파일의 머리, raw의 candidate, filter의 `candidates` 표에
    `title`이 나온다. 있던 이름은 그대로다. `Runtime.title_candidates`로만 바뀐다.
+8: 점수 없이 찾는다(ADR-0025). candidate에 `group`이 더해졌고(파일의 머리, raw, filter의 표) `Runtime.group_candidates`로만
+   바뀐다. candidate는 모두 highlight이고, 까닭 모름(`unknown`)은 "왜 재미있나" 칸의 "모름"으로 센다.
+   `Runtime.list_candidates`는 시작 순이고 group으로 거르며 나눠 받는다(item, min_score, by가 빠졌다).
+   `Progress`에서 `highlights`와 `ranked`가 빠지고 `grouped`와 `titled`가 들어왔다. MCP 도구에서 read_rubric, score_candidates,
+   rank_candidates가 빠졌다. raw와 filter의 점수 열은 그대로 있다.
 """
 
 
@@ -269,6 +274,7 @@ class Candidate:
 
     body는 후보 템플릿에 있는 칸(`## 칸 이름`)을 다 채운다. 까닭을 못 대면 그 칸에 "모름"이라고 적는다.
     에이전트는 줄 번호로 쓰고, rank부터 아래는 런타임이 채운다(쓸 때 넘긴 값은 보지 않는다).
+    scores와 no_match는 전에 찾은 후보에만 있는 옛 칸이라 비워 둔다.
     """
 
     name: str
@@ -277,12 +283,9 @@ class Candidate:
     tags: list[str] = field(default_factory=list[str])
     """무엇에 대한 장면인지 적은 짧은 말(벌칙, 노래, 게임 이름). 자유롭게 붙인다."""
     scores: dict[str, int] = field(default_factory=dict[str, int])
-    """채점 기준 항목("큰 갈래/항목", 예: "웃김/수위")마다 0~3. 해당하는 항목만 적는다. 까닭 모름이면 비운다.
-
-    편집자가 말로만 한 기준은 채점 기준에 파일이 없어도 "임시/이름"(예: "임시/벌칙")으로 적는다.
-    """
+    """옛 칸: 채점 기준 항목("큰 갈래/항목", 예: "웃김/수위")마다 0~3. 새로 찾을 때는 적지 않는다(ADR-0025)."""
     no_match: str | None = None
-    """맞는 항목이 없을 때 그 말. 있으면 scores는 비운다."""
+    """옛 칸: 맞는 채점 기준 항목이 없을 때 그 말."""
     quote: str | None = None
     """인용한 말. 런타임이 줄 범위의 원문에 있는지 맞춰 본다."""
     people: list[str] = field(default_factory=list[str])
@@ -291,11 +294,13 @@ class Candidate:
     없는 person 문서를 가리키면 `Runtime.write_candidate`가 거절한다. `merge_memory`로 문서를 합치면 이름도 따라 바뀐다.
     """
     rank: int | None = None
-    """둘씩 견줘 정한 위쪽 순서(1이 맨 위). `Runtime.rank_candidates`로만 바뀐다. 같은 점수 안에서 잰 숫자보다 먼저 본다."""
+    """둘씩 견줘 정한 위쪽 순서(1이 맨 위). 옛 칸이고 새로 찾을 때는 남기지 않는다. `Runtime.rank_candidates`로만 바뀐다."""
     used: bool | None = None
     """편집자의 판정: 최종 편집에 썼으면 True, 뺐으면 False. `Runtime.mark_used`로만 바뀐다."""
     title: str | None = None
     """하이라이트의 제목. 다 찾은 뒤에 붙인다. `Runtime.title_candidates`로만 바뀐다. 이름과 달리 겹칠 수 있다."""
+    group: str | None = None
+    """비슷한 후보끼리 묶은 것의 이름. 다 찾은 뒤에 붙인다. `Runtime.group_candidates`로만 바뀐다."""
     start: float | None = None
     end: float | None = None
     link: str | None = None
@@ -320,7 +325,7 @@ class RawFile:
     path: Path
     candidates: int
     highlights: int
-    """큰 갈래의 점수가 2 이상인 후보 수."""
+    """후보는 모두 하이라이트라 candidates와 같다(ADR-0025)."""
 
 
 @dataclass(frozen=True)
@@ -397,12 +402,12 @@ class Progress:
     next_candidates: list[str]
     """다음 조각의 줄 범위에 이미 있는 후보 이름(읽다 끊겼으면 여기 남아 있다)."""
     candidates: int
-    highlights: int
-    """큰 갈래의 점수가 2 이상인 후보 수."""
     unknown: int
-    """까닭 모름(점수도 "맞는 항목 없음"도 없는 후보) 수."""
-    ranked: int
-    """둘씩 견줘 순서를 매긴 후보 수."""
+    """까닭 모름("왜 재미있나"를 "모름"으로 시작한 후보) 수."""
+    grouped: int
+    """group을 붙인 후보 수."""
+    titled: int
+    """제목을 붙인 후보 수."""
     top_node: str | None
     """요약 나무가 맨 위 마디 하나로 모였으면 그 id."""
     new_memory: list[MemoryEntry]
@@ -418,4 +423,4 @@ class Progress:
     overlapping: list[list[str]] = field(default_factory=list[list[str]])
     """줄 범위가 겹치는 후보 이름의 쌍. 조각의 경계에 걸친 같은 장면을 두 에이전트가 따로 썼을 수 있다."""
     unquoted: list[str] = field(default_factory=list[str])
-    """채점했는데 인용이 없는 후보 이름."""
+    """인용이 없는 후보 이름. 옮길 말이 없는 장면(비명, 노래)이면 없어도 된다."""

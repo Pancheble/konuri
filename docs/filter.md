@@ -34,17 +34,19 @@ agent에게 말로 하면("케미 2점 이상만, 시각이랑 인용만") agent
 
 ## candidates의 열
 
+`categories`, `scores`, `no_match`, `rank`는 점수를 매기던 때 찾은 source에만 값이 있다. 새로 찾은 source에서는 비어 있어 이것으로 거르면 아무것도 남지 않는다(ADR-0025, #195에서 뺀다).
+
 열 이름은 raw의 candidate key 이름이다(`docs/raw.md`의 "candidate"). 뜻도 raw와 같다.
 
 ### 값이 하나인 열
 
 | 열 | 값 |
 |---|---|
-| `name`, `title`, `link`, `quote`, `no_match`, `node`, `file` | 글. 없으면 `NULL` |
+| `name`, `title`, `group`, `link`, `quote`, `no_match`, `node`, `file` | 글. 없으면 `NULL`. `group`은 SQL의 낱말이라 `"group"`으로 감싼다 |
 | `start`, `end` | 초. `end`는 SQL의 낱말이라 `"end"`로 감싼다 |
 | `rank` | 둘씩 견줘 남긴 위쪽 순서(1이 맨 위). 없으면 `NULL` |
 | `used` | editor의 판정: 1 씀, 0 뺌, `NULL` 판정 없음 |
-| `highlight`, `unknown` | 1이나 0 |
+| `highlight`, `unknown` | 1이나 0. candidate가 모두 highlight라 `highlight`는 늘 1이다(ADR-0025) |
 
 ### 안에 값이 든 열
 
@@ -109,7 +111,7 @@ Notion의 필터에 있는 조건을 다 쓴다. 날짜 조건은 없다(시각�
 - 웹의 조건은 숫자·참·거짓 열의 `IS NULL`과 `IS NOT NULL`을 "비어 있다"와 "비어 있지 않다"로 읽는다. 다시 저장하면 `is_empty(rank)`처럼 적히는데, 숫자·참·거짓 열에는 빈 글이 없어서 뜻이 같다. 글·여러 값 열(`quote`, `people`)의 `IS NULL`은 없는 값만 잡고 `is_empty`는 빈 글과 빈 목록도 잡으니 뜻이 다르다. 웹은 `IS NULL`을 읽지 않는다("코드로만", `is_empty(quote)`를 쓴다).
 - `rank`는 없는 값이 많다. `ORDER BY rank IS NULL, rank`로 매긴 것을 먼저 둔다.
 
-- `title`은 highlight에만, 다 찾은 뒤에 붙는다. 제목이 없으면 이름으로 받으려면 `ifnull(title, name) AS label`처럼 쓴다.
+- `title`과 `group`은 다 찾은 뒤에 붙는다. 제목이 없으면 이름으로 받으려면 `ifnull(title, name) AS label`처럼 쓴다.
 
 ## 결과의 모양
 
@@ -117,7 +119,7 @@ Notion의 필터에 있는 조건을 다 쓴다. 날짜 조건은 없다(시각�
 
 | 열 | 뜻 |
 |---|---|
-| `version` | 결과의 판(`CONTRACT_VERSION`, 지금 7) |
+| `version` | 결과의 판(`CONTRACT_VERSION`, 지금 8) |
 | `made_at` | 만든 시각(UTC, ISO 8601) |
 | `source` | source의 정보. raw의 `source` 그대로(`docs/raw.md`의 "source") |
 | `filter` | 쓴 filter: `name`(이름), `sql`(파일 그대로의 SQL) |
@@ -135,7 +137,7 @@ candidate 하나는 SELECT의 열마다 key 하나다.
 
 ```json
 {
-  "version": 7,
+  "version": 8,
   "made_at": "2026-12-21T09:00:00+00:00",
   "source": {"id": "0123456789abcdef", "kind": "url", "location": "https://...", "streamer": "...", "duration": 19207.0},
   "filter": {"name": "케미 2점", "sql": "SELECT name, start, \"end\", link, quote FROM candidates WHERE \"categories.케미\" >= 2 ORDER BY start\n"},

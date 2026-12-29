@@ -41,11 +41,11 @@ _Avoid_: 필터, 형식, 뷰, 쿼리, 템플릿
 _Avoid_: 후보, 하이라이트 후보, 픽
 
 **highlight**:
-**rubric**의 큰 갈래(category) **score**가 2 이상인 **candidate**. 따로 잘라도 되는 **scene**이다. 새 기준에서는 **candidate** 전부다(ADR-0025, 아직 들어가지 않았다).
+**agent**가 찾아서 적은 **scene**. **candidate** 전부다(ADR-0025). 전에는 **rubric**의 큰 갈래(category) **score**가 2 이상인 것만이었다.
 _Avoid_: 하이라이트, 클립, 명장면
 
 **group**:
-한 **source**에서 비슷한 **highlight**끼리 묶은 것. 이름은 **agent**가 그 **source**를 보고 자유롭게 짓는다. 안에서는 시간 순이고 group끼리 순위가 없다. 새 기준의 말이다(ADR-0025, 아직 들어가지 않았다).
+한 **source**에서 비슷한 **highlight**끼리 묶은 것. 이름은 **agent**가 그 **source**를 보고 자유롭게 짓는다. 안에서는 시간 순이고 group끼리 순위가 없다(ADR-0025).
 _Avoid_: 묶음, 갈래, 종류, category
 
 **title**:

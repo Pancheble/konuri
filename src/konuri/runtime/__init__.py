@@ -598,7 +598,7 @@ class Runtime:
     def write_raw(self, source_id: str) -> RawFile:
         """raw 만들기: 원고 하나에서 찾은 것을 빠짐없이 JSON 파일 하나(원고 폴더의 raw.json)로 둔다(ADR-0018, ADR-0019).
 
-        후보 전부(점수와 상관없이 시작 시각 순), 채점 기준, 요약 나무, 메모리 문서 전부가 들어간다. 원고 폴더에
+        후보 전부(시작 시각 순), 채점 기준, 요약 나무, 메모리 문서 전부가 들어간다. 원고 폴더에
         이미 있는 파일(받아쓰기, 채팅, 30초 창, 지난 클립, 캡처, 소리)은 베끼지 않고 가리킨다: 후보마다 구간에 든
         줄을 파일의 줄 번호 범위로 적는다. 모양은 docs/raw.md에 있다. 모델을 부르지 않는다.
         부를 때마다 통째로 다시 쓴다(사람이 열어 보게 들여쓴다). 고칠 것은 후보 파일에서 고친다.
@@ -655,6 +655,7 @@ class Runtime:
             return {
                 "name": c.name,
                 "title": c.title,
+                "group": c.group,
                 "lines": dataclasses.asdict(c.lines),
                 "start": c.start,
                 "end": c.end,
@@ -671,7 +672,7 @@ class Runtime:
                 .as_posix(),
                 "sections": {k: body.get(k, "").strip() for k in sections},
                 "categories": c.categories,
-                "highlight": _highlight(c),
+                "highlight": True,  # 후보는 모두 하이라이트다(ADR-0025). 열은 #195에서 뺀다
                 "unknown": _unknown(c),
                 "measures": c.measures,
                 "node": next(
@@ -705,7 +706,6 @@ class Runtime:
             if re.fullmatch(r"\d+-\d+-\d+", p.stem)
         )
         tags = Counter(t for c in found for t in c.tags)
-        highlights = sum(_highlight(c) for c in found)
         raw = {
             "version": CONTRACT_VERSION,
             "made_at": datetime.now(UTC).isoformat(timespec="seconds"),
@@ -715,7 +715,7 @@ class Runtime:
             },
             "counts": {
                 "candidates": len(found),
-                "highlights": highlights,
+                "highlights": len(found),
                 "unknown": sum(_unknown(c) for c in found),
             },
             "tags": dict(sorted(tags.items(), key=lambda x: (-x[1], x[0]))),
@@ -752,10 +752,10 @@ class Runtime:
     def write_filter(self, name: str, sql: str) -> Path:
         """filter 저장하기: SQL SELECT 문 하나를 작업 폴더의 filters/<name>.sql로 둔다. 같은 이름이면 덮어쓴다.
 
-        editor가 말로 한 것("케미 2점 이상만, 시각이랑 인용만")을 SQL로 적는다. 어떤 candidate를 받을지는 WHERE,
+        editor가 말로 한 것("벌칙만, 시각이랑 인용만")을 SQL로 적는다. 어떤 candidate를 받을지는 WHERE,
         어떤 key를 받을지는 SELECT 뒤의 이름, 순서는 ORDER BY다. 표는 candidates(candidate 하나에 한 줄)이고
         그 source의 chat, transcript, measures 표도 같이 쓸 수 있다(query와 같다).
-        - 열 이름은 raw의 candidate key 이름이다: name, title, start, "end", link, quote, rank, used, highlight, unknown,
+        - 열 이름은 raw의 candidate key 이름이다: name, title, "group", start, "end", link, quote, rank, used, highlight, unknown,
           node, file, no_match. 참·거짓은 1과 0, 없는 값은 NULL이다(used IS NULL은 판정 없음).
         - 안에 값이 든 key는 점으로 이은 이름을 큰따옴표로 감싼다: "categories.케미", "scores.웃김/수위",
           "measures.chat_surge", "sections.왜 재미있나", "lines.first". 그 칸이 없는 candidate는 NULL이다.
@@ -763,7 +763,7 @@ class Runtime:
           is_empty(people)로 비었는지 묻는다(NOT을 붙이면 반대). is_empty는 빈 글과 NULL에도 쓴다.
         - 글: = , != , LIKE '%말%'(들어 있다), LIKE '말%'(시작한다), LIKE '%말'(끝난다).
         예: SELECT name, start, "end", link, quote FROM candidates
-            WHERE "categories.케미" >= 2 AND NOT is_empty(people) ORDER BY start
+            WHERE has(tags, '벌칙') AND NOT is_empty(people) ORDER BY start
         이름에 /, \\, ..는 쓸 수 없다. 저장할 때 SQL을 돌려 보지는 않으니 run_filter로 돌려 확인한다.
         """
         path = self.workspace.filter_path(name)
@@ -912,9 +912,9 @@ class Runtime:
             next_piece=next_piece,
             next_candidates=waiting,
             candidates=len(found),
-            highlights=sum(_highlight(c) for c in found),
             unknown=sum(_unknown(c) for c in found),
-            ranked=sum(c.rank is not None for c in found),
+            grouped=sum(c.group is not None for c in found),
+            titled=sum(c.title is not None for c in found),
             top_node=top[0].id if whole else None,
             new_memory=[
                 e
@@ -935,7 +935,7 @@ class Runtime:
                 for i, a in enumerate(by_line)
                 for b in takewhile(lambda b: b.lines.first <= a.lines.last, by_line[i + 1 :])
             ],
-            unquoted=sorted(c.name for c in found if c.scores and c.quote is None),
+            unquoted=sorted(c.name for c in found if c.quote is None),
         )
 
     def read_source(self, source_id: str) -> Source:
@@ -1243,16 +1243,14 @@ class Runtime:
         """후보 쓰기(새로 쓰거나 고치기). 이름이 같은 후보를 통째로 바꾼다. 줄 번호로만 가리킨다.
 
         검사: 후보 템플릿(작업 폴더 templates/candidate.md)의 칸(`## 칸 이름`)이 body에 다 있고 비어 있지
-        않은가(까닭을 못 대면 "모름"), 줄 범위가 받아쓰기에 있는가, 인용이 그 원문에 있는가,
-        점수의 항목이 채점 기준에 있고 0~3인가. 틀리면 쓰지 않고 틀린 것을 모두 알려 준다.
+        않은가(까닭을 못 대면 "모름"), 줄 범위가 받아쓰기에 있는가, 인용이 그 원문에 있는가.
+        틀리면 쓰지 않고 틀린 것을 모두 알려 준다.
         `[[이름]]`이 가리키는 메모리 문서나 후보가 없으면 받되 missing_links로 알려 준다.
-        까닭을 못 댄 후보는 scores를 비우고, 맞는 항목이 없으면 no_match에 그 말을 적는다.
-        편집자가 말로만 한 기준은 채점 기준에 없어도 "임시/이름"(예: "임시/벌칙")으로 점수를 적는다.
-        순서(rank)와 편집자의 판정(used)은 여기서 바뀌지 않는다. rank_candidates와 mark_used로 남긴다.
-        돌려준 후보에는 시각, 링크, 큰 갈래의 점수, 구간에서 잰 숫자가 채워져 있다.
+        편집자의 판정(used)은 여기서 바뀌지 않는다. mark_used로 남긴다.
+        돌려준 후보에는 시각, 링크, 구간에서 잰 숫자가 채워져 있다.
         편집자가 파일을 직접 고치거나 지웠으면 덮어쓰지 않는다. read_candidate로 다시 읽은 뒤 쓴다.
         reader는 쓰는 에이전트의 이름이다(나눠 읽을 때 claim_piece에 준 이름. 혼자 읽으면 안 준다).
-        다른 reader가 쓴 후보나, 읽은 뒤에 남이 고친(점수 포함) 후보는 덮지 않는다. read_candidate로 읽은 뒤 쓴다.
+        다른 reader가 쓴 후보나, 읽은 뒤에 남이 고친 후보는 덮지 않는다. read_candidate로 읽은 뒤 쓴다.
         """
         reader = _reader(reader)
         lines = self._transcript(source_id)
@@ -1285,12 +1283,18 @@ class Runtime:
                     "이 후보의 구간을 옮기는 것이면 delete_candidate로 지운 뒤 다시 써 주세요."
                 )
             self._guard(path, "read_candidate", reader)
-            # 제목도 여기서 바뀌지 않는다. 도구 설명은 찾는 동안 읽히니 거기에는 적지 않는다(ADR-0012).
+            # 제목과 group도 여기서 바뀌지 않는다. 도구 설명은 찾는 동안 읽히니 거기에는 적지 않는다(ADR-0012).
+            if kept and not candidate.scores and candidate.no_match is None:
+                # 새 절차는 점수를 적지 않는다. 전에 찾은 후보를 고쳐 써도 적혀 있던 점수를 지우지 않는다(PRD 0007).
+                candidate = dataclasses.replace(
+                    candidate, scores=kept.scores, no_match=kept.no_match
+                )
             candidate = dataclasses.replace(
                 candidate,
                 rank=kept.rank if kept else None,
                 used=kept.used if kept else None,
                 title=kept.title if kept else None,
+                group=kept.group if kept else None,
             )
             return self._save_candidate(source_id, candidate, True, reader)
 
@@ -1350,44 +1354,30 @@ class Runtime:
         self,
         source_id: str,
         tag: str | None = None,
-        item: str | None = None,
-        min_score: int | None = None,
-        by: str = "chat_surge",
+        group: str | None = None,
+        first: int = 1,
+        count: int | None = None,
     ) -> list[Candidate]:
-        """후보 목록: 태그, 항목, 점수로 거르고 줄 세운다.
+        """후보 목록: 원고에 나온 순서(시작 줄)대로. tag나 group을 주면 그것이 붙은 후보만 준다.
 
-        item은 큰 갈래("웃김")나 작은 항목("웃김/수위"), 임시 항목("임시/벌칙")이다. 주면 그 점수가 있는 후보만,
-        안 주면 가장 높은 큰 갈래 점수로 본다. min_score는 그 점수의 아래 끝이다. 점수가 높은 순이고, 같은 점수
-        안에서는 rank_candidates로 남긴 순서, 그다음 잰 숫자 by(measures의 이름, 기본 chat_surge)가 큰 순이다.
-        점수가 없는 후보(까닭 모름, 맞는 항목 없음)는 item과 min_score를 안 줄 때만 맨 뒤에 온다.
+        first번째(1부터)부터 count개를 준다. count를 안 주면 끝까지 다 준다. 후보가 많으면 나눠 받는다.
         머리가 깨진 후보 파일은 건너뛴다(read_progress의 broken과 raw의 broken에 나온다).
         """
-        if by not in MEASURES:
-            raise ValueError(f"잰 숫자는 {', '.join(MEASURES)} 중 하나예요: {by}")
-
-        def keep(c: Candidate) -> bool:
-            got = _score(c, item)
-            if tag is not None and tag not in c.tags:
-                return False
-            if item is None and min_score is None:
-                return True
-            return got is not None and (min_score is None or got >= min_score)
-
-        def order(c: Candidate) -> tuple[float, float, float, int]:
-            return (
-                -_or(_score(c, item), -1),
-                _or(c.rank, math.inf),
-                -_or(c.measures.get(by), -math.inf),
-                c.lines.first,
-            )
-
-        return sorted(filter(keep, self._filled(source_id)), key=order)
+        if first < 1 or (count is not None and count < 1):
+            raise ValueError(f"first와 count는 1부터예요: {first}, {count}")
+        found = [
+            c
+            for c in self._filled(source_id)
+            if (tag is None or tag in c.tags) and (group is None or c.group == group)
+        ]
+        found.sort(key=lambda c: (c.lines.first, c.lines.last, c.name))
+        return found[first - 1 : None if count is None else first - 1 + count]
 
     def rank_candidates(self, source_id: str, names: list[str]) -> None:
         """위쪽 순서 남기기: 둘씩 견줘 정한 순서대로 후보 이름을 넘긴다(맨 위가 처음).
 
         부를 때마다 통째로 바꾼다. 넘기지 않은 후보의 순서는 지워지니, 항목마다 견준 것을 한 줄로 합쳐 넘긴다.
-        목록은 같은 점수 안에서 이 순서를 먼저 따르고, 순서가 없는 후보는 잰 숫자로 가른다.
+        새 절차는 쓰지 않는다(ADR-0025). 점수와 순서를 빼는 #195에서 같이 없앤다.
         """
         with self._candidates_locked(source_id):
             found = {c.name: c for c in self._candidates(source_id)}
@@ -1408,7 +1398,7 @@ class Runtime:
         """점수만 고치기: 후보 이름마다 고칠 항목과 점수(0~3)를 넘긴다. 본문은 다시 쓰지 않는다.
 
         넘긴 항목만 바뀌고 그 후보의 다른 항목은 그대로다. "맞는 항목 없음"으로 둔 후보에 점수를 주면 그 말은 지운다.
-        여러 에이전트가 나눠 읽은 뒤, 메인이 후보를 모아 견줘서 3점("이 방송에서 손꼽힘")을 정할 때 쓴다.
+        새 절차는 쓰지 않는다(ADR-0025). 점수를 빼는 #195에서 같이 없앤다.
         하나라도 틀리면(없는 후보, 채점 기준에 없는 항목) 아무것도 바꾸지 않고 틀린 것을 모두 알려 준다.
         """
         with self._candidates_locked(source_id):
@@ -1442,6 +1432,30 @@ class Runtime:
                 raise ValueError("제목을 적지 않았어요. 고칠 것:\n" + "\n".join(errors))
             for name, title in titles.items():
                 c = dataclasses.replace(found[name], title=title.strip())
+                self._save_candidate(source_id, c, False)
+
+    def group_candidates(self, source_id: str, groups: dict[str, list[str]]) -> None:
+        """group 붙이기: group 이름마다 거기에 드는 후보 이름들을 한 번에 넘긴다. 후보의 다른 것은 바뀌지 않는다.
+
+        후보 하나는 group 하나에만 든다. 넘기지 않은 후보의 group은 그대로다. 원고를 다 읽은 뒤에만 쓴다.
+        하나라도 틀리면(없는 후보, 두 group에 든 후보, 빈 이름) 아무것도 바꾸지 않고 틀린 것을 모두 알려 준다.
+        """
+        with self._candidates_locked(source_id):
+            found = {c.name: c for c in self._candidates(source_id)}
+            errors: list[str] = []
+            of: dict[str, str] = {}
+            for group, names in groups.items():
+                if len(group.strip().splitlines()) != 1:
+                    errors.append(f"group 이름은 비우지 말고 한 줄로 써 주세요: {group!r}")
+                for name in names:
+                    if name not in found:
+                        errors.append(f"없는 후보예요: {name}")
+                    elif of.setdefault(name, group) != group:
+                        errors.append(f"group 하나에만 넣어 주세요: {name} ({of[name]}, {group})")
+            if errors:
+                raise ValueError("group을 붙이지 않았어요. 고칠 것:\n" + "\n".join(errors))
+            for name, group in of.items():
+                c = dataclasses.replace(found[name], group=group.strip())
                 self._save_candidate(source_id, c, False)
 
     def _candidates_locked(self, source_id: str) -> contextlib.AbstractContextManager[None]:
@@ -2050,20 +2064,10 @@ RUBRIC: dict[str, dict[str, tuple[str, tuple[str, str, str, str]]]] = {
 }
 """기본 채점 기준: 큰 갈래 넷과 작은 항목. 항목마다 (뜻, 0~3 단계의 문장 넷). 실제 클립을 묶어 만들었다(#55, docs/bench/rubric.md)."""
 
-MEASURES = (
-    "chatters",
-    "chat_surge",
-    "donations",
-    "donation_amount",
-    "loudness",
-    "loudness_surge",
-)
-"""후보에 붙이는 잰 숫자의 이름(`Candidate.measures`)."""
-
-
 _FILTER_KEYS = (
     "name",
     "title",
+    "group",
     "lines",
     "start",
     "end",
@@ -2131,20 +2135,6 @@ def _categories(scores: dict[str, int]) -> dict[str, int]:
     return out
 
 
-def _score(c: Candidate, item: str | None) -> int | None:
-    """줄 세울 점수. item이 없으면 가장 높은 큰 갈래 점수, 작은 항목이면 그 점수, 큰 갈래면 그 갈래에서 가장 높은 것."""
-    if item is None:
-        return max(_categories(c.scores).values(), default=None)
-    if "/" in item:
-        return c.scores.get(item)
-    return max((v for k, v in c.scores.items() if k.split("/", 1)[0] == item), default=None)
-
-
-def _highlight(c: Candidate) -> bool:
-    """하이라이트: 큰 갈래의 점수가 2 이상인 후보."""
-    return max(_categories(c.scores).values(), default=0) >= 2
-
-
 def _scene_time(m: ChatMessage) -> float:
     """채팅의 장면 시각. 잰 숫자와 같은 기준이다: 채팅은 25초(LAG) 당기고 후원은 장면의 원인이라 당기지 않는다."""
     return m.time if m.amount is not None else m.time - LAG
@@ -2183,8 +2173,8 @@ def _duration(audio: Path, lines: Sequence[TranscriptLine]) -> float | None:
 
 
 def _unknown(c: Candidate) -> bool:
-    """까닭 모름: 점수도 "맞는 항목 없음"도 없는 후보."""
-    return not c.scores and c.no_match is None
+    """까닭 모름: 까닭 칸을 "모름"으로 시작한 후보. "모름" 뒤에 짐작을 적어 둘 수 있다."""
+    return re.match(r"\W*모름(?!\w)", _sections(c.body).get("왜 재미있나", "")) is not None
 
 
 def _measures(rows: list[dict[str, Any]], start: float, end: float) -> dict[str, float | None]:
@@ -2238,15 +2228,16 @@ def _rubric_text(name: str, meaning: str, levels: tuple[str, str, str, str]) -> 
 # ---
 # name: <이름>
 # title: <제목>                   (찾은 뒤에 붙였을 때)
+# group: <group 이름>             (찾은 뒤에 붙였을 때)
 # lines: 12~15
 # time: 0:01:02~0:01:30
 # link: <주소>                    (플랫폼 주소일 때)
 # tags: 벌칙, 마크                (있을 때)
-# scores: 웃김/수위=2, 사건/사고=1  (있을 때)
-# no_match: <맞는 항목 없음의 말>  (있을 때)
+# scores: 웃김/수위=2, 사건/사고=1  (점수를 매기던 때 찾은 것에만)
+# no_match: <맞는 항목 없음의 말>  (점수를 매기던 때 찾은 것에만)
 # quote: <인용>                   (있을 때)
 # people: 가짜A, 가짜B            (나오는 사람, 메모리 person 문서 이름. 있을 때)
-# rank: 1                         (둘씩 견줘 순서를 남겼을 때)
+# rank: 1                         (순서를 남기던 때 찾은 것에만)
 # used: 씀                        (편집자가 썼으면 "씀", 뺐으면 "뺌")
 # ---
 #
@@ -2257,6 +2248,8 @@ def _render_candidate(c: Candidate) -> str:
     head = [f"name: {c.name}"]
     if c.title is not None:
         head.append(f"title: {c.title}")
+    if c.group is not None:
+        head.append(f"group: {c.group}")
     head.append(f"lines: {c.lines.first}~{c.lines.last}")
     if c.start is not None and c.end is not None:
         head.append(f"time: {_clock(c.start)}~{_clock(math.ceil(c.end))}")
@@ -2304,6 +2297,7 @@ def _parse_candidate(text: str, path: Path) -> Candidate:
             rank=int(head["rank"]) if "rank" in head else None,
             used={v: k for k, v in _USED.items()}[head["used"].strip()] if "used" in head else None,
             title=head.get("title", "").strip() or None,
+            group=head.get("group", "").strip() or None,
         )
     except (ValueError, KeyError) as e:
         raise ValueError(

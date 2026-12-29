@@ -109,7 +109,7 @@ def test_template_and_rubric_are_files_the_editor_changes(tmp_path: Path, sample
     assert "웃김/벌칙" in {f"{i.category}/{i.name}" for i in Runtime(tmp_path / "ws").read_rubric()}
 
 
-def test_list_filters_and_orders(tmp_path: Path, sample: Path) -> None:
+def test_list_in_source_order_by_tag_group_and_page(tmp_path: Path, sample: Path) -> None:
     rt = runtime(tmp_path, FakeEngine())
     sid = source(rt, sample)
     # 잰 숫자: 런타임이 재료에서 30초 창마다 잰 것 가운데 후보 구간과 겹치는 창을 모은다.
@@ -132,46 +132,35 @@ def test_list_filters_and_orders(tmp_path: Path, sample: Path) -> None:
     assert rt.read_candidate(sid, "a").measures == a.measures
     write_chat(chat[:10])
     assert rt.read_candidate(sid, "a").measures["chatters"] == 10
+    rt.write_candidate(sid, cand("d", 4, 4, tags=["벌칙"]))
     rt.write_candidate(sid, cand("b", 2, 2, tags=["벌칙"], scores={"케미/합방 티키타카": 3}))
-    rt.write_candidate(
-        sid, cand("c", 3, 3, tags=["벌칙", "노래"], scores={"웃김/리액션·귀여움": 2})
-    )
-    rt.write_candidate(sid, cand("d", 4, 4, tags=["벌칙"]))  # 까닭 모름
+    rt.write_candidate(sid, cand("c", 3, 3, tags=["벌칙", "노래"]))
+    rt.group_candidates(sid, {"벌칙 받기": ["d", "b"]})
 
     def names(**kw: Any) -> list[str]:
         return [c.name for c in rt.list_candidates(sid, **kw)]
 
-    assert names() == ["b", "a", "c", "d"]  # 큰 갈래 점수 순, 점수 없는 것은 뒤
+    assert names() == ["a", "b", "c", "d"]  # 옛 점수와 상관없이 원고에 나온 순서
     assert names(tag="벌칙") == ["b", "c", "d"]
-    assert names(item="웃김") == ["a", "c"]
-    assert names(item="웃김/리액션·귀여움") == ["c"]
-    assert names(min_score=3) == ["b"]
-    with pytest.raises(ValueError, match="잰 숫자는"):
-        rt.list_candidates(sid, by="없음")
+    assert names(group="벌칙 받기") == ["b", "d"]
+    # 나눠 받아도 빠지거나 겹치지 않는다.
+    assert [names(first=n, count=3) for n in (1, 4, 7)] == [["a", "b", "c"], ["d"], []]
+    with pytest.raises(ValueError, match="1부터"):
+        rt.list_candidates(sid, first=0)
 
 
-def test_rank_orders_within_the_same_score(tmp_path: Path, sample: Path) -> None:
+def test_old_rank_is_kept(tmp_path: Path, sample: Path) -> None:
     rt = runtime(tmp_path, FakeEngine())
     sid = source(rt, sample)
     for n, name in enumerate("abc", 1):
         rt.write_candidate(sid, cand(name, n, n, scores={"웃김/수위": 2}))
-    rt.write_candidate(sid, cand("top", 5, 5, scores={"웃김/수위": 3}))
-
-    def names() -> list[str]:
-        return [c.name for c in rt.list_candidates(sid)]
-
-    assert names() == ["top", "a", "b", "c"]
-    rt.rank_candidates(
-        sid, ["c", "top", "a"]
-    )  # 둘씩 견줘 정한 순서. 점수가 먼저고 그 안에서 순서를 따른다.
-    assert names() == ["top", "c", "a", "b"]
+    rt.rank_candidates(sid, ["c", "a"])
     assert rt.read_candidate(sid, "c").rank == 1
     assert (
         rt.write_candidate(sid, cand("c", 3, 3, scores={"웃김/수위": 2})).rank == 1
     )  # 고쳐도 남는다
     rt.rank_candidates(sid, ["b"])  # 부를 때마다 통째로 바꾼다
-    assert names() == ["top", "b", "a", "c"]
-    assert rt.read_candidate(sid, "c").rank is None
+    assert [c.rank for c in rt.list_candidates(sid)] == [None, 1, None]
     with pytest.raises(ValueError, match="없는 후보: 없음"):
         rt.rank_candidates(sid, ["a", "없음"])
     with pytest.raises(ValueError, match="겹친 이름"):
@@ -224,15 +213,80 @@ def test_title_is_put_on_after_finding(tmp_path: Path, sample: Path) -> None:
         rt.write_candidate(sid, cand("a", 1, 2))
 
 
+def test_group_is_put_on_after_finding(tmp_path: Path, sample: Path) -> None:
+    rt = runtime(tmp_path, FakeEngine())
+    sid = source(rt, sample)
+    # 쓸 때 넘긴 group은 보지 않는다.
+    a = rt.write_candidate(sid, cand("a", 1, 1, group="미리 지은 묶음"))
+    for n, name in enumerate("bc", 2):
+        rt.write_candidate(sid, cand(name, n, n))
+    assert a.group is None
+    rt.group_candidates(sid, {" 벌칙: 걸고 우기기 ": ["a", "c"], "혼자": ["b"]})
+    path = tmp_path / "ws" / "sources" / sid / "candidates" / "a.md"
+    assert "\ngroup: 벌칙: 걸고 우기기\n" in path.read_text(encoding="utf-8")
+    assert rt.read_candidate(sid, "a") == dataclasses.replace(a, group="벌칙: 걸고 우기기")
+    got = rt.read_progress(sid)
+    assert (got.candidates, got.grouped, got.titled) == (3, 3, 0)
+
+    # 고쳐 써도 남고, 넘긴 후보만 옮긴다.
+    assert rt.write_candidate(sid, cand("a", 1, 2)).group == "벌칙: 걸고 우기기"
+    rt.group_candidates(sid, {"혼자": ["a"]})
+    assert [c.group for c in rt.list_candidates(sid)] == ["혼자", "혼자", "벌칙: 걸고 우기기"]
+
+    # 하나라도 틀리면 아무것도 바꾸지 않고 틀린 것을 모두 알려 준다.
+    with pytest.raises(ValueError) as e:
+        rt.group_candidates(
+            sid, {"새": ["a", "b", "없음"], "다른": ["b"], " ": ["c"], "두\n줄": []}
+        )
+    told = str(e.value)
+    assert "없는 후보예요: 없음" in told and "하나에만 넣어 주세요: b (새, 다른)" in told
+    assert told.count("group 이름은") == 2
+    assert [c.group for c in rt.list_candidates(sid)] == ["혼자", "혼자", "벌칙: 걸고 우기기"]
+
+
+def test_old_scores_are_kept_and_unknown_is_told_by_the_reason(
+    tmp_path: Path, sample: Path
+) -> None:
+    """점수를 매기던 때 찾은 후보: 그대로 열리고, 점수 없이 고쳐 써도 적혀 있던 것이 남는다(PRD 0007)."""
+    rt = runtime(tmp_path, FakeEngine())
+    sid = source(rt, sample)
+    folder = tmp_path / "ws" / "sources" / sid / "candidates"
+    folder.mkdir(parents=True)
+    for name, line, head in [
+        ("옛 1점", 1, "scores: 웃김/수위=1\nrank: 2"),
+        ("옛 것", 2, "no_match: 잔잔함"),
+    ]:
+        text = f"---\nname: {name}\nlines: {line}~{line}\n{head}\n---\n\n{BODY}\n"
+        (folder / f"{name}.md").write_text(text, encoding="utf-8")
+    first, second = rt.list_candidates(sid)
+    assert (first.scores, first.rank, first.group, first.title) == ({"웃김/수위": 1}, 2, None, None)
+    rt.read_candidate(sid, "옛 1점")
+    rt.read_candidate(sid, "옛 것")
+    assert rt.write_candidate(sid, cand("옛 1점", 1, 2)).scores == {"웃김/수위": 1}
+    assert rt.write_candidate(sid, cand("옛 것", 2, 3)).no_match == second.no_match == "잔잔함"
+    assert rt.read_progress(sid).unknown == 0
+
+    # 까닭 모름은 점수가 아니라 까닭 칸이 "모름"으로 시작하는지로 센다.
+    def why(text: str) -> str:
+        return BODY.replace("[[가짜A]]가 계속 놀림", text)
+
+    for text, unknown in [
+        ("모름", 1),
+        ('"모름". [[내기]] 때문일 수도', 1),
+        ("뜻을 모름 채로 웃어서 웃김", 0),
+        ("모름지기 벌칙은 받아야 한다고 우김", 0),
+    ]:
+        rt.write_candidate(sid, cand("새 것", 4, 4, body=why(text)))
+        assert rt.read_progress(sid).unknown == unknown, text
+
+
 def test_temporary_item_for_what_the_editor_only_said(tmp_path: Path, sample: Path) -> None:
     rt = runtime(tmp_path, FakeEngine())
     sid = source(rt, sample)
-    # "벌칙 순으로": 채점 기준에 파일이 없어도 임시 항목으로 채점해 다시 줄 세운다.
+    # 전에 찾은 source에 남아 있는 임시 항목("임시/벌칙")은 채점 기준에 파일이 없어도 받는다.
     rt.write_candidate(sid, cand("a", 1, 1, scores={"웃김/수위": 3, "임시/벌칙": 1}))
     b = rt.write_candidate(sid, cand("b", 2, 2, no_match="맞는 항목 없음", scores={"임시/벌칙": 3}))
-    assert b.categories == {}  # 임시 항목은 큰 갈래의 점수(하이라이트인지)에 들지 않는다
-    assert [c.name for c in rt.list_candidates(sid)] == ["a", "b"]
-    assert [c.name for c in rt.list_candidates(sid, item="임시/벌칙")] == ["b", "a"]
+    assert b.categories == {}  # 임시 항목은 큰 갈래의 점수에 들지 않는다
     with pytest.raises(ValueError, match="채점 기준에 없는 항목"):
         rt.write_candidate(sid, cand("c", 3, 3, scores={"임시/": 1}))
 
@@ -309,17 +363,19 @@ def test_candidates_through_mcp(tmp_path: Path, sample: Path) -> None:
     async def go() -> None:
         async with Client(build_server(rt)) as client:
             c = {"name": "a", "lines": {"first": 2, "last": 3}, "body": BODY}
-            c["scores"] = {"웃김/수위": 2}
             got = await client.call_tool("write_candidate", {"source_id": sid, "candidate": c})
             assert not got.is_error, got
             bad = await client.call_tool(
-                "write_candidate", {"source_id": sid, "candidate": {**c, "scores": {"x/y": 1}}}
+                "write_candidate", {"source_id": sid, "candidate": {**c, "tags": [""]}}
             )
-            assert bad.is_error and "채점 기준에 없는 항목" in str(bad.content)
-            listed = await client.call_tool("list_candidates", {"source_id": sid, "item": "웃김"})
-            assert not listed.is_error and '"categories"' in str(listed.content)
-            for tool in ("read_rubric", "read_tags", "read_candidate", "delete_candidate"):
-                args: dict[str, Any] = {} if tool == "read_rubric" else {"source_id": sid}
+            assert bad.is_error and "태그는" in str(bad.content)
+            grouped = {"source_id": sid, "groups": {"벌칙 받기": ["a"]}}
+            assert not (await client.call_tool("group_candidates", grouped)).is_error
+            page = {"source_id": sid, "group": "벌칙 받기", "count": 15}
+            listed = await client.call_tool("list_candidates", page)
+            assert not listed.is_error and '"벌칙 받기"' in str(listed.content)
+            for tool in ("read_tags", "read_candidate", "delete_candidate"):
+                args: dict[str, Any] = {"source_id": sid}
                 if tool in ("read_candidate", "delete_candidate"):
                     args["name"] = "a"
                 assert not (await client.call_tool(tool, args)).is_error, tool

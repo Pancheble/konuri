@@ -230,6 +230,10 @@ class Analysis:
         out: list[str] = []
         for name in SIGNALS:
             hits = [e.text for e in self.events[name] if e.first <= last and e.last >= first]
+            # 채팅이 몰린 곳과 소리가 커진 곳은 agent가 빠짐없이 따지니 줄이지 않는다(ADR-0025).
+            if name in (SURGE, LOUDNESS):
+                out += hits
+                continue
             out += hits[:CAP]
             if len(hits) > CAP:
                 out.append(f"{_NAMES[name]}: 그 밖에 {len(hits) - CAP}곳 더")

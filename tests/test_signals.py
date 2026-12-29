@@ -268,6 +268,13 @@ def test_loudness_spikes_and_sudden_quiet() -> None:
     assert at(found[:1], 50) and at(found[1:], 90)
 
 
+def test_every_loud_place_is_in_the_header() -> None:
+    """소리가 커진 곳은 agent가 빠짐없이 따지니(ADR-0025) 많아도 머리말에서 줄이지 않는다."""
+    loud = [-12.0 if w % 20 == 10 else -30.0 for w in WINDOWS]
+    header = Analysis(transcript(), [], [LOUDNESS], loud).header(1, len(transcript()))
+    assert len(header) == 12 and all("소리가 커짐" in h for h in header)
+
+
 def test_loudness_reads_loudest_second_of_each_window(tmp_path: Path) -> None:
     path = tmp_path / "audio.wav"
     rate = 16000

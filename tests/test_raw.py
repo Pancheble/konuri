@@ -73,6 +73,7 @@ def test_raw_holds_everything_found(tmp_path: Path, sample: Path) -> None:
     rt.write_candidate(sid, cand("d", 1, 1, "모름"))  # 까닭 모름
     rt.mark_used(sid, used=["a"], dropped=["b"])
     rt.rank_candidates(sid, ["a"])
+    rt.group_candidates(sid, {"벌칙 받기": ["a", "c"]})
     (folder / "candidates" / "깨진.md").write_text("머리가 없는 파일\n", encoding="utf-8")
     rt.write_node(sid, SummaryNode("p1", "앞", LineRange(1, 5)))
     rt.write_node(sid, SummaryNode("p2", "뒤", LineRange(6, 10)))
@@ -82,7 +83,7 @@ def test_raw_holds_everything_found(tmp_path: Path, sample: Path) -> None:
         (folder / CAPTURES_DIR / f"{name}.png").write_bytes(b"")
 
     made = rt.write_raw(sid)
-    assert (made.path, made.candidates, made.highlights) == (folder / "raw.json", 4, 1)
+    assert (made.path, made.candidates, made.highlights) == (folder / "raw.json", 4, 4)
     text = made.path.read_text(encoding="utf-8")
     assert text.startswith('{\n  "version"')  # 사람이 열어 보게 들여쓴다
     got = json.loads(text)
@@ -91,7 +92,7 @@ def test_raw_holds_everything_found(tmp_path: Path, sample: Path) -> None:
     assert got["made_at"].endswith("+00:00")
     assert got["source"]["id"] == sid and got["source"]["streamer"] == "곰"
     assert got["source"]["kind"] == "file" and got["source"]["duration"] == 0.5  # 소리 파일 길이
-    assert got["counts"] == {"candidates": 4, "highlights": 1, "unknown": 1}
+    assert got["counts"] == {"candidates": 4, "highlights": 4, "unknown": 1}
     assert got["tags"] == {"벌칙": 2, "노래": 1}
     assert got["broken"] == ["깨진.md"]
 
@@ -124,7 +125,8 @@ def test_raw_holds_everything_found(tmp_path: Path, sample: Path) -> None:
     assert (a["rank"], a["used"], by["b"]["used"]) == (1, True, False)
     assert a["sections"] == {"무슨 일": "일 a", "왜 재미있나": why, "근거": "채팅", "앞뒤": "없음"}
     assert (a["categories"], a["highlight"], a["unknown"]) == ({"웃김": 2}, True, False)
-    assert (by["b"]["categories"], by["b"]["highlight"]) == ({"케미": 1}, False)
+    assert (by["b"]["categories"], by["b"]["highlight"]) == ({"케미": 1}, True)
+    assert [by[n]["group"] for n in "abcd"] == ["벌칙 받기", None, "벌칙 받기", None]
     assert (by["c"]["no_match"], by["d"]["unknown"]) == ("맞는 것 없음", True)
     assert a["node"] == "p1" and by["b"]["node"] == "p2"
     assert a["file"] == "candidates/a.md" and "body" not in a
@@ -201,6 +203,8 @@ def test_raw_from_a_stage_1_workspace(tmp_path: Path, sample: Path) -> None:
     assert got["flow"] == {"top": [], "nodes": []}
     (c,) = got["candidates"]
     assert (c["name"], c["people"], c["chat"], c["node"]) == ("옛 후보", [], [], None)
+    assert (c["highlight"], c["group"], c["title"]) == (True, None, None)
+    assert c["scores"] == {"웃김/수위": 2}
     assert c["sections"]["무슨 일"] == "일" and c["sections"]["왜 재미있나"] == ""
     assert c["transcript"] == [{"first": 2, "last": 2}]
     assert (got["files"]["chat"], got["files"]["captures"]) == (None, [])

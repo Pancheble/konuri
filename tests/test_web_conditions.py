@@ -37,6 +37,8 @@ def tree(*items: dict[str, Any], op: str = "and") -> dict[str, Any]:
         (cond("name", "starts", "c"), ["c 게임"]),
         (cond("name", "ends", "인사"), ["d 인사"]),
         (cond("quote", "empty"), ["d 인사", "c 게임"]),
+        (cond("group", "=", "없는 묶음"), []),  # group은 SQL의 낱말이라 감싸야 돈다
+        (cond("group", "empty"), ["d 인사", "a 벌칙", "c 게임", "b 노래"]),
         (cond("quote", "not_empty"), ["a 벌칙", "b 노래"]),
         # 숫자
         (cond("categories.웃김", "=", 2), ["a 벌칙"]),
@@ -48,7 +50,7 @@ def tree(*items: dict[str, Any], op: str = "and") -> dict[str, Any]:
         (cond("rank", "empty"), ["d 인사", "c 게임"]),
         (cond("rank", "not_empty"), ["a 벌칙", "b 노래"]),
         # 참·거짓
-        (cond("highlight", "=", True), ["a 벌칙"]),
+        (cond("highlight", "=", True), ["d 인사", "a 벌칙", "c 게임", "b 노래"]),
         (cond("used", "=", False), ["b 노래"]),
         (cond("unknown", "!=", False), ["d 인사"]),
         (cond("used", "!=", False), ["d 인사", "a 벌칙", "c 게임"]),  # 판정 없는 것도 남는다
