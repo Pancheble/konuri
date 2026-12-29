@@ -244,7 +244,7 @@ function icon(name, size = 12) {
 async function call(method, path, body) {
   const res = await fetch(path, method === "GET" ? {} : {
     method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-  }).catch((e) => { throw Object.assign(e, { offline: true }); });
+  }).catch(() => { throw Object.assign(new Error("konuri web이 꺼져 있어요. 터미널에서 konuri web을 실행하면 다시 켜져요."), { offline: true }); });
   const text = await res.text();
   if (res.ok) return text;
   const got = JSON.parse(text);

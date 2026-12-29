@@ -372,7 +372,9 @@ ROW = "[...document.querySelectorAll('.jl.tall')].find((e) => e.textContent.incl
 
 def test_find_grow_stop_resume_done(empty: Page, fake: Fake, video: str, tmp_path: Path) -> None:
     page = empty
-    page.wait("!document.querySelector('#new').hidden")  # source가 없으면 넣는 화면이 첫 화면이다
+    page.wait(
+        "document.querySelector('#new')?.hidden === false"
+    )  # source가 없으면 넣는 화면이 첫 화면이다
     assert page.js("document.querySelector('#view').hidden && !document.querySelector('.big')")
     fake.plan("hang", pieces=2)
     page.type("#link", video)
@@ -427,6 +429,37 @@ def test_find_grow_stop_resume_done(empty: Page, fake: Fake, video: str, tmp_pat
     page.wait("document.querySelector('#find').hidden")  # 다 되면 줄이 사라진다
     wait_count(page, 48)
     assert len(rt.list_candidates(sid)) == 48
+
+
+def serve_on(rt: Runtime, port: int) -> Server:
+    server = make_server(rt, port)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def test_offline_says_how_to_start_again(ws: tuple[Runtime, str], tmp_path: Path) -> None:
+    server = serve_on(ws[0], 0)
+    port = server.server_address[1]
+    with opened(server, tmp_path) as page:
+        page.wait("!!document.querySelector('#json .jl')")
+        page.click(
+            ".jl.tall .fold[aria-expanded=false]"
+        )  # 첫 candidate를 펴서 transcript 줄을 본다
+        server.shutdown()
+        server.server_close()
+        page.click("#json .jl", '"transcript"')
+        page.has("#json", "konuri web이 꺼져 있어요")
+        page.has("#json", "konuri web을 실행하면")
+
+        back = serve_on(ws[0], port)  # 다시 켜고 접었다 펴면 줄이 나온다
+        try:
+            page.click("#json .jl", '"transcript"')  # 접기
+            page.click("#json .jl", '"transcript"')  # 펴기
+            page.has("#json", "말 0")  # 줄이 나오고 오류 글은 사라진다
+            assert "꺼져 있어요" not in page.text("#json")
+        finally:
+            back.shutdown()
+            back.server_close()
 
 
 @pytest.mark.parametrize("missing", [True, False])
