@@ -227,6 +227,7 @@ def test_mcp_tools_are_wired(tmp_path: Path, sample: Path) -> None:
                 "claim_piece",
                 "add_memory",
                 "merge_memory",
+                "accept_candidates",
                 "group_candidates",
                 "title_candidates",
                 "piece_guide",
@@ -323,6 +324,9 @@ def test_mcp_procedure_prompt(tmp_path: Path) -> None:
             for text in (PROCEDURE, PIECE_GUIDE, *told):
                 for gone in ("채점", "rubric", "scores", "견주", "3점", "2점", "no_match"):
                     assert gone not in text, gone
+            # 나눠 읽을 때와 차례로 읽을 때 모두 망설인 장면을 버리지 않고 표시해서 넣는다.
+            for text in (PROCEDURE, PIECE_GUIDE):
+                assert "망설인 장면도 버리지 않고\nunsure를 true로" in text
 
     asyncio.run(go())
     # 절차는 기본 템플릿의 칸 이름을 다 말한다. 안 그러면 에이전트가 칸마다 한 번씩 거절당하며 배운다.

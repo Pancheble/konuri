@@ -70,7 +70,7 @@ def test_raw_holds_everything_found(tmp_path: Path, sample: Path) -> None:
     )
     rt.write_candidate(sid, cand("b", 6, 6, "[[가짜A]]", scores={"케미/합방 티키타카": 1}))
     rt.write_candidate(sid, cand("c", 5, 5, tags=["벌칙", "노래"], no_match="맞는 것 없음"))
-    rt.write_candidate(sid, cand("d", 1, 1, "모름"))  # 까닭 모름
+    rt.write_candidate(sid, cand("d", 1, 1, "모름", unsure=True))  # 까닭 모름
     rt.mark_used(sid, used=["a"], dropped=["b"])
     rt.rank_candidates(sid, ["a"])
     rt.group_candidates(sid, {"벌칙 받기": ["a", "c"]})
@@ -83,7 +83,8 @@ def test_raw_holds_everything_found(tmp_path: Path, sample: Path) -> None:
         (folder / CAPTURES_DIR / f"{name}.png").write_bytes(b"")
 
     made = rt.write_raw(sid)
-    assert (made.path, made.candidates, made.highlights) == (folder / "raw.json", 4, 4)
+    assert (made.path, made.candidates) == (folder / "raw.json", 4)
+    assert (made.highlights, made.unsure) == (3, 1)
     text = made.path.read_text(encoding="utf-8")
     assert text.startswith('{\n  "version"')  # 사람이 열어 보게 들여쓴다
     got = json.loads(text)
@@ -92,7 +93,7 @@ def test_raw_holds_everything_found(tmp_path: Path, sample: Path) -> None:
     assert got["made_at"].endswith("+00:00")
     assert got["source"]["id"] == sid and got["source"]["streamer"] == "곰"
     assert got["source"]["kind"] == "file" and got["source"]["duration"] == 0.5  # 소리 파일 길이
-    assert got["counts"] == {"candidates": 4, "highlights": 4, "unknown": 1}
+    assert got["counts"] == {"candidates": 4, "highlights": 3, "unknown": 1}
     assert got["tags"] == {"벌칙": 2, "노래": 1}
     assert got["broken"] == ["깨진.md"]
 
@@ -126,6 +127,11 @@ def test_raw_holds_everything_found(tmp_path: Path, sample: Path) -> None:
     assert a["sections"] == {"무슨 일": "일 a", "왜 재미있나": why, "근거": "채팅", "앞뒤": "없음"}
     assert (a["categories"], a["highlight"], a["unknown"]) == ({"웃김": 2}, True, False)
     assert (by["b"]["categories"], by["b"]["highlight"]) == ({"케미": 1}, True)
+    assert (by["d"]["highlight"], by["d"]["unknown"]) == (False, True)
+    # editor가 넣어 달라고 하면 표시를 지운다.
+    rt.accept_candidates(sid, ["d"])
+    made = rt.write_raw(sid)
+    assert (made.highlights, made.unsure) == (4, 0)
     assert [by[n]["group"] for n in "abcd"] == ["벌칙 받기", None, "벌칙 받기", None]
     assert (by["c"]["no_match"], by["d"]["unknown"]) == ("맞는 것 없음", True)
     assert a["node"] == "p1" and by["b"]["node"] == "p2"
@@ -237,6 +243,6 @@ def test_mcp_write_raw_gives_only_place_and_counts(tmp_path: Path, sample: Path)
             return result.structured_content or {}
 
     got = asyncio.run(go())
-    assert set(got) == {"path", "candidates", "highlights"}
-    assert (got["candidates"], got["highlights"]) == (1, 1)
+    assert set(got) == {"path", "candidates", "highlights", "unsure"}
+    assert (got["candidates"], got["highlights"], got["unsure"]) == (1, 1, 0)
     assert Path(got["path"]).name == "raw.json"

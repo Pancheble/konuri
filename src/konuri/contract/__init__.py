@@ -26,7 +26,8 @@ CONTRACT_VERSION = 8
 7: candidate에 제목(`Candidate.title`)이 더해졌다. candidate 파일의 머리, raw의 candidate, filter의 `candidates` 표에
    `title`이 나온다. 있던 이름은 그대로다. `Runtime.title_candidates`로만 바뀐다.
 8: 점수 없이 찾는다(ADR-0025). candidate에 `group`이 더해졌고(파일의 머리, raw, filter의 표) `Runtime.group_candidates`로만
-   바뀐다. candidate는 모두 highlight이고, 까닭 모름(`unknown`)은 "왜 재미있나" 칸의 "모름"으로 센다.
+   바뀐다. 넣을지 망설인 candidate에는 `unsure`가 붙고(파일의 머리) `Runtime.accept_candidates`로만 지운다. highlight는 그 표시가
+   없는 candidate이고 raw와 filter의 `highlight`가 이것을 말한다. `RawFile.unsure`가 더해졌다. 까닭 모름(`unknown`)은 "왜 재미있나" 칸의 "모름"으로 센다.
    `Runtime.list_candidates`는 시작 순이고 group으로 거르며 나눠 받는다(item, min_score, by가 빠졌다).
    `Progress`에서 `highlights`와 `ranked`가 빠지고 `grouped`와 `titled`가 들어왔다. MCP 도구에서 read_rubric, score_candidates,
    rank_candidates가 빠졌다. raw와 filter의 점수 열은 그대로 있다.
@@ -293,12 +294,17 @@ class Candidate:
 
     없는 person 문서를 가리키면 `Runtime.write_candidate`가 거절한다. `merge_memory`로 문서를 합치면 이름도 따라 바뀐다.
     """
+    unsure: bool = False
+    """따로 잘라도 될지 망설이며 넣었으면 True. 표시가 없는 후보가 하이라이트다(ADR-0025). 무엇 때문에 망설였는지는 body에 적는다.
+
+    처음 쓸 때 한 번 정한다. 고쳐 써도 그대로이고 `Runtime.accept_candidates`로만 지운다.
+    """
     rank: int | None = None
     """둘씩 견줘 정한 위쪽 순서(1이 맨 위). 옛 칸이고 새로 찾을 때는 남기지 않는다. `Runtime.rank_candidates`로만 바뀐다."""
     used: bool | None = None
     """편집자의 판정: 최종 편집에 썼으면 True, 뺐으면 False. `Runtime.mark_used`로만 바뀐다."""
     title: str | None = None
-    """하이라이트의 제목. 다 찾은 뒤에 붙인다. `Runtime.title_candidates`로만 바뀐다. 이름과 달리 겹칠 수 있다."""
+    """후보의 제목. 다 찾은 뒤에 붙인다. `Runtime.title_candidates`로만 바뀐다. 이름과 달리 겹칠 수 있다."""
     group: str | None = None
     """비슷한 후보끼리 묶은 것의 이름. 다 찾은 뒤에 붙인다. `Runtime.group_candidates`로만 바뀐다."""
     start: float | None = None
@@ -325,7 +331,9 @@ class RawFile:
     path: Path
     candidates: int
     highlights: int
-    """후보는 모두 하이라이트라 candidates와 같다(ADR-0025)."""
+    """하이라이트(망설였다는 표시가 없는 후보) 수."""
+    unsure: int
+    """넣을지 망설인 후보 수. highlights와 더하면 candidates다."""
 
 
 @dataclass(frozen=True)

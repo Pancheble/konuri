@@ -607,7 +607,8 @@ class Runtime:
         raw = self._raw(source_id)
         path = self.workspace.source_dir(source_id) / RAW_FILE
         _write_text(path, json.dumps(raw, ensure_ascii=False, indent=2) + "\n")
-        return RawFile(path, raw["counts"]["candidates"], raw["counts"]["highlights"])
+        total, highlights = raw["counts"]["candidates"], raw["counts"]["highlights"]
+        return RawFile(path, total, highlights, total - highlights)
 
     def _raw(self, source_id: str) -> dict[str, Any]:
         """raw의 내용. 파일은 쓰지 않는다(write_raw가 쓴다)."""
@@ -672,7 +673,7 @@ class Runtime:
                 .as_posix(),
                 "sections": {k: body.get(k, "").strip() for k in sections},
                 "categories": c.categories,
-                "highlight": True,  # 후보는 모두 하이라이트다(ADR-0025). 열은 #195에서 뺀다
+                "highlight": not c.unsure,
                 "unknown": _unknown(c),
                 "measures": c.measures,
                 "node": next(
@@ -715,7 +716,7 @@ class Runtime:
             },
             "counts": {
                 "candidates": len(found),
-                "highlights": len(found),
+                "highlights": sum(not c.unsure for c in found),
                 "unknown": sum(_unknown(c) for c in found),
             },
             "tags": dict(sorted(tags.items(), key=lambda x: (-x[1], x[0]))),
@@ -1246,6 +1247,7 @@ class Runtime:
         않은가(까닭을 못 대면 "모름"), 줄 범위가 받아쓰기에 있는가, 인용이 그 원문에 있는가.
         틀리면 쓰지 않고 틀린 것을 모두 알려 준다.
         `[[이름]]`이 가리키는 메모리 문서나 후보가 없으면 받되 missing_links로 알려 준다.
+        넣을지 망설인 장면이면 unsure를 true로 준다. 처음 쓸 때 정한 것이 고쳐 써도 남는다. accept_candidates로만 지운다.
         편집자의 판정(used)은 여기서 바뀌지 않는다. mark_used로 남긴다.
         돌려준 후보에는 시각, 링크, 구간에서 잰 숫자가 채워져 있다.
         편집자가 파일을 직접 고치거나 지웠으면 덮어쓰지 않는다. read_candidate로 다시 읽은 뒤 쓴다.
@@ -1291,6 +1293,7 @@ class Runtime:
                 )
             candidate = dataclasses.replace(
                 candidate,
+                unsure=kept.unsure if kept else candidate.unsure,
                 rank=kept.rank if kept else None,
                 used=kept.used if kept else None,
                 title=kept.title if kept else None,
@@ -1433,6 +1436,23 @@ class Runtime:
             for name, title in titles.items():
                 c = dataclasses.replace(found[name], title=title.strip())
                 self._save_candidate(source_id, c, False)
+
+    def accept_candidates(self, source_id: str, names: list[str]) -> None:
+        """망설였다는 표시(unsure) 지우기: 넘긴 후보가 하이라이트가 된다. 후보의 다른 것은 바뀌지 않는다.
+
+        편집자가 넣어 달라고 했을 때 쓴다. 없는 후보가 있으면 아무것도 바꾸지 않고 알려 준다.
+        """
+        with self._candidates_locked(source_id):
+            found = {c.name: c for c in self._candidates(source_id)}
+            missing = sorted(set(names) - set(found))
+            if missing:
+                raise ValueError(
+                    f"없는 후보예요: {', '.join(missing)}. list_candidates로 이름을 봐요"
+                )
+            for name in dict.fromkeys(names):
+                self._save_candidate(
+                    source_id, dataclasses.replace(found[name], unsure=False), False
+                )
 
     def group_candidates(self, source_id: str, groups: dict[str, list[str]]) -> None:
         """group 붙이기: group 이름마다 거기에 드는 후보 이름들을 한 번에 넘긴다. 후보의 다른 것은 바뀌지 않는다.
@@ -2237,6 +2257,7 @@ def _rubric_text(name: str, meaning: str, levels: tuple[str, str, str, str]) -> 
 # no_match: <맞는 항목 없음의 말>  (점수를 매기던 때 찾은 것에만)
 # quote: <인용>                   (있을 때)
 # people: 가짜A, 가짜B            (나오는 사람, 메모리 person 문서 이름. 있을 때)
+# unsure: 망설임                  (넣을지 망설였을 때. 줄을 지우면 하이라이트다)
 # rank: 1                         (순서를 남기던 때 찾은 것에만)
 # used: 씀                        (편집자가 썼으면 "씀", 뺐으면 "뺌")
 # ---
@@ -2265,6 +2286,8 @@ def _render_candidate(c: Candidate) -> str:
         head.append(f"quote: {c.quote}")
     if c.people:
         head.append("people: " + ", ".join(c.people))
+    if c.unsure:
+        head.append(f"unsure: {_UNSURE}")
     if c.rank is not None:
         head.append(f"rank: {c.rank}")
     if c.used is not None:
@@ -2273,6 +2296,7 @@ def _render_candidate(c: Candidate) -> str:
 
 
 _USED = {True: "씀", False: "뺌"}
+_UNSURE = "망설임"
 
 
 def _parse_candidate(text: str, path: Path) -> Candidate:
@@ -2294,6 +2318,7 @@ def _parse_candidate(text: str, path: Path) -> Candidate:
             no_match=head.get("no_match"),
             quote=head.get("quote"),
             people=[n.strip() for n in head.get("people", "").split(",") if n.strip()],
+            unsure={_UNSURE: True}[head["unsure"].strip()] if "unsure" in head else False,
             rank=int(head["rank"]) if "rank" in head else None,
             used={v: k for k, v in _USED.items()}[head["used"].strip()] if "used" in head else None,
             title=head.get("title", "").strip() or None,

@@ -62,7 +62,7 @@ def make(tmp_path: Path, sample: Path) -> tuple[Runtime, str]:
         ),
     )
     rt.write_candidate(sid, cand("c 게임", 5, 5, tags=["게임"], no_match="맞는 것 없음"))
-    rt.write_candidate(sid, cand("d 인사", 1, 1, "모름"))
+    rt.write_candidate(sid, cand("d 인사", 1, 1, "모름", unsure=True))
     rt.mark_used(sid, used=["a 벌칙"], dropped=["b 노래"])
     rt.rank_candidates(sid, ["b 노래", "a 벌칙"])
     return rt, sid
@@ -160,7 +160,8 @@ def test_group_in_filter(tmp_path: Path, sample: Path) -> None:
         ("used = 0", ["b 노래"]),
         ("used IS NULL", ["d 인사", "c 게임"]),
         ("used IS NOT 0", ["d 인사", "a 벌칙", "c 게임"]),
-        ("highlight = 1", ["d 인사", "a 벌칙", "c 게임", "b 노래"]),
+        ("highlight = 1", ["a 벌칙", "c 게임", "b 노래"]),
+        ("highlight = 0", ["d 인사"]),
         ("unknown = 1", ["d 인사"]),
         # 여러 값: 들어 있다, 들어 있지 않다
         ("has(tags, '벌칙')", ["a 벌칙", "b 노래"]),

@@ -46,7 +46,7 @@ agent에게 말로 하면("케미 2점 이상만, 시각이랑 인용만") agent
 | `start`, `end` | 초. `end`는 SQL의 낱말이라 `"end"`로 감싼다 |
 | `rank` | 둘씩 견줘 남긴 위쪽 순서(1이 맨 위). 없으면 `NULL` |
 | `used` | editor의 판정: 1 씀, 0 뺌, `NULL` 판정 없음 |
-| `highlight`, `unknown` | 1이나 0. candidate가 모두 highlight라 `highlight`는 늘 1이다(ADR-0025) |
+| `highlight`, `unknown` | 1이나 0. `highlight`는 넣을지 망설인 candidate면 0이다(ADR-0025). 조건을 적지 않으면 망설인 것도 같이 나온다 |
 
 ### 안에 값이 든 열
 

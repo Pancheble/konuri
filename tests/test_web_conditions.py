@@ -50,7 +50,7 @@ def tree(*items: dict[str, Any], op: str = "and") -> dict[str, Any]:
         (cond("rank", "empty"), ["d 인사", "c 게임"]),
         (cond("rank", "not_empty"), ["a 벌칙", "b 노래"]),
         # 참·거짓
-        (cond("highlight", "=", True), ["d 인사", "a 벌칙", "c 게임", "b 노래"]),
+        (cond("highlight", "=", True), ["a 벌칙", "c 게임", "b 노래"]),
         (cond("used", "=", False), ["b 노래"]),
         (cond("unknown", "!=", False), ["d 인사"]),
         (cond("used", "!=", False), ["d 인사", "a 벌칙", "c 게임"]),  # 판정 없는 것도 남는다

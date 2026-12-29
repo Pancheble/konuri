@@ -244,6 +244,38 @@ def test_group_is_put_on_after_finding(tmp_path: Path, sample: Path) -> None:
     assert [c.group for c in rt.list_candidates(sid)] == ["혼자", "혼자", "벌칙: 걸고 우기기"]
 
 
+def test_unsure_is_told_once_and_only_accepting_clears_it(tmp_path: Path, sample: Path) -> None:
+    """망설인 후보의 표시: 처음 쓸 때 정하고, 고쳐 써도 남고, accept_candidates로만 지운다(ADR-0025)."""
+    rt = runtime(tmp_path, FakeEngine())
+    sid = source(rt, sample)
+    a = rt.write_candidate(sid, cand("a", 1, 1, unsure=True))
+    rt.write_candidate(sid, cand("b", 2, 2))
+    path = tmp_path / "ws" / "sources" / sid / "candidates" / "a.md"
+    assert "\nunsure: 망설임\n" in path.read_text(encoding="utf-8")
+    assert a.unsure and rt.read_candidate(sid, "a") == a
+    assert "unsure" not in path.with_name("b.md").read_text(encoding="utf-8")
+
+    # 인용이나 구간을 고치며 표시를 빠뜨려도 highlight로 섞이지 않는다. 뒤늦게 붙지도 않는다.
+    assert rt.write_candidate(sid, cand("a", 1, 2)).unsure
+    assert not rt.write_candidate(sid, cand("b", 2, 3, unsure=True)).unsure
+    rt.group_candidates(sid, {"벌칙": ["a", "b"]})
+    rt.title_candidates(sid, {"a": "노래하다 들킨 별이"})
+
+    with pytest.raises(ValueError, match="없는 후보예요: 없음"):
+        rt.accept_candidates(sid, ["a", "없음"])
+    before = rt.read_candidate(sid, "a")
+    assert before.unsure
+    rt.accept_candidates(sid, ["a", "b"])
+    assert rt.read_candidate(sid, "a") == dataclasses.replace(before, unsure=False)
+
+    # editor가 파일에 모르는 말을 적으면 짐작하지 않고 알려 준다.
+    path.write_text(
+        path.read_text(encoding="utf-8").replace("---\n", "---\nunsure: 글쎄\n", 1),
+        encoding="utf-8",
+    )
+    assert rt.read_progress(sid).broken == ["a.md"]
+
+
 def test_old_scores_are_kept_and_unknown_is_told_by_the_reason(
     tmp_path: Path, sample: Path
 ) -> None:
@@ -260,6 +292,7 @@ def test_old_scores_are_kept_and_unknown_is_told_by_the_reason(
         (folder / f"{name}.md").write_text(text, encoding="utf-8")
     first, second = rt.list_candidates(sid)
     assert (first.scores, first.rank, first.group, first.title) == ({"웃김/수위": 1}, 2, None, None)
+    assert not first.unsure  # 표시가 없던 때의 후보는 하이라이트다
     rt.read_candidate(sid, "옛 1점")
     rt.read_candidate(sid, "옛 것")
     assert rt.write_candidate(sid, cand("옛 1점", 1, 2)).scores == {"웃김/수위": 1}

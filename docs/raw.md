@@ -7,11 +7,12 @@ raw는 source 하나에서 찾은 것을 빠짐없이 닿게 하는 JSON 파일 
 - runtime이 `write_raw`로 만들고 모델을 부르지 않는다(ADR-0001). 만드는 데 쓰는 것은 candidate 파일, summary tree, 잰 숫자, transcript, chat, memory다.
 - 부를 때마다 통째로 다시 쓴다. 직접 고친 raw는 지키지 않는다. 고칠 것은 candidate 파일에서 고치고 다시 만든다. transcript나 chat을 다시 받으면 raw도 다시 만든다(가리키는 줄이 달라진다).
 - 2칸 들여써서 쓴다. 사람이 열어 볼 수 있다. 합방 source(5.3시간, candidate 99개)의 raw는 380,429바이트, 7,961줄이다.
-- MCP 도구 `write_raw`는 파일의 자리와 개수(`path`, `candidates`, `highlights`)만 돌려준다.
+- MCP 도구 `write_raw`는 파일의 자리와 개수(`path`, `candidates`, `highlights`, 망설인 수 `unsure`)만 돌려준다.
 - raw의 모양과 raw가 가리키는 파일의 모양이 바뀌면 `CONTRACT_VERSION`을 올린다. raw의 `version`이 그 숫자다. 아래 "약속".
 - 시각은 모두 source 처음부터 센 초다. 없는 값은 `null`이다.
 - 줄 세우기는 받는 쪽이 한다. candidate는 시작 시각 순이다. 비슷한 것끼리 묶은 이름은 candidate의 `group`에 있다.
-- candidate는 모두 highlight다(ADR-0025). score, `categories`, `no_match`, `rank`, `rubric`은 점수를 매기던 때(`CONTRACT_VERSION` 7까지) 찾은 source에만 값이 있는 옛 열이고, 새로 찾은 source에서는 비어 있다(`rubric`은 늘 기본 항목이 들어간다). #195에서 뺀다.
+- highlight는 넣을지 망설였다는 표시가 없는 candidate다(ADR-0025). 망설인 것도 빠짐없이 들어 있고 `highlight`가 `false`다. 표시가 없던 때 찾은 candidate는 모두 highlight다.
+- score, `categories`, `no_match`, `rank`, `rubric`은 점수를 매기던 때(`CONTRACT_VERSION` 7까지) 찾은 source에만 값이 있는 옛 열이고, 새로 찾은 source에서는 비어 있다(`rubric`은 늘 기본 항목이 들어간다). #195에서 뺀다.
 
 ## 맨 위
 
@@ -20,7 +21,7 @@ raw는 source 하나에서 찾은 것을 빠짐없이 닿게 하는 JSON 파일 
 | `version` | raw의 판(`CONTRACT_VERSION`, 지금 8) |
 | `made_at` | 만든 시각(UTC, ISO 8601) |
 | `source` | source의 정보. 아래 "source" |
-| `counts` | `candidates`(candidate 수), `highlights`(highlight 수. candidate가 모두 highlight라 `candidates`와 같다), `unknown`(까닭 모름 수: "왜 재미있나" 칸이 "모름"으로 시작한다) |
+| `counts` | `candidates`(candidate 수), `highlights`(highlight 수. `candidates`에서 빼면 망설인 수다), `unknown`(까닭 모름 수: "왜 재미있나" 칸이 "모름"으로 시작한다) |
 | `tags` | tag별 candidate 수. 많은 순. 같은 것을 달리 적은 tag도 candidate 파일에 적힌 그대로 센다 |
 | `rubric` | rubric. 아래 "rubric" |
 | `flow` | 방송의 흐름(summary tree). 아래 "흐름" |
@@ -114,7 +115,7 @@ candidate 파일의 머리와 본문 칸 전부에 runtime이 계산한 것과 �
 | 열 | 뜻 |
 |---|---|
 | `name` | 이름. source 안에서 겹치지 않는다. 같은 candidate인지는 이것으로 가린다 |
-| `title` | highlight의 제목. 상황을 짧게 적은 한 줄이고 다 찾은 뒤에 붙인다. 붙이지 않았으면 `null`(전에 찾은 source에는 제목이 없는 것이 있다). 제목끼리는 겹칠 수 있다 |
+| `title` | candidate의 제목. 상황을 짧게 적은 한 줄이고 다 찾은 뒤에 붙인다. 붙이지 않았으면 `null`(전에 찾은 source에는 제목이 없는 것이 있다). 제목끼리는 겹칠 수 있다 |
 | `group` | 비슷한 scene끼리 묶은 group의 이름. agent가 source마다 자유롭게 짓고, candidate 하나는 group 하나에만 든다. 순위는 없다. 붙이지 않았으면 `null`(group이 없던 때 찾은 source) |
 | `lines` | transcript 줄 범위 `{first, last}` |
 | `start`, `end` | 구간의 시작과 끝 시각. 줄 범위가 transcript 밖이면(editor가 고치다 틀렸다) `null`이고, 그때는 구간의 materials가 빈 목록이다 |
@@ -129,7 +130,7 @@ candidate 파일의 머리와 본문 칸 전부에 runtime이 계산한 것과 �
 | `file` | candidate 파일(`candidates/<이름>.md`). 본문 그대로(템플릿에 없는 칸도)는 여기서 읽는다 |
 | `sections` | 본문의 칸. 열 이름은 candidate 템플릿(`templates/candidate.md`)의 칸 이름이라 템플릿을 바꾸면 따라 바뀐다. candidate에 없는 칸은 빈 글 |
 | `categories` | 큰 갈래의 score: 그 갈래의 작은 항목 가운데 가장 높은 것. 임시 항목은 넣지 않는다 |
-| `highlight` | highlight인지. 늘 `true`다 |
+| `highlight` | highlight인지. 넣을지 망설인 candidate면 `false`다. 무엇 때문에 망설였는지는 `sections`의 "왜 재미있나" 끝에 있다 |
 | `unknown` | 까닭 모름인지: "왜 재미있나" 칸이 "모름"으로 시작한다 |
 | `measures` | 구간 전체에서 잰 숫자. 아래 "잰 숫자" |
 | `node` | 속한 맨 아래 마디의 id: candidate의 첫 줄을 덮는 맨 아래 마디. 없으면 `null` |
