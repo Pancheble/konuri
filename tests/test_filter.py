@@ -62,7 +62,7 @@ def make(tmp_path: Path, sample: Path) -> tuple[Runtime, str]:
         ),
     )
     rt.write_candidate(sid, cand("c 게임", 5, 5, tags=["게임"], no_match="맞는 것 없음"))
-    rt.write_candidate(sid, cand("d 인사", 1, 1, "모름"))
+    rt.write_candidate(sid, cand("d 인사", 1, 1, "모름", unsure=True))
     rt.mark_used(sid, used=["a 벌칙"], dropped=["b 노래"])
     rt.rank_candidates(sid, ["b 노래", "a 벌칙"])
     return rt, sid
@@ -93,7 +93,7 @@ def test_save_read_list_and_names(tmp_path: Path) -> None:
 
 def test_run_writes_result_file(tmp_path: Path, sample: Path) -> None:
     rt, sid = make(tmp_path, sample)
-    sql = 'SELECT name, start, "end", link, quote FROM candidates WHERE highlight = 1 OR rank = 1 ORDER BY start DESC'
+    sql = 'SELECT name, start, "end", link, quote FROM candidates WHERE rank IS NOT NULL ORDER BY start DESC'
     rt.write_filter("고른 것", sql)
     made = rt.run_filter(sid, "고른 것")
     folder = tmp_path / "ws" / "sources" / sid
@@ -102,7 +102,7 @@ def test_run_writes_result_file(tmp_path: Path, sample: Path) -> None:
     assert text.startswith('{\n  "version"')  # 2칸 들여쓴다
     got = json.loads(text)
     raw = json.loads((folder / "raw.json").read_text(encoding="utf-8"))  # raw도 다시 만들었다
-    assert got["version"] == CONTRACT_VERSION == 7
+    assert got["version"] == CONTRACT_VERSION == 8
     assert got["made_at"].endswith("+00:00")
     assert got["source"] == raw["source"]
     assert got["filter"] == {"name": "고른 것", "sql": sql + "\n"}
@@ -126,6 +126,14 @@ def test_title_in_raw_and_filter(tmp_path: Path, sample: Path) -> None:
     assert names(rt, sid, "is_empty(title)") == ["d 인사", "c 게임", "b 노래"]
     got = rt.filter_candidates(sid, "SELECT title, name FROM candidates WHERE title IS NOT NULL")
     assert got.candidates == [{"title": title, "name": "a 벌칙"}]
+
+
+def test_group_in_filter(tmp_path: Path, sample: Path) -> None:
+    rt, sid = make(tmp_path, sample)
+    rt.group_candidates(sid, {"벌칙 받기": ["a 벌칙", "b 노래"]})
+    assert names(rt, sid, "\"group\" = '벌칙 받기'") == ["a 벌칙", "b 노래"]
+    got = rt.filter_candidates(sid, 'SELECT "group" FROM candidates WHERE is_empty("group")')
+    assert got.candidates == [{"group": None}, {"group": None}]
 
 
 @pytest.mark.parametrize(
@@ -152,7 +160,8 @@ def test_title_in_raw_and_filter(tmp_path: Path, sample: Path) -> None:
         ("used = 0", ["b 노래"]),
         ("used IS NULL", ["d 인사", "c 게임"]),
         ("used IS NOT 0", ["d 인사", "a 벌칙", "c 게임"]),
-        ("highlight = 1", ["a 벌칙"]),
+        ("highlight = 1", ["a 벌칙", "c 게임", "b 노래"]),
+        ("highlight = 0", ["d 인사"]),
         ("unknown = 1", ["d 인사"]),
         # 여러 값: 들어 있다, 들어 있지 않다
         ("has(tags, '벌칙')", ["a 벌칙", "b 노래"]),

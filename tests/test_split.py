@@ -225,7 +225,7 @@ def test_main_sees_what_to_check_and_raises_scores_without_rewriting(
     assert (progress.unread, progress.reading, progress.next_piece) == ([], [], None)
     assert progress.empty == [1, 4, 6]  # 후보가 없는 조각
     assert progress.overlapping == [["경계 앞", "경계 뒤"]]  # 조각의 경계에 걸친 후보
-    assert progress.unquoted == ["경계 뒤"]
+    assert progress.unquoted == ["경계 뒤", "따로"]
 
     # 3점은 메인이 모은 뒤에 점수만 고쳐 올린다. 본문, 인용, 다른 항목의 점수는 그대로다.
     before = rt.read_candidate(sid, "경계 앞")
@@ -237,7 +237,6 @@ def test_main_sees_what_to_check_and_raises_scores_without_rewriting(
     assert (after.body, after.quote, after.lines) == (before.body, before.quote, before.lines)
     quiet = rt.read_candidate(sid, "따로")
     assert quiet.scores == {"임시/잔잔": 2} and quiet.no_match is None
-    assert rt.read_progress(sid).highlights == 2
     with pytest.raises(ValueError) as e:
         rt.score_candidates(
             sid, {"경계 뒤": {"웃김/수위": 3}, "없음": {"웃김/수위": 1}, "따로": {"없는/항목": 4}}

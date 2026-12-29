@@ -59,7 +59,7 @@ _TOKEN = re.compile(
 # 열의 종류(docs/filter.md의 "candidates의 열"). 안에 값이 든 열은 점 앞의 이름으로 정한다.
 _KINDS = {
     **dict.fromkeys(
-        ("name", "title", "link", "quote", "no_match", "node", "file", "sections"), TEXT
+        ("name", "title", "group", "link", "quote", "no_match", "node", "file", "sections"), TEXT
     ),
     **dict.fromkeys(("start", "end", "rank", "lines", "categories", "scores", "measures"), NUMBER),
     **dict.fromkeys(("used", "highlight", "unknown"), BOOL),
@@ -180,7 +180,8 @@ def _condition(cond: dict[str, Any]) -> str:
 def _ident(name: Any) -> str:
     if not isinstance(name, str) or not name:
         raise ValueError(f"열 이름은 글이에요: {name!r}")
-    if name in _KINDS and name != "end":  # 그대로 써도 되는 이름은 감싸지 않는다(end는 SQL의 낱말)
+    # 그대로 써도 되는 이름은 감싸지 않는다(end와 group은 SQL의 낱말)
+    if name in _KINDS and name not in ("end", "group"):
         return name
     return '"' + name.replace('"', '""') + '"'
 

@@ -37,19 +37,19 @@ _Avoid_: 정리, 요약, 리포트, 하이라이트 목록
 _Avoid_: 필터, 형식, 뷰, 쿼리, 템플릿
 
 **candidate**:
-**agent**가 **source**를 읽으면서 쓸 만할 수 있다고 따로 적어 둔 **scene**. 하나에 파일 하나이고, 무슨 일인지, 왜 재미있는지, **evidence**, 앞뒤를 정해진 칸에 적는다. 누가 나오는지는 짐작해 적고, 적지 않았으면 비어 있다(아무도 안 나오는 것과 짐작하지 못한 것을 가르지 않는다). 가능성이 있으면 넉넉히 다 넣는다.
+**agent**가 **source**를 읽으면서 쓸 만할 수 있다고 따로 적어 둔 **scene**. 하나에 파일 하나이고, 무슨 일인지, 왜 재미있는지, **evidence**, 앞뒤를 정해진 칸에 적는다. 누가 나오는지는 짐작해 적고, 적지 않았으면 비어 있다(아무도 안 나오는 것과 짐작하지 못한 것을 가르지 않는다). 따로 잘라도 될지 망설인 것도 버리지 않고, 망설였다는 표시(`unsure`)와 그 까닭을 적어 넣는다.
 _Avoid_: 후보, 하이라이트 후보, 픽
 
 **highlight**:
-**rubric**의 큰 갈래(category) **score**가 2 이상인 **candidate**. 따로 잘라도 되는 **scene**이다. 새 기준에서는 **candidate** 전부다(ADR-0025, 아직 들어가지 않았다).
+따로 잘라도 될 **scene**. 망설였다는 표시(`unsure`)가 없는 **candidate**다. **source**를 다 읽은 뒤 **agent**가 전체에 놓고 다시 정한다(ADR-0025). **editor**가 넣어 달라고 하면 표시를 지워 highlight로 만든다. 전에는 **rubric**의 큰 갈래(category) **score**가 2 이상인 것만이었다.
 _Avoid_: 하이라이트, 클립, 명장면
 
 **group**:
-한 **source**에서 비슷한 **highlight**끼리 묶은 것. 이름은 **agent**가 그 **source**를 보고 자유롭게 짓는다. 안에서는 시간 순이고 group끼리 순위가 없다. 새 기준의 말이다(ADR-0025, 아직 들어가지 않았다).
+한 **source**에서 비슷한 **candidate**끼리 묶은 것. 망설인 것도 같이 묶는다. 이름은 **agent**가 그 **source**를 보고 자유롭게 짓는다. 안에서는 시간 순이고 group끼리 순위가 없다(ADR-0025).
 _Avoid_: 묶음, 갈래, 종류, category
 
 **title**:
-**highlight**에 붙이는 짧은 한 줄. **editor**가 이것만 보고 무슨 **scene**인지 알고 고른다. **agent**가 **source**를 다 읽은 뒤에 짓는다. **candidate**의 이름(`name`)은 따로 있고 그대로 둔다. 이름은 candidate를 가리는 말이라 겹치지 않고, title은 겹칠 수 있다(`docs/bench/titles.md`).
+**candidate**에 붙이는 짧은 한 줄. 망설인 것에도 붙인다. **editor**가 이것만 보고 무슨 **scene**인지 알고 고른다. **agent**가 **source**를 다 읽은 뒤에 짓는다. **candidate**의 이름(`name`)은 따로 있고 그대로 둔다. 이름은 candidate를 가리는 말이라 겹치지 않고, title은 겹칠 수 있다(`docs/bench/titles.md`).
 _Avoid_: 제목, 이름, 헤드라인
 
 **evidence**:

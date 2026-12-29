@@ -1258,7 +1258,7 @@ function cell(id, text, cls, fill, width) {
   const b = el("button", { className: "cb " + cls, "data-id": id }, el("span", { className: "cut" }, text), icon("down"));
   return [b, menuOn(b, fill, width)];
 }
-const LEAD = ["name", "title", "tags", "people", "categories", "highlight", "start", "rank"];
+const LEAD = ["name", "title", "group", "tags", "people", "categories", "highlight", "start", "rank"];
 function columnItems(pickOne, now, sortable) {
   const rank = (c) => { const i = LEAD.indexOf(c.name.split(".")[0]); return i < 0 ? LEAD.length : i; };
   return cols.filter((c) => !sortable || c.kind !== "list").toSorted((a, b) => rank(a) - rank(b))

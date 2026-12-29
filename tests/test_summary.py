@@ -122,14 +122,14 @@ def test_progress_tells_where_to_resume(tmp_path: Path, sample: Path) -> None:
     got = again.read_progress(sid)
     # 요약 마디가 없는 조각 2부터 읽는다. 그 조각에 적어 둔 후보를 알려 준다.
     assert (got.next_piece, got.next_candidates) == (2, ["읽다 끊긴 후보"])
-    assert (got.candidates, got.highlights, got.unknown, got.ranked) == (2, 1, 1, 0)
+    assert (got.candidates, got.unknown, got.grouped, got.titled) == (2, 1, 0, 0)
     for n in range(2, 6):
         again.write_node(sid, SummaryNode(f"p{n}", "", LineRange(2 * n - 1, 2 * n)))
     assert (again.read_progress(sid).next_piece, again.read_progress(sid).top_node) == (None, None)
     again.write_node(sid, SummaryNode("root", "", LineRange(1, 10), [f"p{n}" for n in range(1, 6)]))
-    again.rank_candidates(sid, ["읽다 끊긴 후보"])
+    again.group_candidates(sid, {"끊긴 것": ["읽다 끊긴 후보"]})
     done = again.read_progress(sid)
-    assert (done.top_node, done.ranked) == ("root", 1)
+    assert (done.top_node, done.grouped) == ("root", 1)
 
 
 def test_node_cycle_is_an_error(done: tuple[Runtime, str]) -> None:

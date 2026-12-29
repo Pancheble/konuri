@@ -50,8 +50,9 @@ def main(workspace: str, source_id: str, least: str = "3") -> None:
     names = spellings(rt, source_id)
     picked = [
         c
-        for c in rt.list_candidates(source_id, min_score=int(least))
-        if c.start is not None and c.end is not None
+        for c in rt.list_candidates(source_id)
+        if max(c.categories.values(), default=0) >= int(least)
+        and c.start is not None and c.end is not None
     ]
     audio = rt.workspace.source_dir(source_id) / MEDIA_DIR / AUDIO_FILE
     engine = SpeechEngine()

@@ -218,18 +218,18 @@ def test_mcp_tools_are_wired(tmp_path: Path, sample: Path) -> None:
                 "write_memory",
                 "delete_memory",
                 "promote_memory",
-                "read_rubric",
                 "write_candidate",
                 "read_candidate",
                 "delete_candidate",
                 "list_candidates",
-                "rank_candidates",
                 "read_tags",
                 "read_clips",
                 "claim_piece",
                 "add_memory",
                 "merge_memory",
-                "score_candidates",
+                "accept_candidates",
+                "sift_candidates",
+                "group_candidates",
                 "title_candidates",
                 "piece_guide",
                 "write_filter",
@@ -262,9 +262,10 @@ def test_mcp_tools_are_wired(tmp_path: Path, sample: Path) -> None:
             content(await client.call_tool("write_node", {"source_id": job_id, "node": node}))
             progress = content(await client.call_tool("read_progress", {"source_id": job_id}))
             assert (progress["next_piece"], progress["candidates"]) == (None, 1)
-            assert not (
-                await client.call_tool("rank_candidates", {"source_id": job_id, "names": ["인사"]})
-            ).is_error
+            grouped = await client.call_tool(
+                "group_candidates", {"source_id": job_id, "groups": {"첫인사": ["인사"]}}
+            )
+            assert not grouped.is_error
             titles = {"인사": "인사하다 넘어진 별이"}
             titled = await client.call_tool(
                 "title_candidates", {"source_id": job_id, "titles": titles}
@@ -319,6 +320,23 @@ def test_mcp_procedure_prompt(tmp_path: Path) -> None:
             assert {"claim_piece", "add_memory", "write_candidate", "write_node"} <= set(
                 re.findall(word, PIECE_GUIDE)
             )
+            # 점수 매기기, 3점 고르기, 둘씩 견주기를 시키지 않는다(ADR-0025). 찾는 동안 읽히는 도구 설명도 같다.
+            told = [t.description or "" for t in listed if t.name in ("claim_piece", "read_piece")]
+            for text in (PROCEDURE, PIECE_GUIDE, *told):
+                for gone in ("채점", "rubric", "scores", "견주", "3점", "2점", "no_match"):
+                    assert gone not in text, gone
+            # 다 찾은 뒤 메인이 방송 전체에 놓고 거르고, 그때 읽은 것으로 group과 제목을 짓는다. 조각을 맡은 쪽은 거르지 않는다.
+            steps = ("4. 방송 전체에 놓고 거르기", "5. group 짓기", "6. 제목", "7. raw")
+            at = [PROCEDURE.index(step) for step in steps]
+            assert at == sorted(at) and at[0] > PROCEDURE.index("### 나. 차례로 읽기")
+            assert "sift_candidates" not in PIECE_GUIDE and "거르기" not in PIECE_GUIDE
+            # 나눠 읽을 때와 차례로 읽을 때 모두 망설인 장면을 버리지 않고 표시해서 넣는다.
+            for text in (PROCEDURE, PIECE_GUIDE):
+                assert "망설인 장면도 버리지 않고\nunsure를 true로" in text
+                # 기본은 highlight다. 아끼게 만드는 말도, 정해 준 개수도 없다.
+                assert "기본은 하이라이트다" in text
+                for gone in ("엄격", "확실한 것만", "아껴", "2~4개"):
+                    assert gone not in text, gone
 
     asyncio.run(go())
     # 절차는 기본 템플릿의 칸 이름을 다 말한다. 안 그러면 에이전트가 칸마다 한 번씩 거절당하며 배운다.
