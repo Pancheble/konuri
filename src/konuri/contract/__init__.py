@@ -26,10 +26,11 @@ CONTRACT_VERSION = 8
 7: candidate에 제목(`Candidate.title`)이 더해졌다. candidate 파일의 머리, raw의 candidate, filter의 `candidates` 표에
    `title`이 나온다. 있던 이름은 그대로다. `Runtime.title_candidates`로만 바뀐다.
 8: 점수 없이 찾는다(ADR-0025). candidate에 `group`이 더해졌고(파일의 머리, raw, filter의 표) `Runtime.group_candidates`로만
-   바뀐다. 넣을지 망설인 candidate에는 `unsure`가 붙고(파일의 머리) `Runtime.accept_candidates`로만 지운다. highlight는 그 표시가
+   바뀐다. 넣을지 망설인 candidate에는 `unsure`가 붙고(파일의 머리), 다 찾은 뒤 `Runtime.sift_candidates`가 방송 전체에 놓고 다시 정한다.
+   그렇게 정했거나 `Runtime.accept_candidates`로 받아들인 candidate에는 `sifted`가 붙어 거르기가 다시 돌리지 않는다. highlight는 그 표시가
    없는 candidate이고 raw와 filter의 `highlight`가 이것을 말한다. `RawFile.unsure`가 더해졌다. 까닭 모름(`unknown`)은 "왜 재미있나" 칸의 "모름"으로 센다.
    `Runtime.list_candidates`는 시작 순이고 group으로 거르며 나눠 받는다(item, min_score, by가 빠졌다).
-   `Progress`에서 `highlights`와 `ranked`가 빠지고 `grouped`와 `titled`가 들어왔다. MCP 도구에서 read_rubric, score_candidates,
+   `Progress`에서 `highlights`와 `ranked`가 빠지고 `grouped`, `titled`, `sifted`가 들어왔다. MCP 도구에서 read_rubric, score_candidates,
    rank_candidates가 빠졌다. raw와 filter의 점수 열은 그대로 있다.
 """
 
@@ -297,8 +298,10 @@ class Candidate:
     unsure: bool = False
     """따로 잘라도 될지 망설이며 넣었으면 True. 표시가 없는 후보가 하이라이트다(ADR-0025). 무엇 때문에 망설였는지는 body에 적는다.
 
-    처음 쓸 때 한 번 정한다. 고쳐 써도 그대로이고 `Runtime.accept_candidates`로만 지운다.
+    고쳐 써도 그대로다. `Runtime.sift_candidates`가 다시 정하고, 편집자가 넣어 달라고 하면 `Runtime.accept_candidates`로 지운다.
     """
+    sifted: bool = False
+    """하이라이트인지 다 정했으면 True: 방송 전체에 놓고 걸렀거나 편집자가 받아들였다. 거르기가 다시 돌리지 않는다."""
     rank: int | None = None
     """둘씩 견줘 정한 위쪽 순서(1이 맨 위). 옛 칸이고 새로 찾을 때는 남기지 않는다. `Runtime.rank_candidates`로만 바뀐다."""
     used: bool | None = None
@@ -412,6 +415,8 @@ class Progress:
     candidates: int
     unknown: int
     """까닭 모름("왜 재미있나"를 "모름"으로 시작한 후보) 수."""
+    sifted: int
+    """방송 전체에 놓고 거르기까지 끝난 후보 수."""
     grouped: int
     """group을 붙인 후보 수."""
     titled: int

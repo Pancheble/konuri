@@ -914,6 +914,7 @@ class Runtime:
             next_candidates=waiting,
             candidates=len(found),
             unknown=sum(_unknown(c) for c in found),
+            sifted=sum(c.sifted for c in found),
             grouped=sum(c.group is not None for c in found),
             titled=sum(c.title is not None for c in found),
             top_node=top[0].id if whole else None,
@@ -1110,7 +1111,7 @@ class Runtime:
             was = path.read_text(encoding="utf-8")
             text = _LINK.sub(lambda m: f"[[{new}]]" if m[1].strip() in old else m[0], was)
             if text != was:
-                (_write_seen if _is_seen(path) else _write_text)(path, text)
+                _write_kept(path, text)
 
     def _rename_people(self, folder: Path, old: set[str], new: str) -> None:
         """후보 파일 머리의 people 칸에서 옛 이름을 새 이름으로 바꾼다(겹치면 하나만). 편집자가 고친 파일은 읽지 않은 채로 둔다."""
@@ -1125,7 +1126,7 @@ class Runtime:
                     lines[i] = "people: " + ", ".join(dict.fromkeys(names))
             text = "\n".join(lines)
             if text != was:
-                (_write_seen if _is_seen(path) else _write_text)(path, text)
+                _write_kept(path, text)
 
     def delete_memory(self, source_id: str, place: MemoryPlace, name: str) -> None:
         """메모리 문서 지우기(틀린 문서). 편집자가 직접 고친 문서는 read_memory로 다시 읽은 뒤 지운다."""
@@ -1247,7 +1248,7 @@ class Runtime:
         않은가(까닭을 못 대면 "모름"), 줄 범위가 받아쓰기에 있는가, 인용이 그 원문에 있는가.
         틀리면 쓰지 않고 틀린 것을 모두 알려 준다.
         `[[이름]]`이 가리키는 메모리 문서나 후보가 없으면 받되 missing_links로 알려 준다.
-        넣을지 망설인 장면이면 unsure를 true로 준다. 처음 쓸 때 정한 것이 고쳐 써도 남는다. accept_candidates로만 지운다.
+        넣을지 망설인 장면이면 unsure를 true로 준다. 처음 쓸 때 정한 것이 고쳐 써도 남는다.
         편집자의 판정(used)은 여기서 바뀌지 않는다. mark_used로 남긴다.
         돌려준 후보에는 시각, 링크, 구간에서 잰 숫자가 채워져 있다.
         편집자가 파일을 직접 고치거나 지웠으면 덮어쓰지 않는다. read_candidate로 다시 읽은 뒤 쓴다.
@@ -1294,6 +1295,7 @@ class Runtime:
             candidate = dataclasses.replace(
                 candidate,
                 unsure=kept.unsure if kept else candidate.unsure,
+                sifted=kept.sifted if kept else False,
                 rank=kept.rank if kept else None,
                 used=kept.used if kept else None,
                 title=kept.title if kept else None,
@@ -1309,14 +1311,14 @@ class Runtime:
         읽은 표시는 reader의 것만 고친다. 다른 reader는 다시 읽어야 이 후보를 고쳐 쓸 수 있다.
         """
         path = self.workspace.candidate_path(source_id, candidate.name)
-        clean = seen or not path.exists() or _is_seen(path, reader)
+        clean = seen or not path.exists()
         filled = self._filled(source_id, candidate)[0]
         text = _render_candidate(filled)
         path.parent.mkdir(parents=True, exist_ok=True)
         if clean:
             _write_seen(path, text, reader)
         else:
-            _write_text(path, text)
+            _write_kept(path, text)
         return filled
 
     def read_candidate(self, source_id: str, name: str, reader: str = "") -> Candidate:
@@ -1335,6 +1337,8 @@ class Runtime:
                 raise ValueError(f"없는 후보예요: {name}")
             text = path.read_text(encoding="utf-8")
             candidate = _parse_candidate(text, path)
+            if _is_edited(path):  # 읽은 표시를 새로 적으면 고쳤다는 것을 알 수 없게 된다
+                _write_text(_edited_path(path), "")
             _write_text(_seen_path(path, reader), _sha(text))
         return self._filled(source_id, candidate)[0]
 
@@ -1440,7 +1444,7 @@ class Runtime:
     def accept_candidates(self, source_id: str, names: list[str]) -> None:
         """망설였다는 표시(unsure) 지우기: 넘긴 후보가 하이라이트가 된다. 후보의 다른 것은 바뀌지 않는다.
 
-        편집자가 넣어 달라고 했을 때 쓴다. 없는 후보가 있으면 아무것도 바꾸지 않고 알려 준다.
+        편집자가 넣어 달라고 했을 때 쓴다. 거르기(sift_candidates)가 다시 돌리지 않는다. 없는 후보가 있으면 아무것도 바꾸지 않고 알려 준다.
         """
         with self._candidates_locked(source_id):
             found = {c.name: c for c in self._candidates(source_id)}
@@ -1451,8 +1455,42 @@ class Runtime:
                 )
             for name in dict.fromkeys(names):
                 self._save_candidate(
-                    source_id, dataclasses.replace(found[name], unsure=False), False
+                    source_id, dataclasses.replace(found[name], unsure=False, sifted=True), False
                 )
+
+    def sift_candidates(
+        self, source_id: str, highlights: list[str], doubts: dict[str, str]
+    ) -> list[str]:
+        """방송 전체에 놓고 거르기: 후보를 끝까지 다 읽은 뒤 하이라이트로 둘 이름(highlights)과 망설인 것의 이름과 까닭(doubts)을 한 번에 넘긴다.
+
+        망설인 것에는 표시(unsure)와 까닭이 남고, 하이라이트로 둔 것은 표시와 까닭이 지워진다. 지우는 후보는 없다.
+        이미 거른 후보(sifted)와 편집자가 받아들이거나 직접 고치거나 판정한 후보는 바꾸지 않고 그 이름을 돌려준다.
+        넘기지 않은 후보는 그대로다. 하나라도 틀리면(없는 후보, 양쪽에 든 후보, 빈 까닭) 아무것도 바꾸지 않고 모두 알려 준다.
+        """
+        with self._candidates_locked(source_id):
+            found = {c.name: c for c in self._candidates(source_id)}
+            names = [*dict.fromkeys([*highlights, *doubts])]
+            errors = [f"없는 후보예요: {n}" for n in names if n not in found]
+            errors += [f"한쪽에만 넣어 주세요: {n}" for n in doubts if n in set(highlights)]
+            errors += [
+                f"{n}: 망설인 까닭은 비우지 말고 한 줄로 써 주세요: {why!r}"
+                for n, why in doubts.items()
+                if len(why.strip().splitlines()) != 1
+            ]
+            if errors:
+                raise ValueError("거르지 않았어요. 고칠 것:\n" + "\n".join(errors))
+            kept: list[str] = []
+            for name in names:
+                c = found[name]
+                edited = _is_edited(self.workspace.candidate_path(source_id, name))
+                if c.sifted or c.used is not None or edited:
+                    kept.append(name)
+                else:
+                    body = _with_doubt(c.body, doubts.get(name))
+                    c = dataclasses.replace(c, unsure=name in doubts, body=body)
+                if not c.sifted:
+                    self._save_candidate(source_id, dataclasses.replace(c, sifted=True), False)
+            return kept
 
     def group_candidates(self, source_id: str, groups: dict[str, list[str]]) -> None:
         """group 붙이기: group 이름마다 거기에 드는 후보 이름들을 한 번에 넘긴다. 후보의 다른 것은 바뀌지 않는다.
@@ -2258,6 +2296,7 @@ def _rubric_text(name: str, meaning: str, levels: tuple[str, str, str, str]) -> 
 # quote: <인용>                   (있을 때)
 # people: 가짜A, 가짜B            (나오는 사람, 메모리 person 문서 이름. 있을 때)
 # unsure: 망설임                  (넣을지 망설였을 때. 줄을 지우면 하이라이트다)
+# sifted: 정함                    (방송 전체에 놓고 걸렀거나 편집자가 받아들였을 때. 거르기가 다시 돌리지 않는다)
 # rank: 1                         (순서를 남기던 때 찾은 것에만)
 # used: 씀                        (편집자가 썼으면 "씀", 뺐으면 "뺌")
 # ---
@@ -2288,6 +2327,8 @@ def _render_candidate(c: Candidate) -> str:
         head.append("people: " + ", ".join(c.people))
     if c.unsure:
         head.append(f"unsure: {_UNSURE}")
+    if c.sifted:
+        head.append(f"sifted: {_SIFTED}")
     if c.rank is not None:
         head.append(f"rank: {c.rank}")
     if c.used is not None:
@@ -2297,6 +2338,7 @@ def _render_candidate(c: Candidate) -> str:
 
 _USED = {True: "씀", False: "뺌"}
 _UNSURE = "망설임"
+_SIFTED = "정함"
 
 
 def _parse_candidate(text: str, path: Path) -> Candidate:
@@ -2319,6 +2361,7 @@ def _parse_candidate(text: str, path: Path) -> Candidate:
             quote=head.get("quote"),
             people=[n.strip() for n in head.get("people", "").split(",") if n.strip()],
             unsure={_UNSURE: True}[head["unsure"].strip()] if "unsure" in head else False,
+            sifted={_SIFTED: True}[head["sifted"].strip()] if "sifted" in head else False,
             rank=int(head["rank"]) if "rank" in head else None,
             used={v: k for k, v in _USED.items()}[head["used"].strip()] if "used" in head else None,
             title=head.get("title", "").strip() or None,
@@ -2348,6 +2391,18 @@ def _sections(text: str) -> dict[str, str]:
         elif current is not None:
             out[current] += line + "\n"
     return out
+
+
+def _with_doubt(body: str, why: str | None) -> str:
+    """본문의 "망설인 까닭:" 줄을 지우고, why가 있으면 "왜 재미있나" 칸의 끝에 새로 적는다. 그 칸이 없으면 본문 끝에 적는다."""
+    lines = re.sub(r"\s*망설인 까닭:[^\n]*", "", body).split("\n")
+    if why is None:
+        return "\n".join(lines)
+    at = next((i for i, x in enumerate(lines) if x.strip() == "## 왜 재미있나"), len(lines))
+    end = next((i for i in range(at + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
+    while end and not lines[end - 1].strip():
+        end -= 1
+    return "\n".join([*lines[:end], f"망설인 까닭: {why.strip()}", *lines[end:]])
 
 
 def _render_memory(doc: MemoryDoc) -> str:
@@ -2443,10 +2498,45 @@ def _write_seen(path: Path, text: str, reader: str = "") -> None:
     둘 사이에서 강제로 꺼져도 우리가 쓴 것을 편집자가 고친 것으로 보지 않게, 쓰기 전에 지금 것과 새것을 함께
     적어 둔다(#186). 부르는 쪽은 지금 것이 본 그대로인지(_is_seen) 먼저 확인한다.
     """
-    mark, new = _seen_path(path, reader), _sha(text)
+    _write_marked(path, text, _seen_path(path, reader))
+
+
+def _write_marked(path: Path, text: str, mark: Path) -> None:
+    new = _sha(text)
     _write_text(mark, f"{_now_sha(path)}\n{new}")
     _write_text(path, text)
     _write_text(mark, new)
+
+
+def _marks(path: Path) -> list[Path]:
+    """지금 파일을 본 그대로로 적어 둔 읽은 표시들(reader마다 하나)."""
+    now = _now_sha(path)
+    found = path.parent.glob(glob.escape(path.name) + ".seen*")
+    return [m for m in found if now in (_text_or_none(m) or "").split()]
+
+
+def _edited_path(path: Path) -> Path:
+    """편집자가 직접 고친 후보라고 적어 두는 곳. 에이전트가 다시 읽은 뒤에도 남는다."""
+    return path.with_name(path.name + ".seen-edited")
+
+
+def _is_edited(path: Path) -> bool:
+    """편집자가 직접 고친 적이 있는 후보인가: 런타임이 쓰거나 읽은 어느 것과도 다르거나, 전에 그랬다."""
+    return _edited_path(path).exists() or not _marks(path)
+
+
+def _write_kept(path: Path, text: str) -> None:
+    """런타임이 칸이나 링크만 고쳐 쓴다. 지금 것을 본 reader(메인)에게만 새것도 본 것으로 적는다.
+
+    다른 reader만 본 파일이면 `.seen-runtime`에 적는다. 그 reader는 다시 읽어야 고쳐 쓸 수 있지만(ADR-0015),
+    편집자가 고친 것으로 보지는 않는다. 편집자가 고친 파일은 맞는 표시가 없으니 그대로 읽지 않은 채로 남는다.
+    """
+    if _is_seen(path):
+        _write_seen(path, text)
+    elif _marks(path):
+        _write_marked(path, text, path.with_name(path.name + ".seen-runtime"))
+    else:
+        _write_text(path, text)
 
 
 def _reader(reader: str) -> str:

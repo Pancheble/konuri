@@ -244,6 +244,50 @@ def test_group_is_put_on_after_finding(tmp_path: Path, sample: Path) -> None:
     assert [c.group for c in rt.list_candidates(sid)] == ["혼자", "혼자", "벌칙: 걸고 우기기"]
 
 
+def test_sifting_decides_again_over_the_whole_source(tmp_path: Path, sample: Path) -> None:
+    """방송 전체에 놓고 거르기: 표시와 까닭이 남고, 편집자가 정한 것과 이미 거른 것은 다시 돌리지 않는다(ADR-0025)."""
+    rt = runtime(tmp_path, FakeEngine())
+    sid = source(rt, sample)
+    for i, name in enumerate("abcdefg"):
+        why = "웃김\n망설인 까닭: 짧음" if name in "bc" else "웃김"
+        body = f"## 무슨 일\n일\n## 왜 재미있나\n{why}\n## 근거\n채팅\n## 앞뒤\n없음"
+        line = 1 + i % 5
+        rt.write_candidate(sid, cand(name, line, line, body=body, unsure=name in "bc"), "r1")
+    folder = tmp_path / "ws" / "sources" / sid / "candidates"
+    rt.accept_candidates(sid, ["c"])  # 편집자가 넣어 달라고 한 것
+    rt.mark_used(sid, used=["d"])
+    for name in "ef":  # 편집자가 직접 고친 것
+        path = folder / f"{name}.md"
+        path.write_text(path.read_text(encoding="utf-8") + "\n편집자의 말\n", encoding="utf-8")
+    rt.read_candidate(sid, "f")  # 에이전트가 다시 읽어도 고쳤다는 것이 남는다
+    # 런타임이 칸만 고쳐 쓴 것은 편집자가 고친 것이 아니다.
+    rt.group_candidates(sid, {"벌칙": list("abcdefg")})
+
+    with pytest.raises(ValueError) as e:
+        rt.sift_candidates(sid, ["a", "없음"], {"a": "겹침", "b": " "})
+    for told in ("없는 후보예요: 없음", "한쪽에만 넣어 주세요: a", "b: 망설인 까닭은"):
+        assert told in str(e.value)
+    assert rt.read_progress(sid).sifted == 1
+
+    # g를 넘기기 전에 끊겼다.
+    doubts = {n: "[[b]]가 더 또렷함" for n in "acdef"}
+    assert rt.sift_candidates(sid, ["b"], doubts) == ["c", "d", "e", "f"]
+    again = runtime(tmp_path, FakeEngine())
+    got = {c.name: c for c in again.list_candidates(sid)}
+    assert (again.read_progress(sid).sifted, got["g"].sifted) == (6, False)
+    assert [n for n in sorted(got) if got[n].unsure] == ["a"]
+    a = got["a"].body
+    assert a.index("망설인 까닭: [[b]]가 더 또렷함") < a.index("## 근거")
+    assert "망설인 까닭" not in got["b"].body  # 다시 highlight로 올렸다
+    assert "편집자의 말" in got["e"].body and "편집자의 말" in got["f"].body
+
+    # 이어서 할 때도 다시 돌릴 때도 정해진 것은 그대로다.
+    again.accept_candidates(sid, ["a"])
+    assert again.sift_candidates(sid, [], {n: "겹침" for n in "abcdefg"}) == list("abcdef")
+    assert [c.name for c in again.list_candidates(sid) if c.unsure] == ["g"]
+    assert again.read_progress(sid).sifted == 7
+
+
 def test_unsure_is_told_once_and_only_accepting_clears_it(tmp_path: Path, sample: Path) -> None:
     """망설인 후보의 표시: 처음 쓸 때 정하고, 고쳐 써도 남고, accept_candidates로만 지운다(ADR-0025)."""
     rt = runtime(tmp_path, FakeEngine())
@@ -266,7 +310,7 @@ def test_unsure_is_told_once_and_only_accepting_clears_it(tmp_path: Path, sample
     before = rt.read_candidate(sid, "a")
     assert before.unsure
     rt.accept_candidates(sid, ["a", "b"])
-    assert rt.read_candidate(sid, "a") == dataclasses.replace(before, unsure=False)
+    assert rt.read_candidate(sid, "a") == dataclasses.replace(before, unsure=False, sifted=True)
 
     # editor가 파일에 모르는 말을 적으면 짐작하지 않고 알려 준다.
     path.write_text(

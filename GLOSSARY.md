@@ -41,7 +41,7 @@ _Avoid_: 필터, 형식, 뷰, 쿼리, 템플릿
 _Avoid_: 후보, 하이라이트 후보, 픽
 
 **highlight**:
-따로 잘라도 될 **scene**. 망설였다는 표시(`unsure`)가 없는 **candidate**다(ADR-0025). **editor**가 넣어 달라고 하면 표시를 지워 highlight로 만든다. 전에는 **rubric**의 큰 갈래(category) **score**가 2 이상인 것만이었다.
+따로 잘라도 될 **scene**. 망설였다는 표시(`unsure`)가 없는 **candidate**다. **source**를 다 읽은 뒤 **agent**가 전체에 놓고 다시 정한다(ADR-0025). **editor**가 넣어 달라고 하면 표시를 지워 highlight로 만든다. 전에는 **rubric**의 큰 갈래(category) **score**가 2 이상인 것만이었다.
 _Avoid_: 하이라이트, 클립, 명장면
 
 **group**:

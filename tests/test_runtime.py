@@ -228,6 +228,7 @@ def test_mcp_tools_are_wired(tmp_path: Path, sample: Path) -> None:
                 "add_memory",
                 "merge_memory",
                 "accept_candidates",
+                "sift_candidates",
                 "group_candidates",
                 "title_candidates",
                 "piece_guide",
@@ -324,6 +325,11 @@ def test_mcp_procedure_prompt(tmp_path: Path) -> None:
             for text in (PROCEDURE, PIECE_GUIDE, *told):
                 for gone in ("채점", "rubric", "scores", "견주", "3점", "2점", "no_match"):
                     assert gone not in text, gone
+            # 다 찾은 뒤 메인이 방송 전체에 놓고 거르고, 그때 읽은 것으로 group과 제목을 짓는다. 조각을 맡은 쪽은 거르지 않는다.
+            steps = ("4. 방송 전체에 놓고 거르기", "5. group 짓기", "6. 제목", "7. raw")
+            at = [PROCEDURE.index(step) for step in steps]
+            assert at == sorted(at) and at[0] > PROCEDURE.index("### 나. 차례로 읽기")
+            assert "sift_candidates" not in PIECE_GUIDE and "거르기" not in PIECE_GUIDE
             # 나눠 읽을 때와 차례로 읽을 때 모두 망설인 장면을 버리지 않고 표시해서 넣는다.
             for text in (PROCEDURE, PIECE_GUIDE):
                 assert "망설인 장면도 버리지 않고\nunsure를 true로" in text
