@@ -1924,7 +1924,7 @@ def _explain_dropped(error: str) -> str:
         return error
     return (
         f"이제 없는 열이에요: {gone}. 대신 쓸 것: {_DROPPED[gone]}. "
-        f"점수와 태그가 빠지면서 {', '.join(_DROPPED)} 열이 모두 없어졌어요(docs/filter.md)."
+        "없어진 다른 열은 docs/filter.md에 있어요."
     )
 
 
