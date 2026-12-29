@@ -41,8 +41,12 @@ _Avoid_: 필터, 형식, 뷰, 쿼리, 템플릿
 _Avoid_: 후보, 하이라이트 후보, 픽
 
 **highlight**:
-**rubric**의 큰 갈래(category) **score**가 2 이상인 **candidate**. 따로 잘라도 되는 **scene**이다.
+**rubric**의 큰 갈래(category) **score**가 2 이상인 **candidate**. 따로 잘라도 되는 **scene**이다. 새 기준에서는 **candidate** 전부다(ADR-0025, 아직 들어가지 않았다).
 _Avoid_: 하이라이트, 클립, 명장면
+
+**group**:
+한 **source**에서 비슷한 **highlight**끼리 묶은 것. 이름은 **agent**가 그 **source**를 보고 자유롭게 짓는다. 안에서는 시간 순이고 group끼리 순위가 없다. 새 기준의 말이다(ADR-0025, 아직 들어가지 않았다).
+_Avoid_: 묶음, 갈래, 종류, category
 
 **title**:
 **highlight**에 붙이는 짧은 한 줄. **editor**가 이것만 보고 무슨 **scene**인지 알고 고른다. **agent**가 **source**를 다 읽은 뒤에 짓는다. **candidate**의 이름(`name`)은 따로 있고 그대로 둔다. 이름은 candidate를 가리는 말이라 겹치지 않고, title은 겹칠 수 있다(`docs/bench/titles.md`).
@@ -57,11 +61,11 @@ _Avoid_: 근거, 증거, 이유
 _Avoid_: 태그, 라벨, 카테고리
 
 **rubric**:
-**candidate**가 어떻게, 얼마나 재미있는지 매기는 기준. 큰 갈래(category: 웃김, 사건, 케미, 이야기) 아래에 작은 항목(item)이 있고, 항목 하나에 파일 하나다. **editor**가 파일을 더하거나 고친다.
+**candidate**가 어떻게, 얼마나 재미있는지 매기는 기준. 큰 갈래(category: 웃김, 사건, 케미, 이야기) 아래에 작은 항목(item)이 있고, 항목 하나에 파일 하나다. **editor**가 파일을 더하거나 고친다. 새 기준에서는 없어진다(ADR-0025).
 _Avoid_: 채점 기준, 루브릭, 테스크, 평가 지표
 
 **score**:
-**agent**가 **rubric**의 항목마다 **candidate**에 매기는 0~3. 큰 갈래의 score는 작은 항목 가운데 가장 높은 것이다. **runtime**이 잰 숫자와 합치지 않는다. **piece**를 나눠 읽을 때 3점은 다 모은 뒤에 **main agent**가 매긴다.
+**agent**가 **rubric**의 항목마다 **candidate**에 매기는 0~3. 큰 갈래의 score는 작은 항목 가운데 가장 높은 것이다. **runtime**이 잰 숫자와 합치지 않는다. **piece**를 나눠 읽을 때 3점은 다 모은 뒤에 **main agent**가 매긴다. 새 기준에서는 없어진다(ADR-0025).
 _Avoid_: 점수, 스코어, 등급, 순위
 
 **clip**:
@@ -137,7 +141,7 @@ _Avoid_: 메인 에이전트, 메인
 _Avoid_: 조각을 맡은 에이전트, 서브 에이전트
 
 **plugin**:
-**raw**를 뽑는 쪽(알고리즘)에서 **runtime**의 정해진 자리에 끼우는 확장. 자리는 **source** 가져오기, **materials** 뽑기, **reference** 세 가지다. **raw**를 받아 보여 주는 쪽(**filter**, 웹)은 plugin이 아니다(2026-12-21 주인 결정, ADR-0020).
+konuri에 끼우는 확장. **raw**를 뽑는 쪽의 자리는 **source** 가져오기, **materials** 뽑기, **reference** 세 가지다. 읽고 판단해야 해서 **filter**의 SQL로 못 하는 줄 세우기도 plugin의 일이고, 그 자리는 아직 없다(2026-12-29 주인 결정). **raw**를 받아 보여 주는 쪽(**filter**, 웹)은 plugin이 아니다(ADR-0020).
 _Avoid_: 플러그인, 확장, 애드온, 모듈
 
 ## 옛 말
