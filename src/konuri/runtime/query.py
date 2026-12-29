@@ -58,7 +58,7 @@ def _items(values: Any) -> list[Any]:
 
 
 def _has(values: Any, value: Any) -> int:
-    """has(tags, '벌칙'): 여러 값이 든 열에 그 값이 있으면 1."""
+    """has(people, '별이'): 여러 값이 든 열에 그 값이 있으면 1."""
     return int(value in _items(values))
 
 

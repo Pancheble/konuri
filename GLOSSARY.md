@@ -41,7 +41,7 @@ _Avoid_: 필터, 형식, 뷰, 쿼리, 템플릿
 _Avoid_: 후보, 하이라이트 후보, 픽
 
 **highlight**:
-따로 잘라도 될 **scene**. 망설였다는 표시(`unsure`)가 없는 **candidate**다. **source**를 다 읽은 뒤 **agent**가 전체에 놓고 다시 정한다(ADR-0025). **editor**가 넣어 달라고 하면 표시를 지워 highlight로 만든다. 전에는 **rubric**의 큰 갈래(category) **score**가 2 이상인 것만이었다.
+따로 잘라도 될 **scene**. 망설였다는 표시(`unsure`)가 없는 **candidate**다. **source**를 다 읽은 뒤 **agent**가 전체에 놓고 다시 정한다(ADR-0025). **editor**가 넣어 달라고 하면 표시를 지워 highlight로 만든다.
 _Avoid_: 하이라이트, 클립, 명장면
 
 **group**:
@@ -55,18 +55,6 @@ _Avoid_: 제목, 이름, 헤드라인
 **evidence**:
 **candidate**가 재미있다고 볼 사람의 반응. **chat**, 후원, 소리, **streamer**가 직접 짚은 말, **editor**의 기준이 있다. **runtime**이 그 구간에서 잰 숫자가 같이 붙는다.
 _Avoid_: 근거, 증거, 이유
-
-**tag**:
-**candidate**가 무엇에 대한 **scene**인지 적은 짧은 말(벌칙, 노래, 게임 이름). **agent**가 자유롭게 만들어 붙인다. 어떻게 재미있는지는 **rubric**이 맡는다.
-_Avoid_: 태그, 라벨, 카테고리
-
-**rubric**:
-**candidate**가 어떻게, 얼마나 재미있는지 매기는 기준. 큰 갈래(category: 웃김, 사건, 케미, 이야기) 아래에 작은 항목(item)이 있고, 항목 하나에 파일 하나다. **editor**가 파일을 더하거나 고친다. 새 기준에서는 없어진다(ADR-0025).
-_Avoid_: 채점 기준, 루브릭, 테스크, 평가 지표
-
-**score**:
-**agent**가 **rubric**의 항목마다 **candidate**에 매기는 0~3. 큰 갈래의 score는 작은 항목 가운데 가장 높은 것이다. **runtime**이 잰 숫자와 합치지 않는다. **piece**를 나눠 읽을 때 3점은 다 모은 뒤에 **main agent**가 매긴다. 새 기준에서는 없어진다(ADR-0025).
-_Avoid_: 점수, 스코어, 등급, 순위
 
 **clip**:
 플랫폼에서 시청자나 **streamer**가 방송의 한 구간을 잘라 올린 짧은 영상. konuri가 만드는 것이 아니다. 그 **source**에서 나온 clip은 **candidate**가 **scene**을 얼마나 잡는지 잴 때 정답으로 쓰고, 다른 날 방송의 clip은 **memory**를 채우는 데 쓴다. **scene**이나 **highlight**를 이렇게 부르지 않는다.
@@ -159,9 +147,9 @@ _Avoid_: 플러그인, 확장, 애드온, 모듈
 | 하이라이트 | highlight |
 | 제목 | title |
 | 근거 | evidence |
-| 태그 | tag |
-| 채점 기준 | rubric |
-| 점수 | score |
+| 태그 | tag: candidate에 붙이던 짧은 말. 없앴다(ADR-0025) |
+| 채점 기준 | rubric: score를 매기던 기준. 없앴다(ADR-0025) |
+| 점수 | score: candidate에 매기던 0~3. 없앴다(ADR-0025) |
 | 클립 | clip |
 | 메모리 | memory |
 | 스트리머 메모리 | streamer memory |

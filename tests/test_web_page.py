@@ -464,6 +464,8 @@ def test_filters_while_it_grows(empty: Page, fake: Fake, video: str, tmp_path: P
         rt.write_candidate(sid, cand(f"새 {count}", 1, 1))
         wait_count(page, count)
 
+    # "찾기"를 누른 자리의 마우스가 candidate 줄 위에 남으면, 줄이 늘 때 보는 scene이 바뀐다.
+    page.send("Input.dispatchMouseEvent", type="mouseMoved", x=1, y=1)
     looked = page.text("#name")  # 보고 있는 scene에 그사이 제목이 붙는다
     rt.title_candidates(sid, {looked: "가짜 제목"})
     grows()

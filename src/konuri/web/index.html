@@ -354,7 +354,9 @@ function gist(node) {
   if (node.arr) return [["[…]"]];
   const key = ["name", "text", "summary", "id", "path"].find((k) => child(node, k)?.lit?.startsWith('"'));
   if (!key) return [["{ … }"]];
-  return [[`{ ${JSON.stringify(key)}: `], [child(node, key).lit, true], [node.keys.length > 1 ? ", … }" : " }"]];
+  const group = child(node, "group")?.lit, grouped = group?.startsWith('"');  // candidate에만 있다
+  return [[`{ ${JSON.stringify(key)}: `], [child(node, key).lit, true], ...(grouped ? [[', "group": '], [group, true]] : []),
+    [node.keys.length > (grouped ? 2 : 1) ? ", … }" : " }"]];
 }
 
 // info: {key, d(깊이), tail(쉼표), spot, role}. role은 "root", "candidates", "candidate" 가운데 하나거나 없다.
@@ -1230,7 +1232,7 @@ function kindOf(cond) {
   if (/has$/.test(cond.op)) return "list";
   return typeof cond.value === "boolean" ? "bool" : typeof cond.value === "number" ? "number" : "text";
 }
-// "categories.케미"는 "케미"로 보인다. lines.first처럼 뒤만으로 알 수 없는 것은 그대로 둔다
+// "measures.chatters"는 "chatters"로 보인다. lines.first처럼 뒤만으로 알 수 없는 것은 그대로 둔다
 const short = (column) => column.startsWith("lines.") ? column : column.replace(/^[a-z]+\./, "");
 
 function say(cond) {
@@ -1258,13 +1260,17 @@ function cell(id, text, cls, fill, width) {
   const b = el("button", { className: "cb " + cls, "data-id": id }, el("span", { className: "cut" }, text), icon("down"));
   return [b, menuOn(b, fill, width)];
 }
-const LEAD = ["name", "title", "group", "tags", "people", "categories", "highlight", "start", "rank"];
+const LEAD = ["name", "title", "group", "people", "highlight", "start"];
 function columnItems(pickOne, now, sortable) {
   const rank = (c) => { const i = LEAD.indexOf(c.name.split(".")[0]); return i < 0 ? LEAD.length : i; };
   return cols.filter((c) => !sortable || c.kind !== "list").toSorted((a, b) => rank(a) - rank(b))
     .map((c) => ({ label: short(c.name), sub: c.name === short(c.name) ? "" : c.name.split(".")[0], on: c.name === now, pick: () => pickOne(c.name) }));
 }
-const blank = (column) => { const kind = kindOf({ column, op: "" }); return { column, op: FIRST[kind], value: kind === "list" ? [] : "" }; };
+const valuesOf = (column) => cols.find((c) => c.name === column)?.values;
+const blank = (column) => {
+  const kind = kindOf({ column, op: "" });
+  return { column, op: kind === "text" && valuesOf(column)?.length ? "=" : FIRST[kind], value: kind === "list" ? [] : "" };
+};
 const cross = (name, onclick) => el("button", { className: "sm", "aria-label": name, onclick }, icon("x"));
 
 function valueCell(cond, id) {
@@ -1276,7 +1282,7 @@ function valueCell(cond, id) {
   }
   if (kind === "list") {
     const text = () => cond.value.join(", ") || "값 고르기";
-    const known = cols.find((c) => c.name === cond.column)?.values;
+    const known = valuesOf(cond.column);
     if (known) {
       const [b, m] = cell(id, text(), "val" + (cond.value.length ? "" : " none"), (menu) => {
         const all = [...new Set([...known, ...cond.value])];  // 이 source에 없는 값도 골라 둔 것이면 보인다
@@ -1289,6 +1295,10 @@ function valueCell(cond, id) {
       });
       return [b, m];
     }
+  }
+  if (kind === "text" && /^!?=$/.test(cond.op) && valuesOf(cond.column)?.length) {  // group: 이 source에 있는 이름에서 고른다
+    return cell(id, cond.value || "값 고르기", "val" + (cond.value ? "" : " none"), (m) =>
+      choices(m, [...new Set([...valuesOf(cond.column), cond.value])].filter(Boolean).map((v) => ({ label: v, on: cond.value === v, pick: () => edit(() => cond.value = v, id, false) })), { find: true }));
   }
   const input = el("input", { className: "cb val", type: kind === "number" ? "number" : "text", step: "any", placeholder: "값", "aria-label": "값", "data-id": id,
     value: Array.isArray(cond.value) ? cond.value[0] ?? "" : cond.value });

@@ -45,7 +45,7 @@ def killed_at(monkeypatch: pytest.MonkeyPatch, nth: int, act: Callable[[], objec
 Write = Callable[[Runtime, str], object]
 WRITES: dict[str, tuple[Write, Write]] = {
     "새 후보": (
-        lambda rt, sid: rt.read_rubric(),
+        lambda rt, sid: rt.read_memory_index(sid),
         lambda rt, sid: rt.write_candidate(sid, cand("장면", 1, 2)),
     ),
     "고친 후보": (

@@ -25,7 +25,7 @@
 참·거짓 열의 `!= 0`, `<> 1`처럼 값을 뒤집는 `!=`는 "="로 읽는다(`used != 0`은 `used = 1`과 같다).
 
 "has"와 "not_has"의 값은 여러 개(글의 목록)여도 된다. "has"는 하나라도 있으면, "not_has"는 하나도 없으면 맞는다.
-SQL로는 `(has(tags, 'a') OR has(tags, 'b'))`, `(NOT has(tags, 'a') AND NOT has(tags, 'b'))`이고, 괄호로 묶인 이 모양은
+SQL로는 `(has(people, 'a') OR has(people, 'b'))`, `(NOT has(people, 'a') AND NOT has(people, 'b'))`이고, 괄호로 묶인 이 모양은
 값이 여럿인 조건 하나로 읽는다.
 
 묶음은 겹쳐 쓴다. 조건이 하나뿐인 묶음은 "그리고"와 "또는"이 같은 뜻이라 SQL에서 되돌리면 "and"로 나온다.
@@ -58,27 +58,23 @@ _TOKEN = re.compile(
 
 # 열의 종류(docs/filter.md의 "candidates의 열"). 안에 값이 든 열은 점 앞의 이름으로 정한다.
 _KINDS = {
-    **dict.fromkeys(
-        ("name", "title", "group", "link", "quote", "no_match", "node", "file", "sections"), TEXT
-    ),
-    **dict.fromkeys(("start", "end", "rank", "lines", "categories", "scores", "measures"), NUMBER),
+    **dict.fromkeys(("name", "title", "group", "link", "quote", "node", "file", "sections"), TEXT),
+    **dict.fromkeys(("start", "end", "lines", "measures"), NUMBER),
     **dict.fromkeys(("used", "highlight", "unknown"), BOOL),
-    **dict.fromkeys(("tags", "people", "memory", "candidate_links"), LIST),
+    **dict.fromkeys(("people", "memory", "candidate_links"), LIST),
 }
-_NESTED = ("lines", "categories", "scores", "measures", "sections")
+_NESTED = ("lines", "measures", "sections")
 
 
 def columns(raw: dict[str, Any]) -> list[dict[str, Any]]:
     """source의 raw(raw.json의 내용)에서 filter에 쓸 열과 그 종류(text, number, bool, list)를 알아낸다.
 
-    값이 정해진 열(tags, people, "categories.<큰 갈래>")은 그 source에 있는 값의 목록("values")도 준다.
-    tags는 많은 순, people은 많은 순(같으면 가나다순), 큰 갈래는 작은 값부터다.
+    값이 정해진 열(group, people)은 그 source에 있는 값의 목록("values")도 준다.
+    group은 먼저 나온 순, people은 많은 순(같으면 가나다순)이다.
     """
     found: list[dict[str, Any]] = raw.get("candidates", [])
     inner: dict[str, list[str]] = {
         "lines": ["first", "last"],
-        "categories": [i["category"] for i in raw.get("rubric", [])],
-        "scores": [f"{i['category']}/{i['name']}" for i in raw.get("rubric", [])],
         "measures": [],
         "sections": [],
     }
@@ -88,24 +84,18 @@ def columns(raw: dict[str, Any]) -> list[dict[str, Any]]:
         inner[key] = list(dict.fromkeys(names))
 
     people = Counter(p for c in found for p in c.get("people", []))
+    values = {
+        "group": list(dict.fromkeys(g for c in found if (g := c.get("group")))),
+        "people": sorted(people, key=lambda p: (-people[p], p)),
+    }
     out: list[dict[str, Any]] = []
     for key, kind in _KINDS.items():
         if key not in _NESTED:
-            out.append({"name": key, "kind": kind})
-    for key in ("tags", "people"):
-        values = (
-            list(raw.get("tags", {}))
-            if key == "tags"
-            else sorted(people, key=lambda p: (-people[p], p))
-        )
-        next(c for c in out if c["name"] == key)["values"] = values
+            more = {"values": values[key]} if key in values else {}
+            out.append({"name": key, "kind": kind, **more})
     for key in _NESTED:
         for name in inner[key]:
-            column: dict[str, Any] = {"name": f"{key}.{name}", "kind": _KINDS[key]}
-            if key == "categories":
-                scores = {_inner(c, key).get(name) for c in found}
-                column["values"] = sorted(v for v in scores if v is not None)
-            out.append(column)
+            out.append({"name": f"{key}.{name}", "kind": _KINDS[key]})
     return out
 
 

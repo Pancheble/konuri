@@ -24,7 +24,7 @@ def test_contract_types_build_a_candidate() -> None:
     candidate = Candidate("인사", node.lines, "## 무슨 일\n인사", quote="안녕하세요")
     assert piece.lines[0].uncertain is False
     assert candidate.lines == LineRange(1, 1)
-    assert (candidate.scores, candidate.rank, candidate.used) == ({}, None, None)
+    assert (candidate.group, candidate.unsure, candidate.used) == (None, False, None)
 
 
 def test_line_range_rejects_backwards() -> None:
@@ -51,7 +51,7 @@ def test_workspace_layout(tmp_path: Path) -> None:
 def test_unbuilt_actions_say_not_yet(tmp_path: Path) -> None:
     runtime = Runtime(tmp_path)
     actions = [m for n, m in inspect.getmembers(runtime, inspect.ismethod) if not n.startswith("_")]
-    assert len(actions) == 47
+    assert len(actions) == 43
     built = {
         "look",
         "add_source",
@@ -74,18 +74,14 @@ def test_unbuilt_actions_say_not_yet(tmp_path: Path) -> None:
         "write_memory",
         "delete_memory",
         "promote_memory",
-        "read_rubric",
         "write_candidate",
         "read_candidate",
         "delete_candidate",
         "list_candidates",
-        "rank_candidates",
-        "read_tags",
         "read_clips",
         "claim_piece",
         "add_memory",
         "merge_memory",
-        "score_candidates",
         "accept_candidates",
         "sift_candidates",
         "title_candidates",

@@ -10,7 +10,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-CONTRACT_VERSION = 8
+CONTRACT_VERSION = 9
 """공개 인터페이스(타입, 도구, 작업 폴더 파일)의 모양이 바뀔 때마다 올리는 숫자. 1단계(v0.2.0)까지는 상수가 없었고 1로 친다.
 
 2: 후보에 나오는 사람(`Candidate.people`)이 더해졌다.
@@ -32,6 +32,10 @@ CONTRACT_VERSION = 8
    `Runtime.list_candidates`는 시작 순이고 group으로 거르며 나눠 받는다(item, min_score, by가 빠졌다).
    `Progress`에서 `highlights`와 `ranked`가 빠지고 `grouped`, `titled`, `sifted`가 들어왔다. MCP 도구에서 read_rubric, score_candidates,
    rank_candidates가 빠졌다. raw와 filter의 점수 열은 그대로 있다.
+9: 점수와 태그가 빠졌다(ADR-0025). candidate와 raw와 filter의 표에서 `tags`, `scores`, `categories`, `no_match`, `rank`가, raw의 맨 위에서
+   `tags`와 `rubric`이 빠졌다. candidate 파일의 머리에 적혀 있던 `tags`, `scores`, `no_match`, `rank`는 읽지 않지만 고쳐 써도 지우지 않는다.
+   없어진 열을 부르는 filter는 돌지 않고 대신 쓸 것을 알린다. `Runtime.read_rubric`, `score_candidates`, `rank_candidates`, `read_tags`,
+   `RubricItem`, `TagCount`, `list_candidates`의 tag, 작업 폴더의 templates/rubric/이 빠졌다(있던 폴더는 그대로 둔다).
 """
 
 
@@ -275,19 +279,12 @@ class Candidate:
     """후보: 쓸 만할 수 있다고 따로 적어 둔 장면. 하나에 마크다운 파일 하나다(ADR-0012).
 
     body는 후보 템플릿에 있는 칸(`## 칸 이름`)을 다 채운다. 까닭을 못 대면 그 칸에 "모름"이라고 적는다.
-    에이전트는 줄 번호로 쓰고, rank부터 아래는 런타임이 채운다(쓸 때 넘긴 값은 보지 않는다).
-    scores와 no_match는 전에 찾은 후보에만 있는 옛 칸이라 비워 둔다.
+    에이전트는 줄 번호로 쓰고, sifted부터 아래는 런타임이 채운다(쓸 때 넘긴 값은 보지 않는다).
     """
 
     name: str
     lines: LineRange
     body: str
-    tags: list[str] = field(default_factory=list[str])
-    """무엇에 대한 장면인지 적은 짧은 말(벌칙, 노래, 게임 이름). 자유롭게 붙인다."""
-    scores: dict[str, int] = field(default_factory=dict[str, int])
-    """옛 칸: 채점 기준 항목("큰 갈래/항목", 예: "웃김/수위")마다 0~3. 새로 찾을 때는 적지 않는다(ADR-0025)."""
-    no_match: str | None = None
-    """옛 칸: 맞는 채점 기준 항목이 없을 때 그 말."""
     quote: str | None = None
     """인용한 말. 런타임이 줄 범위의 원문에 있는지 맞춰 본다."""
     people: list[str] = field(default_factory=list[str])
@@ -302,8 +299,6 @@ class Candidate:
     """
     sifted: bool = False
     """하이라이트인지 다 정했으면 True: 방송 전체에 놓고 걸렀거나 편집자가 받아들였다. 거르기가 다시 돌리지 않는다."""
-    rank: int | None = None
-    """둘씩 견줘 정한 위쪽 순서(1이 맨 위). 옛 칸이고 새로 찾을 때는 남기지 않는다. `Runtime.rank_candidates`로만 바뀐다."""
     used: bool | None = None
     """편집자의 판정: 최종 편집에 썼으면 True, 뺐으면 False. `Runtime.mark_used`로만 바뀐다."""
     title: str | None = None
@@ -314,10 +309,8 @@ class Candidate:
     end: float | None = None
     link: str | None = None
     """원고의 그 시각으로 가는 링크(플랫폼 주소일 때)."""
-    categories: dict[str, int] = field(default_factory=dict[str, int])
-    """큰 갈래의 점수: 그 갈래의 작은 항목 가운데 가장 높은 것. 임시 항목("임시/...")은 넣지 않는다."""
     measures: dict[str, float | None] = field(default_factory=dict[str, float | None])
-    """런타임이 구간에서 잰 숫자. 점수와 합치지 않는다. 재료에 없는 것은 None.
+    """런타임이 구간에서 잰 숫자. 재료에 없는 것은 None.
 
     chatters(30초 창에서 채팅을 올린 사람 수의 최대), chat_surge(그 사람 수가 근처 평소의 몇 배인지, 최대),
     donations(후원 건수의 합), donation_amount(후원 크기의 합), loudness(가장 큰 1초의 크기, dBFS),
@@ -358,25 +351,6 @@ class FilteredFile:
     """남은 candidate 수."""
     total: int
     """거르기 전 candidate 수."""
-
-
-@dataclass(frozen=True)
-class RubricItem:
-    """채점 기준의 작은 항목 하나. 큰 갈래 폴더 아래 파일 하나다(예: 웃김/수위.md)."""
-
-    category: str
-    name: str
-    text: str
-    """항목의 뜻과 0~3 단계마다 한 문장. 파일 그대로. 후보의 scores에는 "큰 갈래/항목"으로 쓴다."""
-
-
-@dataclass(frozen=True)
-class TagCount:
-    """태그 하나와 그 개수: 이 원고, 같은 스트리머의 지난 원고."""
-
-    tag: str
-    here: int
-    past: int
 
 
 @dataclass(frozen=True)

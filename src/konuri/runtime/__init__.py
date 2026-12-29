@@ -15,7 +15,6 @@ import re
 import threading
 import time
 import wave
-from collections import Counter
 from datetime import UTC, datetime
 from itertools import takewhile
 from collections.abc import Callable, Collection, Generator, Iterable, Sequence
@@ -42,7 +41,6 @@ from konuri.contract import (
     QueryResult,
     RawFile,
     Reading,
-    RubricItem,
     SearchResult,
     Source,
     SourceKind,
@@ -51,7 +49,6 @@ from konuri.contract import (
     MemoryKind,
     MemoryPlace,
     SummaryNode,
-    TagCount,
     TranscriptLine,
 )
 from konuri.contract.plugins import (
@@ -105,8 +102,6 @@ READY_MARGIN = NEARBY
 """
 PIECE_WAIT = 300.0
 """read_piece가 준비되지 않은 조각을 기다리는 가장 긴 시간(초). 넘으면 다시 부르라고 알려 준다."""
-TEMPORARY = "임시"
-"""편집자가 말로만 한 기준을 그 자리에서 채점하는 임시 항목의 큰 갈래. 채점 기준에 파일이 없어도 받는다."""
 
 
 class _ClipsFetch(threading.Thread):
@@ -174,7 +169,6 @@ class Runtime:
         for kind in MemoryKind:  # 편집자가 고칠 수 있게 기본 템플릿을 미리 넣어 둔다.
             self._template(kind)
         self._candidate_template()
-        self.read_rubric()
 
     # 원고와 작업
 
@@ -598,7 +592,7 @@ class Runtime:
     def write_raw(self, source_id: str) -> RawFile:
         """raw 만들기: 원고 하나에서 찾은 것을 빠짐없이 JSON 파일 하나(원고 폴더의 raw.json)로 둔다(ADR-0018, ADR-0019).
 
-        후보 전부(시작 시각 순), 채점 기준, 요약 나무, 메모리 문서 전부가 들어간다. 원고 폴더에
+        후보 전부(시작 시각 순), 요약 나무, 메모리 문서 전부가 들어간다. 원고 폴더에
         이미 있는 파일(받아쓰기, 채팅, 30초 창, 지난 클립, 캡처, 소리)은 베끼지 않고 가리킨다: 후보마다 구간에 든
         줄을 파일의 줄 번호 범위로 적는다. 모양은 docs/raw.md에 있다. 모델을 부르지 않는다.
         부를 때마다 통째로 다시 쓴다(사람이 열어 보게 들여쓴다). 고칠 것은 후보 파일에서 고친다.
@@ -661,18 +655,13 @@ class Runtime:
                 "start": c.start,
                 "end": c.end,
                 "link": c.link,
-                "tags": c.tags,
-                "scores": c.scores,
-                "no_match": c.no_match,
                 "quote": c.quote,
                 "people": c.people,
-                "rank": c.rank,
                 "used": c.used,
                 "file": self.workspace.candidate_path(source_id, c.name)
                 .relative_to(folder)
                 .as_posix(),
                 "sections": {k: body.get(k, "").strip() for k in sections},
-                "categories": c.categories,
                 "highlight": not c.unsure,
                 "unknown": _unknown(c),
                 "measures": c.measures,
@@ -706,7 +695,6 @@ class Runtime:
             for p in (folder / CAPTURES_DIR).glob("*.png")
             if re.fullmatch(r"\d+-\d+-\d+", p.stem)
         )
-        tags = Counter(t for c in found for t in c.tags)
         raw = {
             "version": CONTRACT_VERSION,
             "made_at": datetime.now(UTC).isoformat(timespec="seconds"),
@@ -719,8 +707,6 @@ class Runtime:
                 "highlights": sum(not c.unsure for c in found),
                 "unknown": sum(_unknown(c) for c in found),
             },
-            "tags": dict(sorted(tags.items(), key=lambda x: (-x[1], x[0]))),
-            "rubric": [_rubric_entry(i) for i in self.read_rubric()],
             "flow": {
                 "top": [n.id for n in self.descend(source_id)],
                 "nodes": [when(n) for n in nodes],
@@ -753,18 +739,19 @@ class Runtime:
     def write_filter(self, name: str, sql: str) -> Path:
         """filter 저장하기: SQL SELECT 문 하나를 작업 폴더의 filters/<name>.sql로 둔다. 같은 이름이면 덮어쓴다.
 
-        editor가 말로 한 것("벌칙만, 시각이랑 인용만")을 SQL로 적는다. 어떤 candidate를 받을지는 WHERE,
+        editor가 말로 한 것("별이 나오는 것만, 시각이랑 인용만")을 SQL로 적는다. 어떤 candidate를 받을지는 WHERE,
         어떤 key를 받을지는 SELECT 뒤의 이름, 순서는 ORDER BY다. 표는 candidates(candidate 하나에 한 줄)이고
         그 source의 chat, transcript, measures 표도 같이 쓸 수 있다(query와 같다).
-        - 열 이름은 raw의 candidate key 이름이다: name, title, "group", start, "end", link, quote, rank, used, highlight, unknown,
-          node, file, no_match. 참·거짓은 1과 0, 없는 값은 NULL이다(used IS NULL은 판정 없음).
-        - 안에 값이 든 key는 점으로 이은 이름을 큰따옴표로 감싼다: "categories.케미", "scores.웃김/수위",
-          "measures.chat_surge", "sections.왜 재미있나", "lines.first". 그 칸이 없는 candidate는 NULL이다.
-        - 여러 값이 든 key(tags, people, memory, candidate_links)는 has(tags, '벌칙')으로 값이 있는지,
+        - 열 이름은 raw의 candidate key 이름이다: name, title, "group", start, "end", link, quote, used, highlight, unknown,
+          node, file. 참·거짓은 1과 0, 없는 값은 NULL이다(used IS NULL은 판정 없음).
+        - 안에 값이 든 key는 점으로 이은 이름을 큰따옴표로 감싼다: "measures.chat_surge",
+          "sections.왜 재미있나", "lines.first". 그 칸이 없는 candidate는 NULL이다.
+        - 여러 값이 든 key(people, memory, candidate_links)는 has(people, '별이')로 값이 있는지,
           is_empty(people)로 비었는지 묻는다(NOT을 붙이면 반대). is_empty는 빈 글과 NULL에도 쓴다.
+        - 무엇에 대한 장면인지("벌칙만")는 "group", title, "sections.무슨 일"의 글에서 LIKE로 찾는다. group 이름은 원고마다 다르다.
         - 글: = , != , LIKE '%말%'(들어 있다), LIKE '말%'(시작한다), LIKE '%말'(끝난다).
         예: SELECT name, start, "end", link, quote FROM candidates
-            WHERE has(tags, '벌칙') AND NOT is_empty(people) ORDER BY start
+            WHERE has(people, '별이') AND highlight = 1 ORDER BY start
         이름에 /, \\, ..는 쓸 수 없다. 저장할 때 SQL을 돌려 보지는 않으니 run_filter로 돌려 확인한다.
         """
         path = self.workspace.filter_path(name)
@@ -810,7 +797,7 @@ class Runtime:
 
         raw부터 다시 만들어(raw.json도 다시 쓴다) 거르므로, candidate를 고치거나 판정을 남긴 뒤 write_raw를 따로
         부르지 않아도 된다. 부를 때마다 통째로 다시 쓴다. 돌려주는 것은 파일의 자리와 개수뿐이다.
-        SQL이 틀렸으면 무엇이 틀렸는지 알려 주니 write_filter로 고쳐 다시 돌린다.
+        SQL이 틀렸거나 없어진 열을 부르면 무엇이 틀렸는지 알려 주니 write_filter로 고쳐 다시 돌린다.
         """
         sql = self.read_filter(name)
         path = self.workspace.filtered_path(source_id, name)
@@ -841,11 +828,9 @@ class Runtime:
 
     def _filter(self, source_id: str, raw: dict[str, Any], sql: str) -> Filtered:
         found: list[dict[str, Any]] = raw["candidates"]
-        # 점으로 이은 열은 rubric과 candidate 템플릿에서 정한다. candidate가 하나도 없어도 filter가 돈다.
+        # 점으로 이은 열은 잰 숫자와 candidate 템플릿에서 정한다. candidate가 하나도 없어도 filter가 돈다.
         known = {
             "lines": ["first", "last"],
-            "categories": [i["category"] for i in raw["rubric"]],
-            "scores": [f"{i['category']}/{i['name']}" for i in raw["rubric"]],
             "measures": list(_measures([], 0.0, 0.0)),
             "sections": list(_sections(self._candidate_template())),
         }
@@ -863,14 +848,17 @@ class Runtime:
             return [*plain, *(c[k].get(x) for k, v in inner.items() for x in v)]
 
         folder = self.workspace.source_dir(source_id)
-        got = query(
-            self._transcript(source_id),
-            folder / CHAT_FILE,
-            folder / MEASURES_FILE,
-            sql,
-            None,
-            {"candidates": (columns, [row(c) for c in found])},
-        )
+        try:
+            got = query(
+                self._transcript(source_id),
+                folder / CHAT_FILE,
+                folder / MEASURES_FILE,
+                sql,
+                None,
+                {"candidates": (columns, [row(c) for c in found])},
+            )
+        except ValueError as e:
+            raise ValueError(_explain_dropped(str(e))) from e
         return Filtered([_unfold(got.columns, r) for r in got.rows], len(found))
 
     def read_progress(self, source_id: str) -> Progress:
@@ -1220,26 +1208,7 @@ class Runtime:
             _write_text(path, MEMORY_TEMPLATES[kind])
         return path.read_text(encoding="utf-8")
 
-    # 후보와 채점(ADR-0012)
-
-    def read_rubric(self) -> list[RubricItem]:
-        """채점 기준 읽기: 큰 갈래 폴더 아래 작은 항목마다 파일 하나(뜻과 0~3 단계마다 한 문장).
-
-        작업 폴더 templates/rubric/에 없으면 기본 파일을 넣어 주고, 그 뒤로는 편집자가 더하거나 고친 것을 따른다.
-        후보의 scores에는 "큰 갈래/항목"(예: "웃김/수위")으로 쓴다. 맞는 항목이 없으면 새로 만들지 않는다.
-        """
-        folder = self.workspace.rubric_dir()
-        if not folder.exists():
-            for category, items in RUBRIC.items():
-                for name, (meaning, levels) in items.items():
-                    path = folder / category / f"{name}.md"
-                    path.parent.mkdir(parents=True, exist_ok=True)
-                    _write_text(path, _rubric_text(name, meaning, levels))
-        items = [
-            RubricItem(p.parent.name, p.stem, p.read_text(encoding="utf-8"))
-            for p in folder.glob("*/*.md")
-        ]
-        return sorted(items, key=lambda i: (i.category, i.name))
+    # 후보(ADR-0012, ADR-0025)
 
     def write_candidate(self, source_id: str, candidate: Candidate, reader: str = "") -> Candidate:
         """후보 쓰기(새로 쓰거나 고치기). 이름이 같은 후보를 통째로 바꾼다. 줄 번호로만 가리킨다.
@@ -1287,16 +1256,10 @@ class Runtime:
                 )
             self._guard(path, "read_candidate", reader)
             # 제목과 group도 여기서 바뀌지 않는다. 도구 설명은 찾는 동안 읽히니 거기에는 적지 않는다(ADR-0012).
-            if kept and not candidate.scores and candidate.no_match is None:
-                # 새 절차는 점수를 적지 않는다. 전에 찾은 후보를 고쳐 써도 적혀 있던 점수를 지우지 않는다(PRD 0007).
-                candidate = dataclasses.replace(
-                    candidate, scores=kept.scores, no_match=kept.no_match
-                )
             candidate = dataclasses.replace(
                 candidate,
                 unsure=kept.unsure if kept else candidate.unsure,
                 sifted=kept.sifted if kept else False,
-                rank=kept.rank if kept else None,
                 used=kept.used if kept else None,
                 title=kept.title if kept else None,
                 group=kept.group if kept else None,
@@ -1306,14 +1269,15 @@ class Runtime:
     def _save_candidate(
         self, source_id: str, candidate: Candidate, seen: bool, reader: str = ""
     ) -> Candidate:
-        """후보 파일을 쓴다. seen이 False면(순서, 판정, 점수만 바꿀 때) 편집자가 고쳐 둔 파일은 읽지 않은 채로 둔다.
+        """후보 파일을 쓴다. seen이 False면(제목, group, 판정처럼 칸 하나만 바꿀 때) 편집자가 고쳐 둔 파일은 읽지 않은 채로 둔다.
 
         읽은 표시는 reader의 것만 고친다. 다른 reader는 다시 읽어야 이 후보를 고쳐 쓸 수 있다.
+        파일에 적혀 있던 옛 칸(_OLD_HEAD)은 그대로 옮겨 적는다.
         """
         path = self.workspace.candidate_path(source_id, candidate.name)
         clean = seen or not path.exists()
         filled = self._filled(source_id, candidate)[0]
-        text = _render_candidate(filled)
+        text = _render_candidate(filled, _old_head(path))
         path.parent.mkdir(parents=True, exist_ok=True)
         if clean:
             _write_seen(path, text, reader)
@@ -1360,68 +1324,20 @@ class Runtime:
     def list_candidates(
         self,
         source_id: str,
-        tag: str | None = None,
         group: str | None = None,
         first: int = 1,
         count: int | None = None,
     ) -> list[Candidate]:
-        """후보 목록: 원고에 나온 순서(시작 줄)대로. tag나 group을 주면 그것이 붙은 후보만 준다.
+        """후보 목록: 원고에 나온 순서(시작 줄)대로. group을 주면 거기에 든 후보만 준다.
 
         first번째(1부터)부터 count개를 준다. count를 안 주면 끝까지 다 준다. 후보가 많으면 나눠 받는다.
         머리가 깨진 후보 파일은 건너뛴다(read_progress의 broken과 raw의 broken에 나온다).
         """
         if first < 1 or (count is not None and count < 1):
             raise ValueError(f"first와 count는 1부터예요: {first}, {count}")
-        found = [
-            c
-            for c in self._filled(source_id)
-            if (tag is None or tag in c.tags) and (group is None or c.group == group)
-        ]
+        found = [c for c in self._filled(source_id) if group is None or c.group == group]
         found.sort(key=lambda c: (c.lines.first, c.lines.last, c.name))
         return found[first - 1 : None if count is None else first - 1 + count]
-
-    def rank_candidates(self, source_id: str, names: list[str]) -> None:
-        """위쪽 순서 남기기: 둘씩 견줘 정한 순서대로 후보 이름을 넘긴다(맨 위가 처음).
-
-        부를 때마다 통째로 바꾼다. 넘기지 않은 후보의 순서는 지워지니, 항목마다 견준 것을 한 줄로 합쳐 넘긴다.
-        새 절차는 쓰지 않는다(ADR-0025). 점수와 순서를 빼는 #195에서 같이 없앤다.
-        """
-        with self._candidates_locked(source_id):
-            found = {c.name: c for c in self._candidates(source_id)}
-            missing = sorted(set(names) - set(found))
-            if missing or len(set(names)) != len(names):
-                raise ValueError(
-                    "순서를 남기지 않았어요. 이름은 한 번씩만, 있는 후보로 써 주세요"
-                    + (f"(없는 후보: {', '.join(missing)})" if missing else "(겹친 이름이 있어요)")
-                )
-            ranks = {name: n for n, name in enumerate(names, 1)}
-            for c in found.values():
-                if c.rank != ranks.get(c.name):
-                    self._save_candidate(
-                        source_id, dataclasses.replace(c, rank=ranks.get(c.name)), False
-                    )
-
-    def score_candidates(self, source_id: str, scores: dict[str, dict[str, int]]) -> None:
-        """점수만 고치기: 후보 이름마다 고칠 항목과 점수(0~3)를 넘긴다. 본문은 다시 쓰지 않는다.
-
-        넘긴 항목만 바뀌고 그 후보의 다른 항목은 그대로다. "맞는 항목 없음"으로 둔 후보에 점수를 주면 그 말은 지운다.
-        새 절차는 쓰지 않는다(ADR-0025). 점수를 빼는 #195에서 같이 없앤다.
-        하나라도 틀리면(없는 후보, 채점 기준에 없는 항목) 아무것도 바꾸지 않고 틀린 것을 모두 알려 준다.
-        """
-        with self._candidates_locked(source_id):
-            found = {c.name: c for c in self._candidates(source_id)}
-            errors = [f"없는 후보예요: {name}" for name in sorted(set(scores) - set(found))]
-            changed: list[Candidate] = []
-            for name, new in scores.items():
-                if name in found and new:
-                    c = found[name]
-                    c = dataclasses.replace(c, scores={**c.scores, **new}, no_match=None)
-                    errors += [f"{name}: {e}" for e in self._check_candidate(c)]
-                    changed.append(c)
-            if errors:
-                raise ValueError("점수를 고치지 않았어요. 고칠 것:\n" + "\n".join(errors))
-            for c in changed:
-                self._save_candidate(source_id, c, False)
 
     def title_candidates(self, source_id: str, titles: dict[str, str]) -> None:
         """title 칸만 적기: 후보 이름마다 title을 넘긴다. 이름과 본문은 바뀌지 않고, 넘기지 않은 후보는 그대로다.
@@ -1519,23 +1435,6 @@ class Runtime:
     def _candidates_locked(self, source_id: str) -> contextlib.AbstractContextManager[None]:
         return _locked(self.workspace.candidate_path(source_id, "_").parent)
 
-    def read_tags(self, source_id: str) -> list[TagCount]:
-        """태그 목록: 이 원고와 같은 스트리머의 지난 원고에서 쓴 태그와 개수. 많이 쓴 순이다.
-
-        태그를 붙이기 전에 보고, 있는 태그를 다시 쓴다.
-        """
-        here = [t for c in self._candidates(source_id) for t in c.tags]
-        past: list[str] = []
-        streamer = self.read_source(source_id).streamer
-        folders = (self.workspace.root / "sources").glob("*")
-        for folder in folders if streamer else ():
-            if folder.name == source_id or not (folder / SOURCE_FILE).exists():
-                continue
-            if _read_json(folder / SOURCE_FILE).get("streamer") == streamer:
-                past += [t for c in self._candidates(folder.name) for t in c.tags]
-        counts = [TagCount(t, here.count(t), past.count(t)) for t in {*here, *past}]
-        return sorted(counts, key=lambda x: (-x.here - x.past, x.tag))
-
     def _candidate_files(self, source_id: str) -> tuple[list[Candidate], list[str]]:
         """원고의 후보 파일을 그대로 읽는다(런타임이 채우는 칸은 비어 있다). 머리가 깨진 파일은 이름만 모은다."""
         found: list[Candidate] = []
@@ -1563,26 +1462,8 @@ class Runtime:
         # 읽은 표시 파일(<이름>.md.seen…)과 이름이 겹치면 지울 때 남의 후보가 같이 지워진다
         if ".md.seen" in c.name:
             errors.append(f"이름에 '.md.seen'을 넣지 마세요(읽은 표시 파일과 겹쳐요): {c.name!r}")
-        for t in c.tags:
-            if not t.strip() or "," in t or "\n" in t:
-                errors.append(f"태그는 비우지 말고 쉼표 없이 한 줄로 써 주세요: {t!r}")
-        for what, value in [("맞는 항목 없음", c.no_match), ("인용", c.quote)]:
-            if value is not None and (not value.strip() or "\n" in value):
-                errors.append(f"{what}은 비우지 말고 한 줄로 써 주세요: {value!r}")
-        if c.no_match is not None and _categories(c.scores):
-            errors.append("맞는 항목 없음을 적었으면 채점 기준의 점수를 비워 주세요")
-        rubric = {f"{i.category}/{i.name}" for i in self.read_rubric()}
-        for key, value in c.scores.items():
-            temporary = key.startswith(TEMPORARY + "/") and key != TEMPORARY + "/"
-            if key not in rubric and not temporary:
-                errors.append(
-                    f"채점 기준에 없는 항목이에요: {key}. 있는 항목은 read_rubric으로 봐요. "
-                    f'편집자가 말로만 한 기준은 "{TEMPORARY}/이름"으로 적어요'
-                )
-            if "," in key or "=" in key or "\n" in key:
-                errors.append(f"항목 이름에 쉼표, =, 줄바꿈을 쓸 수 없어요: {key!r}")
-            if type(value) is not int or not 0 <= value <= 3:
-                errors.append(f"점수는 0~3이에요: {key} {value}")
+        if c.quote is not None and (not c.quote.strip() or "\n" in c.quote):
+            errors.append(f"인용은 비우지 말고 한 줄로 써 주세요: {c.quote!r}")
         sections = _sections(c.body)
         for name in _sections(self._candidate_template()):
             if not sections.get(name, "").strip():
@@ -1598,7 +1479,7 @@ class Runtime:
         return path.read_text(encoding="utf-8")
 
     def _filled(self, source_id: str, only: Candidate | None = None) -> list[Candidate]:
-        """런타임이 채우는 칸을 채운다: 시각, 링크, 큰 갈래의 점수, 잰 숫자, 없는 연결. only를 안 주면 후보 전부."""
+        """런타임이 채우는 칸을 채운다: 시각, 링크, 잰 숫자, 없는 연결. only를 안 주면 후보 전부."""
         every = self._candidates(source_id)
         lines = self._transcript(source_id)
         source = self.read_source(source_id)
@@ -1620,7 +1501,6 @@ class Runtime:
                 start=start,
                 end=end,
                 link=link,
-                categories=_categories(c.scores),
                 measures=measures,
                 missing_links=sorted(_links(c.body) - known),
             )
@@ -1993,135 +1873,6 @@ CANDIDATE_TEMPLATE = """# 후보: 이 구간을 쓸 만할 수 있는 장면으�
 근거(채팅, 후원, 소리, 스트리머가 짚음, 편집자 기준), 앞뒤(같이 봐야 하는 곳: 복선, 다른 후보).
 """
 
-RUBRIC: dict[str, dict[str, tuple[str, tuple[str, str, str, str]]]] = {
-    "웃김": {
-        "리액션·귀여움": (
-            "무언가에 크게 반응하거나 귀엽게 구는 모습 자체가 웃긴 장면",
-            (
-                "이 면이 없다.",
-                "반응이 조금 있지만 앞뒤를 같이 봐야 웃긴다.",
-                "반응만으로 따로 잘라도 웃기거나 귀엽다.",
-                "이 방송에서 손꼽히는 반응이다. 채팅이 확 몰린다.",
-            ),
-        ),
-        "밈·유행어·콜백": (
-            "그 채널에서 쌓인 말이나 앞에 나온 말을 다시 꺼내 웃기는 장면",
-            (
-                "이 면이 없다.",
-                "익숙한 말이 나오지만 모르면 안 웃길 수 있다.",
-                "밈을 모르는 사람도 웃을 만큼 맥락이 드러난다.",
-                "새 밈이 태어나거나 오래된 밈이 터지는 순간이다.",
-            ),
-        ),
-        "상황극·연기·성대모사": (
-            "역할을 맡아 연기하거나 누군가를 흉내 내고 노래를 개사·랩하는 장면",
-            (
-                "이 면이 없다.",
-                "잠깐 흉내를 내지만 짧고 가볍다.",
-                "연기나 흉내가 이어져 따로 잘라도 웃긴다.",
-                "완성도가 높아 다시 돌려 볼 만하다.",
-            ),
-        ),
-        "수위": (
-            "아슬아슬하거나 선을 넘는 말과 행동이 웃긴 장면",
-            (
-                "이 면이 없다.",
-                "살짝 아슬아슬한 말이 지나간다.",
-                "선을 넘는 말이나 행동이 분명하고 웃음이 된다.",
-                "이 방송에서 손꼽히게 아슬아슬하고 채팅이 터진다.",
-            ),
-        ),
-        "놀림·혼나기": (
-            "누군가를 놀리거나 혼나는 모습, 말싸움에서 이기는 장면",
-            (
-                "이 면이 없다.",
-                "가볍게 놀리거나 한마디 듣는다.",
-                "놀림이나 혼나는 흐름이 이어져 따로 잘라도 웃기다.",
-                "말싸움을 압도하거나 여럿이 몰아가 장면이 손꼽힌다.",
-            ),
-        ),
-    },
-    "사건": {
-        "게임 명장면·대참사": (
-            "게임에서 잘하거나 극적으로 이기는 장면, 크게 망하거나 어이없이 지는 장면",
-            (
-                "이 면이 없다.",
-                "게임에서 작은 일이 있었지만 평범하다.",
-                "잘하거나 망한 순간이 분명해 따로 잘라도 된다.",
-                "이 방송에서 손꼽히는 플레이나 참사다.",
-            ),
-        ),
-        "공지·발표·모집": (
-            "앞으로의 계획, 모집, 데뷔, 방종 같은 소식을 알리는 장면",
-            (
-                "이 면이 없다.",
-                "소식을 지나가듯 말한다.",
-                "소식이 분명하게 전해져 따로 잘라도 된다.",
-                "큰 소식이라 시청자 반응이 크게 터진다.",
-            ),
-        ),
-        "폭로·논란·사과": (
-            "유출, 고소, 사과, 회사 얘기처럼 방송 밖에서도 말이 될 만한 일을 다루는 장면",
-            (
-                "이 면이 없다.",
-                "논란이나 회사 얘기가 살짝 비친다.",
-                "일의 내용과 입장이 분명해 따로 잘라도 된다.",
-                "큰 논란이거나 사과라 이 방송의 핵심이다.",
-            ),
-        ),
-        "방송 사고·버그": (
-            "마이크, 화면, 알람 같은 방송 자체가 꼬이는 장면",
-            (
-                "이 면이 없다.",
-                "작은 문제가 생겼다가 바로 고쳐진다.",
-                "사고가 분명해 따로 잘라도 된다.",
-                "방송이 크게 꼬여 이 방송에서 손꼽힌다.",
-            ),
-        ),
-    },
-    "케미": {
-        "합방 티키타카": (
-            "같이 하는 사람과 말을 주고받는 재미가 있는 장면",
-            (
-                "이 면이 없다.",
-                "주고받지만 평범한 대화다.",
-                "주고받는 호흡이 좋아 따로 잘라도 된다.",
-                "둘의 관계가 드러나 이 방송에서 손꼽힌다.",
-            ),
-        ),
-        "같이 보기·반응": (
-            "영상이나 무대를 같이 보며 시청자나 출연자와 반응을 나누는 장면",
-            (
-                "이 면이 없다.",
-                "같이 보지만 반응이 평범하다.",
-                "반응과 대화가 살아 있어 따로 잘라도 된다.",
-                "함께 보는 즐거움이 크게 느껴져 손꼽힌다.",
-            ),
-        ),
-    },
-    "이야기": {
-        "썰·경험담": (
-            "겪은 일이나 사연을 풀어 들려주는 장면",
-            (
-                "이 면이 없다.",
-                "이야기가 조각으로만 나온다.",
-                "이야기에 시작과 끝이 있어 따로 잘라도 된다.",
-                "이야기가 잘 풀려 이 방송에서 손꼽힌다.",
-            ),
-        ),
-        "노래·감동": (
-            "노래나 공연, 진심 어린 말로 보는 사람이 뭉클해지는 장면",
-            (
-                "이 면이 없다.",
-                "노래나 진심이 잠깐 나온다.",
-                "한 곡이나 한 번의 이야기가 이어져 따로 잘라도 된다.",
-                "보는 사람이 크게 뭉클해져 손꼽힌다.",
-            ),
-        ),
-    },
-}
-"""기본 채점 기준: 큰 갈래 넷과 작은 항목. 항목마다 (뜻, 0~3 단계의 문장 넷). 실제 클립을 묶어 만들었다(#55, docs/bench/rubric.md)."""
-
 _FILTER_KEYS = (
     "name",
     "title",
@@ -2130,16 +1881,11 @@ _FILTER_KEYS = (
     "start",
     "end",
     "link",
-    "tags",
-    "scores",
-    "no_match",
     "quote",
     "people",
-    "rank",
     "used",
     "file",
     "sections",
-    "categories",
     "highlight",
     "unknown",
     "measures",
@@ -2151,11 +1897,35 @@ _FILTER_KEYS = (
     "candidate_links",
 )
 """filter의 candidates 표에 그대로 올리는 raw의 candidate key. 목록과 묶음은 JSON 글로 올린다."""
-_NESTED = ("lines", "categories", "scores", "measures", "sections")
-"""안에 값이 든 key. "categories.케미"처럼 점으로 이은 열로도 닿는다."""
-_LISTS = ("tags", "people", "memory", "candidate_links", "transcript", "windows", "chat")
-"""여러 값이 든 key. has(tags, '벌칙')과 is_empty(people)로 묻는다."""
+_NESTED = ("lines", "measures", "sections")
+"""안에 값이 든 key. "measures.chatters"처럼 점으로 이은 열로도 닿는다."""
+_LISTS = ("people", "memory", "candidate_links", "transcript", "windows", "chat")
+"""여러 값이 든 key. has(people, '별이')와 is_empty(people)로 묻는다."""
 _BOOLS = ("used", "highlight", "unknown")
+_ABOUT = '"group", title, "sections.무슨 일"의 글(예: "group" LIKE \'%벌칙%\')'
+_GOOD = 'highlight(1이면 따로 잘라도 될 장면)나 "group"'
+_DROPPED = {
+    "tags": _ABOUT,
+    "scores": _GOOD,
+    "categories": _GOOD,
+    "no_match": "unknown(1이면 까닭 모름)",
+    "rank": 'start(나온 순서)나 "measures.chat_surge"(채팅이 몰린 정도)',
+}
+"""CONTRACT_VERSION 9에서 없어진 열과 대신 쓸 것. 옛 filter가 조용히 0개를 내지 않고 이것을 알린다(PRD 0007)."""
+
+
+def _explain_dropped(error: str) -> str:
+    """SQL의 오류가 없어진 열 때문이면 대신 쓸 것을 알리는 글로 바꾼다. 다른 오류는 그대로 둔다."""
+    named = re.search(r'no such column: "?([^"]+)', error)
+    # c.tags, categories.케미, c.categories.케미처럼 앞에 표의 이름이나 뒤에 안쪽 이름이 붙는다.
+    parts = named.group(1).split(" - ")[0].split(".")[:2] if named else []
+    gone = next((x for x in parts if x in _DROPPED), None)
+    if gone is None or parts[0] in _NESTED:  # "sections.tags"는 템플릿에 없는 칸이다
+        return error
+    return (
+        f"이제 없는 열이에요: {gone}. 대신 쓸 것: {_DROPPED[gone]}. "
+        f"점수와 태그가 빠지면서 {', '.join(_DROPPED)} 열이 모두 없어졌어요(docs/filter.md)."
+    )
 
 
 def _unfold(columns: list[str], values: list[Any]) -> dict[str, Any]:
@@ -2183,16 +1953,6 @@ def _or[T](value: T | None, default: T) -> T:
     return default if value is None else value
 
 
-def _categories(scores: dict[str, int]) -> dict[str, int]:
-    """큰 갈래의 점수: 그 갈래의 작은 항목 가운데 가장 높은 것. 임시 항목은 넣지 않는다."""
-    out: dict[str, int] = {}
-    for key, value in scores.items():
-        category = key.split("/", 1)[0]
-        if category != TEMPORARY:
-            out[category] = max(out.get(category, value), value)
-    return out
-
-
 def _scene_time(m: ChatMessage) -> float:
     """채팅의 장면 시각. 잰 숫자와 같은 기준이다: 채팅은 25초(LAG) 당기고 후원은 장면의 원인이라 당기지 않는다."""
     return m.time if m.amount is not None else m.time - LAG
@@ -2214,14 +1974,6 @@ def _plain(items: list[tuple[str, Any]]) -> dict[str, Any]:
     return {k: v for k, v in items if k not in {"linked_from", "candidates"}}
 
 
-def _rubric_entry(item: RubricItem) -> dict[str, Any]:
-    """채점 기준 항목: 뜻(첫 `## ` 앞의 글, 제목 줄은 뺀다)과 단계마다의 문장(`## 0`~`## 3`)."""
-    head = "\n".join(takewhile(lambda x: not x.startswith("## "), item.text.splitlines()))
-    meaning = "\n".join(x for x in head.splitlines() if not x.startswith("# ")).strip()
-    levels = {k: v.strip() for k, v in _sections(item.text).items()}
-    return {"category": item.category, "name": item.name, "meaning": meaning, "levels": levels}
-
-
 def _duration(audio: Path, lines: Sequence[TranscriptLine]) -> float | None:
     """원고 길이(초): 뽑은 소리의 길이. 소리 파일이 없으면 마지막 받아쓰기 줄의 끝, 줄도 없으면 None."""
     if audio.exists():
@@ -2236,7 +1988,7 @@ def _unknown(c: Candidate) -> bool:
 
 
 def _measures(rows: list[dict[str, Any]], start: float, end: float) -> dict[str, float | None]:
-    """구간과 겹치는 30초 창의 잰 숫자를 모은다. 점수와 합치지 않는다."""
+    """구간과 겹치는 30초 창의 잰 숫자를 모은다."""
     rows = [r for r in rows if r["start"] < end and r["end"] > start]
 
     def peak(values: list[float | None]) -> float | None:
@@ -2275,12 +2027,6 @@ def _condense(chat: list[ChatMessage], duration: float) -> CondensedChat:
     return Analysis([whole], chat, ()).condensed(1, 1)
 
 
-def _rubric_text(name: str, meaning: str, levels: tuple[str, str, str, str]) -> str:
-    return f"# {name}\n\n{meaning}.\n\n" + "".join(
-        f"## {i}\n{text}\n" for i, text in enumerate(levels)
-    )
-
-
 # 후보 파일의 모양. 편집자가 직접 고쳐도 읽을 수 있게 단순하게 둔다. time과 link는 보여 주려고만 적는다.
 #
 # ---
@@ -2290,21 +2036,27 @@ def _rubric_text(name: str, meaning: str, levels: tuple[str, str, str, str]) -> 
 # lines: 12~15
 # time: 0:01:02~0:01:30
 # link: <주소>                    (플랫폼 주소일 때)
-# tags: 벌칙, 마크                (있을 때)
-# scores: 웃김/수위=2, 사건/사고=1  (점수를 매기던 때 찾은 것에만)
-# no_match: <맞는 항목 없음의 말>  (점수를 매기던 때 찾은 것에만)
 # quote: <인용>                   (있을 때)
 # people: 가짜A, 가짜B            (나오는 사람, 메모리 person 문서 이름. 있을 때)
 # unsure: 망설임                  (넣을지 망설였을 때. 줄을 지우면 하이라이트다)
 # sifted: 정함                    (방송 전체에 놓고 걸렀거나 편집자가 받아들였을 때. 거르기가 다시 돌리지 않는다)
-# rank: 1                         (순서를 남기던 때 찾은 것에만)
 # used: 씀                        (편집자가 썼으면 "씀", 뺐으면 "뺌")
 # ---
 #
 # <템플릿의 칸>
+#
+# 전에 찾은 후보의 머리에는 옛 칸(_OLD_HEAD)이 더 있을 수 있다. 읽지 않고, 고쳐 쓸 때 그대로 옮겨 적는다.
+
+_OLD_HEAD = ("tags", "scores", "no_match", "rank")
 
 
-def _render_candidate(c: Candidate) -> str:
+def _old_head(path: Path) -> list[str]:
+    """후보 파일의 머리에 적혀 있는 옛 칸의 줄들. 파일이 없으면 빈 목록이다."""
+    head = (_text_or_none(path) or "").split("\n---", 1)[0]
+    return [x for x in head.split("\n") if x.split(":", 1)[0] in _OLD_HEAD]
+
+
+def _render_candidate(c: Candidate, old: Sequence[str] = ()) -> str:
     head = [f"name: {c.name}"]
     if c.title is not None:
         head.append(f"title: {c.title}")
@@ -2315,12 +2067,6 @@ def _render_candidate(c: Candidate) -> str:
         head.append(f"time: {_clock(c.start)}~{_clock(math.ceil(c.end))}")
     if c.link:
         head.append(f"link: {c.link}")
-    if c.tags:
-        head.append("tags: " + ", ".join(c.tags))
-    if c.scores:
-        head.append("scores: " + ", ".join(f"{k}={v}" for k, v in c.scores.items()))
-    if c.no_match is not None:
-        head.append(f"no_match: {c.no_match}")
     if c.quote is not None:
         head.append(f"quote: {c.quote}")
     if c.people:
@@ -2329,11 +2075,9 @@ def _render_candidate(c: Candidate) -> str:
         head.append(f"unsure: {_UNSURE}")
     if c.sifted:
         head.append(f"sifted: {_SIFTED}")
-    if c.rank is not None:
-        head.append(f"rank: {c.rank}")
     if c.used is not None:
         head.append(f"used: {_USED[c.used]}")
-    return "---\n" + "\n".join(head) + "\n---\n\n" + c.body.strip("\n") + "\n"
+    return "---\n" + "\n".join([*head, *old]) + "\n---\n\n" + c.body.strip("\n") + "\n"
 
 
 _USED = {True: "씀", False: "뺌"}
@@ -2347,30 +2091,20 @@ def _parse_candidate(text: str, path: Path) -> Candidate:
         end = lines.index("---", 1) if lines[0] == "---" else -1
         head = dict(line.split(": ", 1) for line in lines[1:end] if line.strip())
         first, last = head["lines"].split("~")
-        scores: dict[str, int] = {}
-        for pair in filter(None, map(str.strip, head.get("scores", "").split(","))):
-            key, value = pair.rsplit("=", 1)
-            scores[key.strip()] = int(value)
         return Candidate(
             name=head["name"],
             lines=LineRange(int(first), int(last)),
             body="\n".join(lines[end + 1 :]).strip("\n"),
-            tags=[t.strip() for t in head.get("tags", "").split(",") if t.strip()],
-            scores=scores,
-            no_match=head.get("no_match"),
             quote=head.get("quote"),
             people=[n.strip() for n in head.get("people", "").split(",") if n.strip()],
             unsure={_UNSURE: True}[head["unsure"].strip()] if "unsure" in head else False,
             sifted={_SIFTED: True}[head["sifted"].strip()] if "sifted" in head else False,
-            rank=int(head["rank"]) if "rank" in head else None,
             used={v: k for k, v in _USED.items()}[head["used"].strip()] if "used" in head else None,
             title=head.get("title", "").strip() or None,
             group=head.get("group", "").strip() or None,
         )
     except (ValueError, KeyError) as e:
-        raise ValueError(
-            f"후보 파일의 머리(name, lines, tags, scores)를 읽을 수 없어요: {path}"
-        ) from e
+        raise ValueError(f"후보 파일의 머리(name, lines)를 읽을 수 없어요: {path}") from e
 
 
 _LINK = re.compile(r"\[\[([^\[\]\n]+)\]\]")
