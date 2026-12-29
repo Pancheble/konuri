@@ -10,7 +10,7 @@ filter는 editor가 raw에서 원하는 것만 받으려고 적어 두는 SQL SE
 - 이름은 파일 이름이 되므로 `/`, `\`, `..`를 받지 않는다. 같은 이름으로 저장하면 덮어쓴다.
 - 결과는 source 폴더의 `filtered/<filter 이름>.json`이다. 부를 때마다 통째로 다시 쓰고, 2칸 들여써서 쓴다. 직접 고친 결과는 지키지 않는다.
 - 돌릴 때 runtime이 raw(`raw.json`)부터 다시 만든다. candidate를 고치거나 씀·뺌을 남긴 뒤 raw를 따로 만들지 않아도 결과가 따라 바뀐다.
-- 읽기만 된다. 고치는 SQL(`INSERT`, `UPDATE`, `DELETE`, `DROP`, `CREATE`, `ATTACH`, `PRAGMA` 등)은 거절하고, 남이 준 filter를 돌려도 작업 폴더가 바뀌지 않는다. 5초 안에 끝나지 않으면 끊는다. 없는 열이나 잘못된 SQL은 무엇이 틀렸는지 SQLite의 말 그대로 알려 준다(예: `SQL 오류: no such column: nope`).
+- 읽기만 된다. 고치는 SQL(`INSERT`, `UPDATE`, `DELETE`, `DROP`, `CREATE`, `ATTACH`, `PRAGMA` 등)은 거절하고, 남이 준 filter를 돌려도 작업 폴더가 바뀌지 않는다. 5초 안에 끝나지 않으면 끊는다. 없는 열이나 잘못된 SQL은 무엇이 틀렸는지 SQLite의 말 그대로 알려 준다(예: `SQL 오류: no such column: nope`). 없어진 열을 부르면 대신 쓸 것을 알려 준다(아래 "없어진 열").
 
 | 하는 일 | runtime(`konuri.runtime.Runtime`) | MCP 도구 |
 |---|---|---|
@@ -21,7 +21,7 @@ filter는 editor가 raw에서 원하는 것만 받으려고 적어 두는 SQL SE
 | 돌려 결과 파일 쓰기 | `run_filter(source_id, name)`: 결과 파일의 자리와 개수(`path`, `candidates`, `total`)만 돌려준다 | `run_filter` |
 | 저장하지 않고 돌려 보기 | `filter_candidates(source_id, sql)`: 파일을 쓰지 않고 걸러진 candidate(`candidates`)와 전체 수(`total`)를 돌려준다. `preview_filter(source_id, name, sql)`: 결과 파일이 될 글을 그대로 돌려준다. 웹이 쓴다 | 없음 |
 
-agent에게 말로 하면("케미 2점 이상만, 시각이랑 인용만") agent가 SQL로 적어 저장하고 돌린다.
+agent에게 말로 하면("하이라이트만, 시각이랑 인용만") agent가 SQL로 적어 저장하고 돌린다.
 
 ## 표
 
@@ -34,44 +34,39 @@ agent에게 말로 하면("케미 2점 이상만, 시각이랑 인용만") agent
 
 ## candidates의 열
 
-`categories`, `scores`, `no_match`, `rank`는 점수를 매기던 때 찾은 source에만 값이 있다. 새로 찾은 source에서는 비어 있어 이것으로 거르면 아무것도 남지 않는다(ADR-0025, #195에서 뺀다).
-
 열 이름은 raw의 candidate key 이름이다(`docs/raw.md`의 "candidate"). 뜻도 raw와 같다.
 
 ### 값이 하나인 열
 
 | 열 | 값 |
 |---|---|
-| `name`, `title`, `group`, `link`, `quote`, `no_match`, `node`, `file` | 글. 없으면 `NULL`. `group`은 SQL의 낱말이라 `"group"`으로 감싼다 |
+| `name`, `title`, `group`, `link`, `quote`, `node`, `file` | 글. 없으면 `NULL`. `group`은 SQL의 낱말이라 `"group"`으로 감싼다 |
 | `start`, `end` | 초. `end`는 SQL의 낱말이라 `"end"`로 감싼다 |
-| `rank` | 둘씩 견줘 남긴 위쪽 순서(1이 맨 위). 없으면 `NULL` |
 | `used` | editor의 판정: 1 씀, 0 뺌, `NULL` 판정 없음 |
 | `highlight`, `unknown` | 1이나 0. `highlight`는 넣을지 망설인 candidate면 0이다(ADR-0025). 조건을 적지 않으면 망설인 것도 같이 나온다 |
 
 ### 안에 값이 든 열
 
-점으로 이은 이름의 열로 닿는다. 이름에 점이나 띄어쓰기가 있으니 늘 큰따옴표로 감싼다(`"categories.케미"`). 감싸지 않으면 SQLite가 다른 표의 열로 읽는다.
+점으로 이은 이름의 열로 닿는다. 이름에 점이나 띄어쓰기가 있으니 늘 큰따옴표로 감싼다(`"sections.무슨 일"`). 감싸지 않으면 SQLite가 다른 표의 열로 읽는다.
 
 | 열 | 안의 이름 | 값 |
 |---|---|---|
-| `"categories.<큰 갈래>"` | rubric의 큰 갈래(기본: 웃김, 사건, 케미, 이야기) | 0~3. 그 갈래 score가 없으면 `NULL` |
-| `"scores.<큰 갈래>/<항목>"` | rubric의 항목, 그리고 candidate에 적힌 임시 항목(`임시/벌칙`) | 0~3. 없으면 `NULL` |
 | `"measures.<이름>"` | `chatters`, `chat_surge`, `donations`, `donation_amount`, `loudness`, `loudness_surge` | 숫자. 잴 수 없었으면 `NULL` |
 | `"sections.<칸>"` | candidate 템플릿의 칸(기본: 무슨 일, 왜 재미있나, 근거, 앞뒤) | 글. 없는 칸은 빈 글 |
 | `"lines.first"`, `"lines.last"` | transcript 줄 범위 | 줄 번호 |
 
-rubric의 큰 갈래나 항목, candidate 템플릿의 칸을 editor가 바꾸면 열도 따라 바뀐다. 없는 열을 부르면 `no such column`으로 알려 준다.
+candidate 템플릿의 칸을 editor가 바꾸면 열도 따라 바뀐다. 없는 열을 부르면 `no such column`으로 알려 준다.
 
-`categories`, `scores`, `measures`, `sections`, `lines`를 그대로 고르면 raw처럼 묶음 하나가 들어간다.
+`measures`, `sections`, `lines`를 그대로 고르면 raw처럼 묶음 하나가 들어간다.
 
 ### 여러 값이 든 열
 
-`tags`, `people`, `memory`, `candidate_links`는 목록이다(`transcript`, `windows`, `chat`의 줄 번호 범위 목록도 같다). 아래 함수로 묻는다.
+`people`, `memory`, `candidate_links`는 목록이다(`transcript`, `windows`, `chat`의 줄 번호 범위 목록도 같다). 아래 함수로 묻는다.
 
 | 함수 | 뜻 |
 |---|---|
-| `has(tags, '벌칙')` | 목록에 그 값이 있으면 1 |
-| `is_empty(people)` | 비었으면 1. 빈 목록뿐 아니라 `NULL`, 빈 글, 빈 묶음에도 쓴다(`is_empty(quote)`, `is_empty(scores)`) |
+| `has(people, '별이')` | 목록에 그 값이 있으면 1 |
+| `is_empty(people)` | 비었으면 1. 빈 목록뿐 아니라 `NULL`, 빈 글, 빈 묶음에도 쓴다(`is_empty(quote)`, `is_empty("group")`) |
 | `json_array_length(people)` | 목록의 개수(SQLite 기본 함수) |
 
 `people`이 비었으면 "적지 않았다"이고 아무도 안 나오는 것과 짐작하지 못한 것을 가르지 않는다. 나오는 사람이 칸이 없던 옛 candidate도 빈 목록이다. 넣을지 뺄지는 `is_empty(people)`로 정한다.
@@ -80,7 +75,24 @@ rubric의 큰 갈래나 항목, candidate 템플릿의 칸을 editor가 바꾸�
 
 SQLite 기본 함수(`count`, `sum`, `avg`, `min`, `max`, `abs`, `round`, `instr`, `substr`, `lower`, `ifnull`, `json_*` 등)와 `has`, `is_empty`, `median`(중앙값, 집계와 움직이는 창)을 쓴다.
 
-`max(a, b)`처럼 값을 여럿 받는 `max`와 `min`은 하나라도 `NULL`이면 `NULL`이다. 큰 갈래 가운데 하나라도 3점인지는 `3 IN ("categories.웃김", "categories.사건", "categories.케미", "categories.이야기")`로 묻는다.
+`max(a, b)`처럼 값을 여럿 받는 `max`와 `min`은 하나라도 `NULL`이면 `NULL`이다.
+
+### 없어진 열
+
+점수와 tag를 빼면서(ADR-0025) `CONTRACT_VERSION` 9에서 없어졌다. 이 열을 부르는 filter는 0개를 내지 않고 멈추며, 없어진 열과 대신 쓸 것을 알려 준다. 저장해 둔 filter 파일은 runtime이 고치거나 지우지 않으니 editor나 agent가 고친다.
+
+| 없어진 열 | 대신 쓸 것 |
+|---|---|
+| `tags` | `"group"`, `title`, `"sections.무슨 일"`의 글: `"group" LIKE '%벌칙%' OR title LIKE '%벌칙%' OR "sections.무슨 일" LIKE '%벌칙%'` |
+| `scores`, `categories` | 따로 잘라도 될 것만 보려면 `highlight = 1`, 비슷한 것끼리 보려면 `"group"` |
+| `no_match` | 까닭을 모르는 것은 `unknown = 1` |
+| `rank` | 나온 순서는 `start`, 반응이 큰 순서는 `"measures.chat_surge" DESC` |
+
+이제 못 하는 것:
+
+- 여러 source를 같은 낱말로 정확히 거르기. `group`의 이름은 source마다 새로 지으므로 `"group" = '벌칙 받기'`는 다른 source에 맞지 않는다. 글에서 찾는 `LIKE`는 적힌 말이 다르면 놓친다.
+- 재미의 큰 갈래(웃김, 사건, 케미, 이야기)로 거르기.
+- 얼마나 재미있는지로 거르거나 줄 세우기. 잰 숫자는 반응의 크기일 뿐이다. 읽고 판단해야 하는 것은 agent에게 말로 시킨다.
 
 ## 조건 쓰는 법
 
@@ -94,23 +106,21 @@ Notion의 필터에 있는 조건을 다 쓴다. 날짜 조건은 없다(시각�
 | | 들어 있지 않다 | `quote NOT LIKE '%벌칙%'` |
 | | 시작한다 | `name LIKE '첫%'` |
 | | 끝난다 | `name LIKE '%벌칙'` |
-| 숫자 | 같다, 같지 않다 | `"categories.케미" = 2`, `"categories.케미" != 2` |
+| 숫자 | 같다, 같지 않다 | `"measures.donations" = 0`, `"measures.donations" != 0` |
 | | 크다, 작다 | `start > 600`, `start < 600` |
-| | 크거나 같다, 작거나 같다 | `"categories.케미" >= 2`, `"end" - start <= 60` |
+| | 크거나 같다, 작거나 같다 | `"measures.chat_surge" >= 2`, `"end" - start <= 60` |
 | 참·거짓 | 참, 거짓 | `highlight = 1`, `highlight = 0` |
 | | 판정 | `used = 1`(씀), `used = 0`(뺌), `used IS NULL`(판정 없음), `used IS NOT 0`(뺀 것만 빼기). 화면의 "아니다"는 `IS NOT`이라 판정 없는 것을 남긴다 |
-| 여러 값 | 들어 있다 | `has(tags, '벌칙')` |
-| | 들어 있지 않다 | `NOT has(tags, '벌칙')` |
-| 모두 | 비어 있다 | `is_empty(people)`, `rank IS NULL` |
-| | 비어 있지 않다 | `NOT is_empty(people)`, `rank IS NOT NULL` |
+| 여러 값 | 들어 있다 | `has(people, '별이')` |
+| | 들어 있지 않다 | `NOT has(people, '별이')` |
+| 모두 | 비어 있다 | `is_empty(people)`, `used IS NULL` |
+| | 비어 있지 않다 | `NOT is_empty(people)`, `used IS NOT NULL` |
 | 묶음 | 그리고, 또는 | `a AND b`, `a OR b`. 괄호로 겹쳐 쓴다: `(a AND b) OR (c AND (d OR e))` |
-| 정렬 | 여러 열로 | `ORDER BY "categories.케미" DESC, rank IS NULL, rank, start` |
+| 정렬 | 여러 열로 | `ORDER BY highlight DESC, "measures.chat_surge" DESC, start` |
 
 - `LIKE`는 영어 대소문자를 가리지 않고 `%`와 `_`를 아무 글자로 읽는다. 글자 그대로 찾으려면 `instr(quote, '50%') > 0`을 쓴다.
 - 빈 값(`NULL`)은 `=`, `>`로 견주면 참도 거짓도 아니라 걸러진다. `used != 0`은 판정 없는 candidate도 뺀다. 남기려면 `used IS NOT 0`을 쓴다.
-- 웹의 조건은 숫자·참·거짓 열의 `IS NULL`과 `IS NOT NULL`을 "비어 있다"와 "비어 있지 않다"로 읽는다. 다시 저장하면 `is_empty(rank)`처럼 적히는데, 숫자·참·거짓 열에는 빈 글이 없어서 뜻이 같다. 글·여러 값 열(`quote`, `people`)의 `IS NULL`은 없는 값만 잡고 `is_empty`는 빈 글과 빈 목록도 잡으니 뜻이 다르다. 웹은 `IS NULL`을 읽지 않는다("코드로만", `is_empty(quote)`를 쓴다).
-- `rank`는 없는 값이 많다. `ORDER BY rank IS NULL, rank`로 매긴 것을 먼저 둔다.
-
+- 웹의 조건은 숫자·참·거짓 열의 `IS NULL`과 `IS NOT NULL`을 "비어 있다"와 "비어 있지 않다"로 읽는다. 다시 저장하면 `is_empty(used)`처럼 적히는데, 숫자·참·거짓 열에는 빈 글이 없어서 뜻이 같다. 글·여러 값 열(`quote`, `people`)의 `IS NULL`은 없는 값만 잡고 `is_empty`는 빈 글과 빈 목록도 잡으니 뜻이 다르다. 웹은 `IS NULL`을 읽지 않는다("코드로만", `is_empty(quote)`를 쓴다).
 - `title`과 `group`은 다 찾은 뒤에 붙는다. 제목이 없으면 이름으로 받으려면 `ifnull(title, name) AS label`처럼 쓴다.
 
 ## 결과의 모양
@@ -119,7 +129,7 @@ Notion의 필터에 있는 조건을 다 쓴다. 날짜 조건은 없다(시각�
 
 | 열 | 뜻 |
 |---|---|
-| `version` | 결과의 판(`CONTRACT_VERSION`, 지금 8) |
+| `version` | 결과의 판(`CONTRACT_VERSION`, 지금 9) |
 | `made_at` | 만든 시각(UTC, ISO 8601) |
 | `source` | source의 정보. raw의 `source` 그대로(`docs/raw.md`의 "source") |
 | `filter` | 쓴 filter: `name`(이름), `sql`(파일 그대로의 SQL) |
@@ -129,18 +139,18 @@ Notion의 필터에 있는 조건을 다 쓴다. 날짜 조건은 없다(시각�
 candidate 하나는 SELECT의 열마다 key 하나다.
 
 - raw의 key와 이름이 같은 열은 raw의 값 그대로다. 목록은 목록, 묶음은 묶음, `used`·`highlight`·`unknown`은 `true`·`false`, 없는 값은 `null`이다. raw를 읽는 코드로 결과도 읽는다.
-- 점으로 이은 열은 raw처럼 안쪽에 들어간다: `"categories.케미"`를 고르면 `"categories": {"케미": 2}`. 묶음을 통째로도 골랐으면 통째의 값이 들어간다.
+- 점으로 이은 열은 raw처럼 안쪽에 들어간다: `"measures.chatters"`를 고르면 `"measures": {"chatters": 41}`. 묶음을 통째로도 골랐으면 통째의 값이 들어간다.
 - 셈해서 만든 열은 붙인 이름 그대로 들어간다: `"end" - start AS length`는 `"length"`. 이름을 붙이지 않으면 SQL 글이 이름이 된다.
 - `SELECT *`는 raw의 candidate key 전부(와 점으로 이은 열)를 고른다.
-- 방송의 흐름, memory, rubric, 가리키는 파일(`files`)은 넣지 않는다. 같은 source 폴더의 `raw.json`에 있다. candidate의 `file`, `transcript`, `windows`, `chat`처럼 결과에 든 경로와 줄 번호 범위는 raw처럼 source 폴더에서 센다.
+- 방송의 흐름, memory, 가리키는 파일(`files`)은 넣지 않는다. 같은 source 폴더의 `raw.json`에 있다. candidate의 `file`, `transcript`, `windows`, `chat`처럼 결과에 든 경로와 줄 번호 범위는 raw처럼 source 폴더에서 센다.
 - candidate가 아닌 줄을 고르는 SQL(`SELECT count(*) FROM candidates`)도 돈다. 그때 `candidates`에는 그 줄이 들어가고 `kept`는 줄 수다.
 
 ```json
 {
-  "version": 8,
+  "version": 9,
   "made_at": "2026-12-21T09:00:00+00:00",
   "source": {"id": "0123456789abcdef", "kind": "url", "location": "https://...", "streamer": "...", "duration": 19207.0},
-  "filter": {"name": "케미 2점", "sql": "SELECT name, start, \"end\", link, quote FROM candidates WHERE \"categories.케미\" >= 2 ORDER BY start\n"},
+  "filter": {"name": "노래", "sql": "SELECT name, start, \"end\", link, quote FROM candidates WHERE \"group\" LIKE '%노래%' ORDER BY start\n"},
   "counts": {"kept": 2, "total": 99},
   "candidates": [
     {"name": "가짜 scene 1", "start": 812.4, "end": 905.0, "link": "https://...?t=812", "quote": "가짜 인용"},
@@ -155,22 +165,22 @@ candidate 하나는 SELECT의 열마다 key 하나다.
 
 konuri는 filter를 미리 넣어 두지 않는다. 아래를 `filters/<이름>.sql`로 저장하거나 agent에게 말로 한다.
 
-케미 2점 이상이고 나오는 사람이 적혀 있고 빼지 않은 것, 시각과 인용만, 시간순:
+highlight이고 나오는 사람이 적혀 있고 빼지 않은 것, 시각과 인용만, 시간순:
 
 ```sql
 SELECT name, start, "end", link, quote, people
 FROM candidates
-WHERE "categories.케미" >= 2 AND used IS NOT 0 AND NOT is_empty(people)
+WHERE highlight = 1 AND used IS NOT 0 AND NOT is_empty(people)
 ORDER BY start
 ```
 
-어느 큰 갈래든 3점인 것, 둘씩 견준 순서대로:
+벌칙이 나오는 것, group끼리 모아 시간순:
 
 ```sql
-SELECT name, start, "end", link, categories, tags
+SELECT name, title, "group", start, "end", link
 FROM candidates
-WHERE 3 IN ("categories.웃김", "categories.사건", "categories.케미", "categories.이야기")
-ORDER BY rank IS NULL, rank, start
+WHERE "group" LIKE '%벌칙%' OR title LIKE '%벌칙%' OR "sections.무슨 일" LIKE '%벌칙%'
+ORDER BY "group", start
 ```
 
 60초 넘는 것 가운데 구간에 chat이 많은 순(화면의 조건으로는 안 되고 SQL로만 쓰는 것):

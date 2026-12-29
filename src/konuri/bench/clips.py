@@ -3,14 +3,14 @@
     uv run python -m konuri.bench.clips fetch <작업 폴더> <원고 id> <클립 파일>
     uv run python -m konuri.bench.clips copy <작업 폴더> <새 작업 폴더>
     uv run python -m konuri.bench.clips compare <작업 폴더> <원고 id> <클립 파일> [--names]
-    uv run python -m konuri.bench.clips strip <작업 폴더> <원고 id>
-    uv run python -m konuri.bench.clips agree <작업 폴더> <다시 채점한 작업 폴더> <원고 id>
 
 클립 파일은 작업 폴더 밖에 둔다. 에이전트는 작업 폴더만 보니 그 원고의 클립을 볼 수 없다.
 돌릴 때마다 `copy`로 작업 폴더를 복사해 같은 메모리에서 시작한다. 결과는 docs/bench/에 숫자만 적는다.
 
 후보의 자리는 구간 전체가 아니라 인용한 줄의 앞뒤 1분으로 본다(#17). 후보 구간은 몇 분씩이라 원고의 대부분을 덮어서,
 구간 전체로 대면 잡은 비율이 우연과 같았다. 구간 전체로 센 표도 같이 낸다.
+
+점수별로 세던 것(#16~#177의 기록)은 v0.7.0의 코드로 센다. 지금은 하이라이트와 전체로만 센다(ADR-0025).
 """
 
 import argparse
@@ -35,14 +35,12 @@ from konuri.contract.workspace import (
     TRANSCRIPT_FILE,
     Workspace,
 )
-from konuri.runtime import TEMPORARY, Runtime, _squash  # pyright: ignore[reportPrivateUsage]
+from konuri.runtime import Runtime, _squash  # pyright: ignore[reportPrivateUsage]
 from konuri_platforms.chzzk import Chzzk
 from konuri_platforms.http import Fetch, Post, urllib_fetch, urllib_post
 from konuri_platforms.soop import Soop
 from konuri_platforms.types import Clip
 
-TIERS: tuple[tuple[str, int], ...] = (("3점", 3), ("2점 이상", 2), ("전체", 0))
-"""후보를 넉넉히 넣으므로 점수별로 센다(ADR-0012). 점수는 가장 높은 큰 갈래 점수다."""
 AROUND = 30.0
 """인용한 줄의 앞뒤로 이만큼(초)을 그 후보의 자리로 본다(2026-12-11 주인 결정, #17)."""
 SHIFTS = 200
@@ -52,19 +50,6 @@ POINTED = re.compile(r"편집자|클립|하이라이트|쇼츠|썸네일")
 
 ponytail: 낱말 목록으로 어림한다. 틀리게 받아쓴 말과 다른 뜻으로 쓴 말은 못 가른다. 숫자가 이상하면 주인이 본 것으로 고친다.
 """
-RESCORE = """이 원고의 후보를 채점해 줘: {location}
-
-원고를 다시 읽지 않는다. read_piece, read_lines, search, read_chat, query, capture를 부르지 않는다.
-1. 같은 주소로 add_source를 불러 원고 id를 얻는다(재료는 이미 있다).
-2. read_rubric으로 채점 기준을 읽고, read_memory_index에서 criteria 문서를 찾아 read_memory로 읽는다.
-3. list_candidates로 후보를 모두 본다. 후보마다 read_candidate로 읽고, 적힌 것(무슨 일, 왜 재미있나, 근거, 앞뒤)만 보고
-   해당하는 항목을 0~3으로 scores에 적어 write_candidate로 다시 쓴다. name, lines, body, tags, quote는 그대로 둔다.
-   맞는 항목이 없으면 scores를 비우고 no_match에 "맞는 항목 없음"과 어떤 재미인지를 한 줄로 적는다.
-   "왜 재미있나"가 "모름"인 후보는 채점하지 않고 그대로 둔다.
-4. 후보를 한 번에 하나씩 차례로 채점한다. 순서를 남기거나(rank_candidates) raw를 만들지(write_raw) 않는다.
-끝나면 채점한 후보 수만 알려 줘.
-"""
-"""다시 채점할 때 에이전트에게 주는 말. `strip`으로 점수를 지운 복사본에서 돌린다."""
 
 
 @dataclass(frozen=True)
@@ -163,10 +148,6 @@ def spotted(candidates: Iterable[Candidate], lines: Sequence[TranscriptLine]) ->
     ]
 
 
-def _top(c: Candidate) -> int:
-    return max(c.categories.values(), default=0)
-
-
 def _span(c: Candidate) -> Span:
     assert c.start is not None and c.end is not None, f"줄 범위가 받아쓰기 밖이에요: {c.name}"
     return Span(c.start, c.end, c.name)
@@ -191,13 +172,11 @@ class Comparison:
     groups: list[Span]
     duration: float
     tiers: list[Tier]
-    caught: list[tuple[Span, int]]
-    """잡은 클립 묶음과, 그것을 잡은 후보 가운데 가장 높은 점수."""
+    caught: list[tuple[Span, bool]]
+    """잡은 클립 묶음과, 하이라이트가 잡았는지(아니면 망설인 후보만 잡았다)."""
     missed: list[Span]
     only: list[Candidate]
-    """클립과 겹치지 않는 highlight: 2점 이상인데 어느 클립과도 겹치지 않는 후보."""
-    items: dict[str, list[tuple[int, int]]]
-    """항목마다 점수 0~3의 (클립과 겹친 후보 수, 후보 수). 큰 갈래와 "가장 높은 점수"도 있다."""
+    """어느 클립과도 겹치지 않는 하이라이트."""
     evidence: dict[str, tuple[tuple[int, int], tuple[int, int]]]
     """근거의 종류마다 그 근거가 있는 후보와 없는 후보의 (클립과 겹친 후보 수, 후보 수)."""
 
@@ -211,8 +190,12 @@ def compare(
     groups = [_whole(g) for g in group_clips(clips)]
     hits = {c.name: _hit(_span(c), groups) for c in candidates}
     tiers: list[Tier] = []
-    for name, least in TIERS:
-        spans = [_span(c) for c in candidates if _top(c) >= least]
+    # 후보를 넉넉히 넣으므로 망설인 것(unsure)을 뺀 하이라이트와 전체로 나눠 센다(ADR-0025).
+    for name, picked in (
+        ("하이라이트", [c for c in candidates if not c.unsure]),
+        ("전체", candidates),
+    ):
+        spans = [_span(c) for c in picked]
         tiers.append(
             Tier(
                 name,
@@ -223,30 +206,19 @@ def compare(
                 chance(spans, groups, duration),
             )
         )
-    best = [
-        max((_top(c) for c in candidates if overlap(_span(c), g) > 0), default=None) for g in groups
-    ]
-    items: dict[str, list[tuple[int, int]]] = {}
+    by = [[c for c in candidates if overlap(_span(c), g) > 0] for g in groups]
     kinds = {c.name: set(evidence(c)) for c in candidates}
-    for c in candidates:
-        scored = {"가장 높은 점수": _top(c)} if c.categories else {}
-        for key, score in (scored | c.categories | c.scores).items():
-            if key.startswith(TEMPORARY + "/"):  # 임시 항목은 채점 기준이 아니다
-                continue
-            row = items.setdefault(key, [(0, 0)] * 4)
-            row[score] = (row[score][0] + hits[c.name], row[score][1] + 1)
     return Comparison(
         clips=len(clips),
         groups=groups,
         duration=duration,
         tiers=tiers,
-        caught=[(g, b) for g, b in zip(groups, best) if b is not None],
-        missed=[g for g, b in zip(groups, best) if b is None],
+        caught=[(g, any(not c.unsure for c in got)) for g, got in zip(groups, by) if got],
+        missed=[g for g, got in zip(groups, by) if not got],
         only=sorted(
-            (c for c in candidates if _top(c) >= 2 and not hits[c.name]),
-            key=lambda c: (-_top(c), c.start or 0.0),
+            (c for c in candidates if not c.unsure and not hits[c.name]),
+            key=lambda c: c.start or 0.0,
         ),
-        items=items,
         evidence={
             kind: (
                 _count(hits[c.name] for c in candidates if kind in kinds[c.name]),
@@ -274,7 +246,7 @@ def _clock(seconds: float) -> str:
 def _tier_table(found: Comparison, candidates: str, hitting: str) -> list[str]:
     total = len(found.groups)
     return [
-        f"| 점수 | {candidates} | 잡은 클립 | 우연히 잡힐 비율 | 덮은 원고 | {hitting} |",
+        f"| 무엇 | {candidates} | 잡은 클립 | 우연히 잡힐 비율 | 덮은 원고 | {hitting} |",
         "|---|---|---|---|---|---|",
         *(
             f"| {t.name} | {t.candidates} | {_ratio(t.caught, total)} | {t.chance:.0%} | {t.coverage:.0%} "
@@ -296,6 +268,7 @@ def report(found: Comparison, names: bool = False, wide: Comparison | None = Non
         return f"{s.start:.0f}~{s.end:.0f}초 ({_clock(s.start)}){label}"
 
     total = len(found.groups)
+    who = {True: "하이라이트가 잡음", False: "망설인 후보만 잡음"}
     out = [
         f"클립 {found.clips}개를 같은 곳끼리 묶어 {total}곳. 원고 {found.duration / 3600:.1f}시간.",
         "",
@@ -310,12 +283,6 @@ def report(found: Comparison, names: bool = False, wide: Comparison | None = Non
         out += _tier_table(found, "인용이 있는 후보", "인용이 클립과 겹친 후보")
         out += ["", "후보 구간 전체로 대면(#16의 세는 방법):", ""]
         out += _tier_table(wide, "후보", "클립과 겹친 후보")
-    out += ["", "## 항목마다 점수별로 클립이 된 비율", "", "| 항목 | 0점 | 1점 | 2점 | 3점 |"]
-    out += ["|---|---|---|---|---|"]
-    out += [
-        f"| {key} | " + " | ".join(_ratio(*cell) for cell in row) + " |"
-        for key, row in sorted(found.items.items(), key=lambda x: ("/" in x[0], x[0]))
-    ]
     out += [
         "",
         "## 근거의 종류마다 클립을 맞힌 비율",
@@ -325,7 +292,7 @@ def report(found: Comparison, names: bool = False, wide: Comparison | None = Non
     ]
     out += [f"| {k} | {_ratio(*had)} | {_ratio(*no)} |" for k, (had, no) in found.evidence.items()]
     out += ["", f"## 잡은 클립 ({len(found.caught)}곳)", ""]
-    out += [f"- {where(g)}: 가장 높은 후보 {score}점" for g, score in found.caught]
+    out += [f"- {where(g)}: {who[sure]}" for g, sure in found.caught]
     if wide is None:
         out += ["", f"## 놓친 클립 ({len(found.missed)}곳)", ""]
         out += [f"- {where(g)}" for g in found.missed]
@@ -333,71 +300,13 @@ def report(found: Comparison, names: bool = False, wide: Comparison | None = Non
         inside = dict(wide.caught)
         near = [g for g in found.missed if g in inside]
         out += ["", f"## 후보 구간에만 걸린 클립 ({len(near)}곳)", ""]
-        out += [f"- {where(g)}: 가장 높은 후보 {inside[g]}점" for g in near]
+        out += [f"- {where(g)}: {who[inside[g]]}" for g in near]
         none = [g for g in found.missed if g not in inside]
         out += ["", f"## 후보가 없는 클립 ({len(none)}곳)", ""]
         out += [f"- {where(g)}" for g in none]
     only = (wide or found).only
     out += ["", f"## 클립과 겹치지 않는 highlight ({len(only)}개)", ""]
-    out += [
-        f"- {where(_span(c))}: {_top(c)}점" + (f" {c.link}" if names and c.link else "")
-        for c in only
-    ]
-    return "\n".join(out) + "\n"
-
-
-@dataclass(frozen=True)
-class Agreement:
-    candidates: int
-    same_top: int
-    """가장 높은 큰 갈래 점수가 같은 후보 수."""
-    near_top: int
-    """그 점수가 1점 안쪽으로 다른 후보 수(같은 것도 센다)."""
-    same_highlight: int
-    """하이라이트인지(2점 이상)가 같은 후보 수."""
-    items: dict[str, tuple[int, int, int]]
-    """항목마다 (점수가 같은 후보 수, 두 번 다 채점한 후보 수, 한 번만 채점한 후보 수)."""
-
-
-def agree(first: Sequence[Candidate], second: Sequence[Candidate]) -> Agreement:
-    """같은 후보를 두 번 채점한 것을 견준다. 이름이 같은 후보끼리만 본다."""
-    again = {c.name: c for c in second}
-    pairs = [(c, again[c.name]) for c in first if c.name in again]
-    items: dict[str, tuple[int, int, int]] = {}
-    for a, b in pairs:
-        for key in {*a.scores, *b.scores}:
-            same, both, one = items.get(key, (0, 0, 0))
-            if key in a.scores and key in b.scores:
-                items[key] = (same + (a.scores[key] == b.scores[key]), both + 1, one)
-            else:
-                items[key] = (same, both, one + 1)
-    return Agreement(
-        candidates=len(pairs),
-        same_top=sum(_top(a) == _top(b) for a, b in pairs),
-        near_top=sum(abs(_top(a) - _top(b)) <= 1 for a, b in pairs),
-        same_highlight=sum((_top(a) >= 2) == (_top(b) >= 2) for a, b in pairs),
-        items=items,
-    )
-
-
-def agreement_report(found: Agreement) -> str:
-    n = found.candidates
-    out = [
-        f"두 번 다 있는 후보 {n}개.",
-        "",
-        "| 본 것 | 같은 후보 |",
-        "|---|---|",
-        f"| 가장 높은 점수가 같음 | {_ratio(found.same_top, n)} |",
-        f"| 가장 높은 점수가 1점 안쪽 | {_ratio(found.near_top, n)} |",
-        f"| 하이라이트인지(2점 이상)가 같음 | {_ratio(found.same_highlight, n)} |",
-        "",
-        "| 항목 | 점수가 같음(두 번 다 채점한 후보 가운데) | 한 번만 채점 |",
-        "|---|---|---|",
-    ]
-    out += [
-        f"| {key} | {_ratio(same, both)} | {one} |"
-        for key, (same, both, one) in sorted(found.items.items())
-    ]
+    out += [f"- {where(_span(c))}" + (f" {c.link}" if names and c.link else "") for c in only]
     return "\n".join(out) + "\n"
 
 
@@ -450,20 +359,6 @@ def copy_workspace(src: Path, dst: Path) -> None:
             shutil.copy2(a, b)
 
     shutil.copytree(src, dst, copy_function=link)
-
-
-def strip_scores(workspace: Path, source_id: str) -> int:
-    """다시 채점하기 전에 점수, 맞는 항목 없음, 순서, 제목, 판정을 지운다. 복사한 작업 폴더에서만 쓴다.
-
-    제목은 하이라이트에만 붙어서 남겨 두면 앞서 2점 이상이었던 것이 보인다. 고쳐 써도 남으니 지우고 다시 쓴다.
-    """
-    rt = Runtime(workspace)
-    found = rt.list_candidates(source_id)
-    rt.rank_candidates(source_id, [])
-    for c in found:
-        rt.delete_candidate(source_id, c.name)
-        rt.write_candidate(source_id, dataclasses.replace(c, scores={}, no_match=None))
-    return len(found)
 
 
 def _lines(workspace: Path, source_id: str) -> list[TranscriptLine]:
@@ -521,8 +416,6 @@ def main(argv: Sequence[str] | None = None) -> None:
         "fetch": ("workspace", "source_id", "clips"),
         "copy": ("workspace", "to"),
         "compare": ("workspace", "source_id", "clips"),
-        "strip": ("workspace", "source_id"),
-        "agree": ("workspace", "again", "source_id"),
     }.items():
         command = commands.add_parser(name)
         for arg in args:
@@ -552,17 +445,11 @@ def main(argv: Sequence[str] | None = None) -> None:
         print(f"지난 클립에 섞인 이 원고의 클립: {leaked(a.workspace, a.source_id, rows)}개")
     elif a.command == "copy":
         copy_workspace(a.workspace, a.to)
-    elif a.command == "compare":
+    else:
         clips = json.loads(a.clips.read_text(encoding="utf-8"))
         print(f"지난 클립에 섞인 이 원고의 클립: {leaked(a.workspace, a.source_id, clips)}개\n")
         found, wide = compare_workspace(a.workspace, a.source_id, clips)
         print(report(found, a.names, wide))
-    elif a.command == "strip":
-        print(f"후보 {strip_scores(a.workspace, a.source_id)}개의 점수를 지웠어요")
-    else:
-        first = Runtime(a.workspace).list_candidates(a.source_id)
-        second = Runtime(a.again).list_candidates(a.source_id)
-        print(agreement_report(agree(first, second)))
 
 
 if __name__ == "__main__":

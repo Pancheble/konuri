@@ -5,7 +5,6 @@
   streamers/<스트리머>/   스트리머 메모리(memory/)와 편집자 메모리(editor/)
   templates/memory/       메모리 문서의 종류마다 템플릿 하나
   templates/candidate.md  후보 템플릿
-  templates/rubric/       채점 기준(큰 갈래 폴더 아래 항목마다 파일 하나)
   filters/<이름>.sql      filter(SELECT 문 하나, ADR-0021)
   find/<원고 id>.json     웹에서 시킨 찾기의 상태(ADR-0023)
 """
@@ -93,9 +92,6 @@ class Workspace:
 
     def candidate_template_path(self) -> Path:
         return self.root / "templates" / "candidate.md"
-
-    def rubric_dir(self) -> Path:
-        return self.root / "templates" / "rubric"
 
     def filter_path(self, name: str) -> Path:
         return self.root / FILTERS_DIR / f"{_filter_name(name)}.sql"

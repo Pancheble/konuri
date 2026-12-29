@@ -1,9 +1,9 @@
 """고른 후보 구간만 메모리의 낱말을 힌트로 다시 받아써 본다(#17, ADR-0008).
 
-    uv run --locked python bench/digest/hints.py <raw를 만든 작업 폴더> <원고 id> [가장 낮은 점수=3]
+    uv run --locked python bench/digest/hints.py <raw를 만든 작업 폴더> <원고 id>
 
 raw를 만든 작업 폴더의 스트리머 메모리에서 `term`과 `person` 문서의 이름을 힌트로 쓴다(런타임의 --hints와 같다).
-점수가 그 이상인 후보의 구간을 잘라 힌트 없이 한 번, 힌트를 주고 한 번 받아쓰고, 메모리 문서의 이름(바른 표기)과
+하이라이트(망설이지 않은 후보)의 구간을 잘라 힌트 없이 한 번, 힌트를 주고 한 번 받아쓰고, 메모리 문서의 이름(바른 표기)과
 "받아쓰기에서 이렇게도 적힌다"에 적힌 틀린 표기가 몇 번 나오는지 센다. 숫자만 낸다. 작업 폴더는 고치지 않는다.
 """
 
@@ -44,14 +44,14 @@ def count(text: str, names: dict[str, list[str]]) -> tuple[int, int]:
     return right, wrong
 
 
-def main(workspace: str, source_id: str, least: str = "3") -> None:
+def main(workspace: str, source_id: str) -> None:
     rt = Runtime(Path(workspace), hints=True)
     hints = hint_words(rt.read_memory_index(source_id, MemoryPlace.STREAMER))
     names = spellings(rt, source_id)
     picked = [
         c
         for c in rt.list_candidates(source_id)
-        if max(c.categories.values(), default=0) >= int(least)
+        if not c.unsure
         and c.start is not None and c.end is not None
     ]
     audio = rt.workspace.source_dir(source_id) / MEDIA_DIR / AUDIO_FILE
@@ -81,7 +81,7 @@ def main(workspace: str, source_id: str, least: str = "3") -> None:
                 totals[on] = [a + b for a, b in zip(totals[on], got)]
             print(f"후보 {n + 1}/{len(picked)}", file=sys.stderr, flush=True)
     print(
-        f"후보 {len(picked)}개({least}점 이상), {length / 60:.0f}분. 힌트 {len(hints)}개, 표기를 센 문서 {len(names)}개."
+        f"후보 {len(picked)}개(하이라이트), {length / 60:.0f}분. 힌트 {len(hints)}개, 표기를 센 문서 {len(names)}개."
     )
     print()
     print(

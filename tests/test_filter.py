@@ -25,7 +25,7 @@ from konuri.runtime import Runtime
 
 
 def make(tmp_path: Path, sample: Path) -> tuple[Runtime, str]:
-    """candidate 넷: a(웃김 2, 씀), b(케미 1, 뺌), c(맞는 항목 없음), d(까닭 모름, 나오는 사람 없음)."""
+    """candidate 넷: a(씀), b(뺌), c(판정 없음), d(까닭 모름, 망설임)."""
     rt = runtime(tmp_path, FakeEngine(count=10))
     sid = source(rt, sample)
     folder = tmp_path / "ws" / "sources" / sid
@@ -38,33 +38,15 @@ def make(tmp_path: Path, sample: Path) -> tuple[Runtime, str]:
     rt.write_memory(sid, MemoryPlace.SOURCE, person("가짜B"))
     rt.write_candidate(
         sid,
-        cand(
-            "a 벌칙",
-            2,
-            3,
-            "[[가짜A]]",
-            tags=["벌칙"],
-            scores={"웃김/수위": 2},
-            people=["가짜A"],
-            quote="말 1",
-        ),
+        cand("a 벌칙", 2, 3, "[[가짜A]]", people=["가짜A"], quote="말 1"),
     )
     rt.write_candidate(
         sid,
-        cand(
-            "b 노래",
-            6,
-            8,
-            tags=["노래", "벌칙"],
-            scores={"케미/합방 티키타카": 1},
-            people=["가짜A", "가짜B"],
-            quote="말 6",
-        ),
+        cand("b 노래", 6, 8, people=["가짜A", "가짜B"], quote="말 6"),
     )
-    rt.write_candidate(sid, cand("c 게임", 5, 5, tags=["게임"], no_match="맞는 것 없음"))
+    rt.write_candidate(sid, cand("c 게임", 5, 5))
     rt.write_candidate(sid, cand("d 인사", 1, 1, "모름", unsure=True))
     rt.mark_used(sid, used=["a 벌칙"], dropped=["b 노래"])
-    rt.rank_candidates(sid, ["b 노래", "a 벌칙"])
     return rt, sid
 
 
@@ -93,7 +75,7 @@ def test_save_read_list_and_names(tmp_path: Path) -> None:
 
 def test_run_writes_result_file(tmp_path: Path, sample: Path) -> None:
     rt, sid = make(tmp_path, sample)
-    sql = 'SELECT name, start, "end", link, quote FROM candidates WHERE rank IS NOT NULL ORDER BY start DESC'
+    sql = 'SELECT name, start, "end", link, quote FROM candidates WHERE used IS NOT NULL ORDER BY start DESC'
     rt.write_filter("고른 것", sql)
     made = rt.run_filter(sid, "고른 것")
     folder = tmp_path / "ws" / "sources" / sid
@@ -102,7 +84,7 @@ def test_run_writes_result_file(tmp_path: Path, sample: Path) -> None:
     assert text.startswith('{\n  "version"')  # 2칸 들여쓴다
     got = json.loads(text)
     raw = json.loads((folder / "raw.json").read_text(encoding="utf-8"))  # raw도 다시 만들었다
-    assert got["version"] == CONTRACT_VERSION == 8
+    assert got["version"] == CONTRACT_VERSION == 9
     assert got["made_at"].endswith("+00:00")
     assert got["source"] == raw["source"]
     assert got["filter"] == {"name": "고른 것", "sql": sql + "\n"}
@@ -148,11 +130,11 @@ def test_group_in_filter(tmp_path: Path, sample: Path) -> None:
         ("name LIKE '%인사'", ["d 인사"]),
         ("instr(quote, '말 ') > 0", ["a 벌칙", "b 노래"]),
         # 숫자: 같다, 같지 않다, 크다, 작다, 크거나 같다, 작거나 같다
-        ('"categories.웃김" = 2', ["a 벌칙"]),
-        ('"categories.케미" != 2', ["b 노래"]),
+        ('"lines.last" = 3', ["a 벌칙"]),
+        ('"lines.last" != 3', ["d 인사", "c 게임", "b 노래"]),
         ("start > 8", ["b 노래"]),
         ("start < 2", ["d 인사"]),
-        ('"scores.웃김/수위" >= 2', ["a 벌칙"]),
+        ('"lines.first" >= 5', ["c 게임", "b 노래"]),
         ('"end" <= 5.5', ["d 인사", "a 벌칙"]),
         ('"lines.last" - "lines.first" >= 1', ["a 벌칙", "b 노래"]),
         # 참·거짓과 판정
@@ -164,22 +146,23 @@ def test_group_in_filter(tmp_path: Path, sample: Path) -> None:
         ("highlight = 0", ["d 인사"]),
         ("unknown = 1", ["d 인사"]),
         # 여러 값: 들어 있다, 들어 있지 않다
-        ("has(tags, '벌칙')", ["a 벌칙", "b 노래"]),
-        ("NOT has(tags, '벌칙')", ["d 인사", "c 게임"]),
+        ("has(people, '가짜A')", ["a 벌칙", "b 노래"]),
+        ("NOT has(people, '가짜A')", ["d 인사", "c 게임"]),
         ("has(people, '가짜B')", ["b 노래"]),
         ("has(memory, '가짜A')", ["a 벌칙"]),
         # 비어 있다, 비어 있지 않다
         ("is_empty(people)", ["d 인사", "c 게임"]),
         ("NOT is_empty(people)", ["a 벌칙", "b 노래"]),
         ("is_empty(quote)", ["d 인사", "c 게임"]),
-        ("is_empty(scores)", ["d 인사", "c 게임"]),
-        ("no_match IS NOT NULL", ["c 게임"]),
         # 그리고·또는 묶음을 겹쳐 쓰기
         (
-            "(has(tags, '벌칙') AND used = 1) OR (is_empty(people) AND NOT has(tags, '게임'))",
+            "(has(people, '가짜A') AND used = 1) OR (is_empty(people) AND NOT name LIKE '%게임%')",
             ["d 인사", "a 벌칙"],
         ),
-        ("has(tags, '벌칙') AND (used = 0 OR (rank = 2 AND highlight = 1))", ["a 벌칙", "b 노래"]),
+        (
+            "has(people, '가짜A') AND (used = 0 OR (start = 2 AND highlight = 1))",
+            ["a 벌칙", "b 노래"],
+        ),
     ],
 )
 def test_conditions(tmp_path: Path, sample: Path, where: str, expected: list[str]) -> None:
@@ -189,7 +172,7 @@ def test_conditions(tmp_path: Path, sample: Path, where: str, expected: list[str
 
 def test_order_by_many_columns(tmp_path: Path, sample: Path) -> None:
     rt, sid = make(tmp_path, sample)
-    assert names(rt, sid, "1", "has(tags, '벌칙') DESC, rank IS NULL, rank, start DESC") == [
+    assert names(rt, sid, "1", "has(people, '가짜A') DESC, used IS NULL, used, start DESC") == [
         "b 노래",
         "a 벌칙",
         "c 게임",
@@ -211,18 +194,18 @@ def test_values_are_raw_values(tmp_path: Path, sample: Path) -> None:
         assert {k: got[k] for k in want} == want
     picked = rt.filter_candidates(
         sid,
-        "SELECT name, tags, people, used, highlight, lines, categories, sections, measures, chat FROM candidates WHERE name = 'b 노래'",
+        "SELECT name, people, used, highlight, lines, sections, measures, chat FROM candidates WHERE name = 'b 노래'",
     ).candidates
     b = raw["b 노래"]
     assert picked == [{k: b[k] for k in picked[0]}]
-    assert picked[0]["tags"] == ["노래", "벌칙"] and picked[0]["used"] is False
+    assert picked[0]["people"] == ["가짜A", "가짜B"] and picked[0]["used"] is False
 
 
 def test_dotted_and_computed_columns(tmp_path: Path, sample: Path) -> None:
     rt, sid = make(tmp_path, sample)
     got = rt.filter_candidates(
         sid,
-        """SELECT c.name, "categories.케미", "lines.first", "measures.chatters",
+        """SELECT c.name, "lines.first", "measures.chatters",
                   "sections.무슨 일", "end" - start AS length,
                   (SELECT count(*) FROM chat WHERE time - 25 BETWEEN c.start AND c."end") AS chat_count,
                   (SELECT count(*) FROM transcript t WHERE t.number BETWEEN "lines.first" AND "lines.last") AS said
@@ -231,7 +214,6 @@ def test_dotted_and_computed_columns(tmp_path: Path, sample: Path) -> None:
     assert got == [
         {
             "name": "a 벌칙",
-            "categories": {"케미": None},
             "lines": {"first": 2},
             "measures": {"chatters": 2},
             "sections": {"무슨 일": "일 a 벌칙"},
@@ -241,7 +223,6 @@ def test_dotted_and_computed_columns(tmp_path: Path, sample: Path) -> None:
         },
         {
             "name": "b 노래",
-            "categories": {"케미": 1},
             "lines": {"first": 6},
             "measures": {"chatters": 2},  # 0~30초 창이 b의 구간에도 걸친다
             "sections": {"무슨 일": "일 b 노래"},
@@ -252,26 +233,12 @@ def test_dotted_and_computed_columns(tmp_path: Path, sample: Path) -> None:
     ]
 
 
-def test_columns_follow_rubric_and_template(tmp_path: Path, sample: Path) -> None:
+def test_columns_follow_template(tmp_path: Path, sample: Path) -> None:
     rt, sid = make(tmp_path, sample)
-    # 점으로 이은 열은 rubric의 큰 갈래와 항목마다 있다. 그 점수가 없는 candidate는 NULL이다.
-    sql = 'SELECT "categories.사건", "categories.이야기", "scores.웃김/수위" FROM candidates'
-    got = rt.filter_candidates(sid, sql + " WHERE name = 'd 인사'").candidates
-    assert got == [{"categories": {"사건": None, "이야기": None}, "scores": {"웃김/수위": None}}]
-    # rubric의 큰 갈래나 candidate 템플릿의 칸을 바꾸면 열이 따라 바뀐다.
-    (rt.workspace.rubric_dir() / "감동").mkdir()
-    (rt.workspace.rubric_dir() / "감동" / "울컥.md").write_text(
-        "## 뜻\n가짜\n## 0\n없다\n## 1\n조금\n## 2\n따로\n## 3\n손꼽힘\n", encoding="utf-8"
-    )
     template = rt.workspace.candidate_template_path()
     template.write_text(template.read_text(encoding="utf-8") + "\n## 새 칸\n", encoding="utf-8")
-    got = rt.filter_candidates(
-        sid,
-        'SELECT "categories.감동", "scores.감동/울컥", "sections.새 칸" FROM candidates LIMIT 1',
-    )
-    assert got.candidates == [
-        {"categories": {"감동": None}, "scores": {"감동/울컥": None}, "sections": {"새 칸": ""}}
-    ]
+    got = rt.filter_candidates(sid, 'SELECT "sections.새 칸" FROM candidates LIMIT 1')
+    assert got.candidates == [{"sections": {"새 칸": ""}}]
 
 
 def test_follows_edits_without_write_raw(tmp_path: Path, sample: Path) -> None:
@@ -297,7 +264,7 @@ def test_follows_edits_without_write_raw(tmp_path: Path, sample: Path) -> None:
         ("PRAGMA query_only = OFF", "읽기 전용"),
         ("SELECT 1; DELETE FROM candidates", "SQL 오류"),
         ("SELECT nope FROM candidates", "no such column: nope"),
-        ('SELECT "categories.없는 갈래" FROM candidates', 'no such column: "categories.없는 갈래"'),
+        ('SELECT "sections.tags" FROM candidates', 'no such column: "sections.tags"'),
         ("SELEC name FROM candidates", "syntax error"),
     ],
 )
@@ -309,6 +276,32 @@ def test_rejects_and_explains(tmp_path: Path, sample: Path, sql: str, message: s
     assert not (tmp_path / "ws" / "sources" / sid / "filtered").exists()
     assert len(rt.filter_candidates(sid, "SELECT name FROM candidates").candidates) == 4
     assert not Path("other.db").exists()
+
+
+@pytest.mark.parametrize(
+    ("column", "instead", "sql"),
+    [
+        ("tags", "group", "SELECT name FROM candidates WHERE has(tags, '벌칙')"),
+        ("tags", "group", "SELECT c.name FROM candidates c WHERE has(c.tags, '벌칙')"),
+        ("tags", "group", 'SELECT "tags" FROM candidates'),
+        ("scores", "highlight", 'SELECT name FROM candidates WHERE "scores.웃김/수위" >= 2'),
+        ("categories", "highlight", 'SELECT name FROM candidates WHERE "categories.케미" >= 2'),
+        ("categories", "highlight", 'SELECT c."categories.케미" FROM candidates c'),
+        ("no_match", "unknown", "SELECT name FROM candidates WHERE no_match IS NOT NULL"),
+        ("rank", "start", "SELECT name FROM candidates ORDER BY rank"),
+    ],
+)
+def test_gone_columns_stop_and_tell_what_to_use(
+    tmp_path: Path, sample: Path, column: str, instead: str, sql: str
+) -> None:
+    """점수와 tag를 부르는 옛 filter: 0개를 내지 않고 멈추고, 파일은 그대로 둔다(CONTRACT_VERSION 9)."""
+    rt, sid = make(tmp_path, sample)
+    rt.write_filter("옛 것", sql)
+    for run in (lambda: rt.run_filter(sid, "옛 것"), lambda: rt.filter_candidates(sid, sql)):
+        with pytest.raises(ValueError, match=f"없는 열이에요: {column}. 대신 쓸 것: .*{instead}"):
+            run()
+    assert rt.read_filter("옛 것") == sql + "\n"
+    assert not (tmp_path / "ws" / "sources" / sid / "filtered").exists()
 
 
 def test_endless_sql_is_cut(tmp_path: Path, sample: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -325,9 +318,9 @@ def test_old_candidates_and_no_chat(tmp_path: Path, sample: Path) -> None:
     # 나오는 사람 칸이 없던 옛 candidate, chat이 없는 source, candidate가 없는 source에서도 돈다.
     rt = runtime(tmp_path, FakeEngine(count=10))
     sid = source(rt, sample, streamer=None)
-    empty = rt.filter_candidates(sid, 'SELECT name, "categories.케미" FROM candidates')
+    empty = rt.filter_candidates(sid, 'SELECT name, "sections.무슨 일" FROM candidates')
     assert (empty.candidates, empty.total) == ([], 0)
-    rt.write_candidate(sid, cand("옛 것", 2, 3, scores={"케미/합방 티키타카": 2}))
+    rt.write_candidate(sid, cand("옛 것", 2, 3))
     path = rt.workspace.candidate_path(sid, "옛 것")
     assert "people:" not in path.read_text(encoding="utf-8")
     got = rt.filter_candidates(
@@ -346,7 +339,7 @@ def test_mcp_filter_tools(tmp_path: Path, sample: Path) -> None:
 
     async def go() -> None:
         async with Client(build_server(rt)) as client:
-            sql = "SELECT name, quote FROM candidates WHERE has(tags, '벌칙')"
+            sql = "SELECT name, quote FROM candidates WHERE has(people, '가짜A')"
             await client.call_tool("write_filter", {"name": "벌칙", "sql": sql})
             assert content(await client.call_tool("list_filters", {})) == {"result": ["벌칙"]}
             read = content(await client.call_tool("read_filter", {"name": "벌칙"}))

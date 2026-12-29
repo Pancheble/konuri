@@ -64,15 +64,12 @@ def test_raw_holds_everything_found(tmp_path: Path, sample: Path) -> None:
     why = "[[가짜A]]와 [[곰 습관]], [[편집 기준]], [[없는 문서]], [[c]]"
     rt.write_candidate(
         sid,
-        cand(
-            "a", 2, 3, why, tags=["벌칙"], scores={"웃김/수위": 2}, people=["가짜A"], quote="말 1"
-        ),
+        cand("a", 2, 3, why, people=["가짜A"], quote="말 1"),
     )
-    rt.write_candidate(sid, cand("b", 6, 6, "[[가짜A]]", scores={"케미/합방 티키타카": 1}))
-    rt.write_candidate(sid, cand("c", 5, 5, tags=["벌칙", "노래"], no_match="맞는 것 없음"))
+    rt.write_candidate(sid, cand("b", 6, 6, "[[가짜A]]"))
+    rt.write_candidate(sid, cand("c", 5, 5))
     rt.write_candidate(sid, cand("d", 1, 1, "모름", unsure=True))  # 까닭 모름
     rt.mark_used(sid, used=["a"], dropped=["b"])
-    rt.rank_candidates(sid, ["a"])
     rt.group_candidates(sid, {"벌칙 받기": ["a", "c"]})
     (folder / "candidates" / "깨진.md").write_text("머리가 없는 파일\n", encoding="utf-8")
     rt.write_node(sid, SummaryNode("p1", "앞", LineRange(1, 5)))
@@ -94,12 +91,11 @@ def test_raw_holds_everything_found(tmp_path: Path, sample: Path) -> None:
     assert got["source"]["id"] == sid and got["source"]["streamer"] == "곰"
     assert got["source"]["kind"] == "file" and got["source"]["duration"] == 0.5  # 소리 파일 길이
     assert got["counts"] == {"candidates": 4, "highlights": 3, "unknown": 1}
-    assert got["tags"] == {"벌칙": 2, "노래": 1}
     assert got["broken"] == ["깨진.md"]
 
-    item = next(i for i in got["rubric"] if i["name"] == "수위")
-    assert item["category"] == "웃김" and item["meaning"]
-    assert list(item["levels"]) == ["0", "1", "2", "3"]
+    # 점수와 태그는 없다(CONTRACT_VERSION 9).
+    gone = {"tags", "rubric", "scores", "categories", "no_match", "rank"}
+    assert not gone & {*got, *got["candidates"][0]}
 
     assert got["flow"]["top"] == ["root"]
     assert [n["id"] for n in got["flow"]["nodes"]] == ["root", "p1", "p2"]
@@ -112,28 +108,21 @@ def test_raw_holds_everything_found(tmp_path: Path, sample: Path) -> None:
         "end": 9.5,
     }
 
-    # 후보 전부가 시작 시각 순이다(1점, 맞는 항목 없음, 까닭 모름도).
+    # 후보 전부가 시작 시각 순이다(까닭 모름도).
     by = {c["name"]: c for c in got["candidates"]}
     assert [c["name"] for c in got["candidates"]] == ["d", "a", "c", "b"]
     a = by["a"]
     assert (a["start"], a["end"], a["lines"]) == (2.0, 5.5, {"first": 2, "last": 3})
-    assert (a["tags"], a["scores"], a["quote"], a["people"]) == (
-        ["벌칙"],
-        {"웃김/수위": 2},
-        "말 1",
-        ["가짜A"],
-    )
-    assert (a["rank"], a["used"], by["b"]["used"]) == (1, True, False)
+    assert (a["quote"], a["people"]) == ("말 1", ["가짜A"])
+    assert (a["used"], by["b"]["used"]) == (True, False)
     assert a["sections"] == {"무슨 일": "일 a", "왜 재미있나": why, "근거": "채팅", "앞뒤": "없음"}
-    assert (a["categories"], a["highlight"], a["unknown"]) == ({"웃김": 2}, True, False)
-    assert (by["b"]["categories"], by["b"]["highlight"]) == ({"케미": 1}, True)
+    assert (a["highlight"], a["unknown"]) == (True, False)
     assert (by["d"]["highlight"], by["d"]["unknown"]) == (False, True)
     # editor가 넣어 달라고 하면 표시를 지운다.
     rt.accept_candidates(sid, ["d"])
     made = rt.write_raw(sid)
     assert (made.highlights, made.unsure) == (4, 0)
     assert [by[n]["group"] for n in "abcd"] == ["벌칙 받기", None, "벌칙 받기", None]
-    assert (by["c"]["no_match"], by["d"]["unknown"]) == ("맞는 것 없음", True)
     assert a["node"] == "p1" and by["b"]["node"] == "p2"
     assert a["file"] == "candidates/a.md" and "body" not in a
     assert (folder / a["file"]).read_text(encoding="utf-8").endswith(a["sections"]["앞뒤"] + "\n")
@@ -180,11 +169,11 @@ def test_raw_holds_everything_found(tmp_path: Path, sample: Path) -> None:
 
     # 후보를 고치거나 템플릿의 칸을 바꾸면 다시 만든 raw가 따라 바뀐다. 직접 고친 raw는 통째로 덮어쓴다.
     made.path.write_text("{}", encoding="utf-8")
-    rt.write_candidate(sid, cand("a", 2, 4, scores={"웃김/수위": 3}))
+    rt.write_candidate(sid, cand("a", 2, 4))
     template = tmp_path / "ws" / "templates" / "candidate.md"
     template.write_text(template.read_text(encoding="utf-8") + "## 한 줄\n", encoding="utf-8")
     again = {c["name"]: c for c in raw(rt, sid)["candidates"]}
-    assert again["a"]["scores"] == {"웃김/수위": 3} and again["a"]["lines"]["last"] == 4
+    assert again["a"]["lines"]["last"] == 4
     assert list(again["a"]["sections"]) == ["무슨 일", "왜 재미있나", "근거", "앞뒤", "한 줄"]
     assert again["a"]["sections"]["한 줄"] == ""
 
@@ -210,7 +199,7 @@ def test_raw_from_a_stage_1_workspace(tmp_path: Path, sample: Path) -> None:
     (c,) = got["candidates"]
     assert (c["name"], c["people"], c["chat"], c["node"]) == ("옛 후보", [], [], None)
     assert (c["highlight"], c["group"], c["title"]) == (True, None, None)
-    assert c["scores"] == {"웃김/수위": 2}
+    assert "scores" not in c
     assert c["sections"]["무슨 일"] == "일" and c["sections"]["왜 재미있나"] == ""
     assert c["transcript"] == [{"first": 2, "last": 2}]
     assert (got["files"]["chat"], got["files"]["captures"]) == (None, [])
@@ -234,7 +223,7 @@ def test_raw_points_nowhere_for_a_candidate_outside_the_transcript(
 def test_mcp_write_raw_gives_only_place_and_counts(tmp_path: Path, sample: Path) -> None:
     rt = runtime(tmp_path, FakeEngine())
     sid = source(rt, sample)
-    rt.write_candidate(sid, cand("a", 1, 1, scores={"웃김/수위": 2}))
+    rt.write_candidate(sid, cand("a", 1, 1))
 
     async def go() -> dict[str, Any]:
         async with Client(build_server(rt)) as client:

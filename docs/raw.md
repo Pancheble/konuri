@@ -12,18 +12,16 @@ raw는 source 하나에서 찾은 것을 빠짐없이 닿게 하는 JSON 파일 
 - 시각은 모두 source 처음부터 센 초다. 없는 값은 `null`이다.
 - 줄 세우기는 받는 쪽이 한다. candidate는 시작 시각 순이다. 비슷한 것끼리 묶은 이름은 candidate의 `group`에 있다.
 - highlight는 넣을지 망설였다는 표시가 없는 candidate다(ADR-0025). 망설인 것도 빠짐없이 들어 있고 `highlight`가 `false`다. 표시가 없던 때 찾은 candidate는 모두 highlight다.
-- score, `categories`, `no_match`, `rank`, `rubric`은 점수를 매기던 때(`CONTRACT_VERSION` 7까지) 찾은 source에만 값이 있는 옛 열이고, 새로 찾은 source에서는 비어 있다(`rubric`은 늘 기본 항목이 들어간다). #195에서 뺀다.
+- 점수와 tag는 없다(ADR-0025). `CONTRACT_VERSION` 8까지 있던 맨 위의 `tags`, `rubric`과 candidate의 `tags`, `scores`, `categories`, `no_match`, `rank`가 9에서 빠졌다. 전에 찾은 source도 `write_raw`를 다시 부르면 새 모양이 된다. 대신 쓸 것은 `docs/filter.md`의 "없어진 열"에 있다.
 
 ## 맨 위
 
 | 열 | 뜻 |
 |---|---|
-| `version` | raw의 판(`CONTRACT_VERSION`, 지금 8) |
+| `version` | raw의 판(`CONTRACT_VERSION`, 지금 9) |
 | `made_at` | 만든 시각(UTC, ISO 8601) |
 | `source` | source의 정보. 아래 "source" |
 | `counts` | `candidates`(candidate 수), `highlights`(highlight 수. `candidates`에서 빼면 망설인 수다), `unknown`(까닭 모름 수: "왜 재미있나" 칸이 "모름"으로 시작한다) |
-| `tags` | tag별 candidate 수. 많은 순. 같은 것을 달리 적은 tag도 candidate 파일에 적힌 그대로 센다 |
-| `rubric` | rubric. 아래 "rubric" |
 | `flow` | 방송의 흐름(summary tree). 아래 "흐름" |
 | `files` | source 폴더에서 raw가 가리키는 파일. 아래 "가리키는 파일" |
 | `candidates` | candidate 전부(까닭 모름도). 시작 시각 순. 아래 "candidate" |
@@ -45,17 +43,6 @@ raw는 source 하나에서 찾은 것을 빠짐없이 닿게 하는 JSON 파일 
 | `channel`, `channel_name` | 플랫폼 채널 id와 이름 |
 | `captions_as_transcript`, `captions` | 유튜브 captions를 transcript로 썼는지, 받아 둔 captions의 종류 |
 | `duration` | source 길이(초). 뽑은 소리의 길이이고, 소리 파일이 없으면 마지막 transcript 줄의 끝 |
-
-## rubric
-
-`rubric`은 작은 항목마다 하나다(`templates/rubric/<큰 갈래>/<항목>.md`). candidate의 `scores`에는 `<큰 갈래>/<항목>`으로 적힌다.
-
-| 열 | 뜻 |
-|---|---|
-| `category` | 큰 갈래(예: 웃김) |
-| `name` | 작은 항목 |
-| `meaning` | 항목의 뜻 |
-| `levels` | 단계마다의 문장. 열 이름은 파일의 `## ` 칸 이름(기본 `0`~`3`) |
 
 ## 흐름
 
@@ -106,7 +93,7 @@ candidate 구간 밖의 앞뒤 맥락은 같은 파일의 앞뒤 줄을 읽는�
 
 받는 쪽과의 약속(`CONTRACT_VERSION`)에는 raw의 모양과, 위 "가리키는 파일"과 candidate 파일(`candidates/<이름>.md`)의 모양과 줄 순서가 든다. 이것들이 바뀌면 숫자를 올린다. source 폴더의 나머지(`job.json`, `job.lock`, `claims/`, `summary/`, `memory/`, `.seen`, `.lock`, `.part`, 받는 동안의 파일)는 runtime이 일하려고 두는 것이라 약속이 아니다. summary tree와 source memory는 raw의 `flow`와 `memory`에 담겨 있다.
 
-filter(ADR-0021)도 약속에 든다(`CONTRACT_VERSION` 6부터): filter 파일(`filters/<이름>.sql`)과 결과 파일(`filtered/<이름>.json`)의 자리와 모양, filter가 쓰는 `candidates` 표의 열 이름(raw의 candidate key 이름과 `"categories.케미"`처럼 점으로 이은 이름), 함수 `has`와 `is_empty`다. candidate의 `title`은 `CONTRACT_VERSION` 7부터, `group`은 8부터 있다. 그 전의 `raw.json`에는 그 key가 없고, `write_raw`를 다시 부르면 `null`로 들어온다. 그래서 raw의 candidate key 이름을 바꾸면 저장해 둔 filter도 깨진다. 모양은 `docs/filter.md`에 있다.
+filter(ADR-0021)도 약속에 든다(`CONTRACT_VERSION` 6부터): filter 파일(`filters/<이름>.sql`)과 결과 파일(`filtered/<이름>.json`)의 자리와 모양, filter가 쓰는 `candidates` 표의 열 이름(raw의 candidate key 이름과 `"measures.chatters"`처럼 점으로 이은 이름), 함수 `has`와 `is_empty`다. candidate의 `title`은 `CONTRACT_VERSION` 7부터, `group`은 8부터 있다. 점수와 tag의 열은 9에서 빠졌다. 그 전의 `raw.json`에는 그 key가 없고, `write_raw`를 다시 부르면 `null`로 들어온다. 그래서 raw의 candidate key 이름을 바꾸면 저장해 둔 filter도 깨진다. 모양은 `docs/filter.md`에 있다.
 
 ## candidate
 
@@ -120,16 +107,11 @@ candidate 파일의 머리와 본문 칸 전부에 runtime이 계산한 것과 �
 | `lines` | transcript 줄 범위 `{first, last}` |
 | `start`, `end` | 구간의 시작과 끝 시각. 줄 범위가 transcript 밖이면(editor가 고치다 틀렸다) `null`이고, 그때는 구간의 materials가 빈 목록이다 |
 | `link` | source의 그 시각으로 가는 링크(플랫폼 주소일 때) |
-| `tags` | tag |
-| `scores` | 항목(`큰 갈래/항목`)마다 0~3. editor가 말로만 한 기준은 `임시/<이름>`이다 |
-| `no_match` | "맞는 항목 없음"의 말 |
 | `quote` | 인용 |
 | `people` | 나오는 사람(memory `person` 문서 이름). agent의 짐작이고, 칸이 없던 옛 candidate는 빈 목록. 빈 목록은 "적지 않았다"이고 아무도 안 나오는 것과 짐작하지 못한 것을 가르지 않는다. 피하려면 받는 쪽이 거른다(ADR-0020) |
-| `rank` | 둘씩 견줘 남긴 위쪽 순서(1이 맨 위) |
 | `used` | editor의 판정: `true` 씀, `false` 뺌, `null` 판정 없음 |
 | `file` | candidate 파일(`candidates/<이름>.md`). 본문 그대로(템플릿에 없는 칸도)는 여기서 읽는다 |
 | `sections` | 본문의 칸. 열 이름은 candidate 템플릿(`templates/candidate.md`)의 칸 이름이라 템플릿을 바꾸면 따라 바뀐다. candidate에 없는 칸은 빈 글 |
-| `categories` | 큰 갈래의 score: 그 갈래의 작은 항목 가운데 가장 높은 것. 임시 항목은 넣지 않는다 |
 | `highlight` | highlight인지. 넣을지 망설인 candidate면 `false`다. 무엇 때문에 망설였는지는 `sections`의 "왜 재미있나" 끝에 있다 |
 | `unknown` | 까닭 모름인지: "왜 재미있나" 칸이 "모름"으로 시작한다 |
 | `measures` | 구간 전체에서 잰 숫자. 아래 "잰 숫자" |
@@ -142,7 +124,7 @@ candidate 파일의 머리와 본문 칸 전부에 runtime이 계산한 것과 �
 
 ### 잰 숫자
 
-`measures`는 구간과 겹치는 30초 창에서 모은 것이다. score와 합치지 않는다.
+`measures`는 구간과 겹치는 30초 창에서 모은 것이다.
 
 | 열 | 뜻 |
 |---|---|

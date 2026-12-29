@@ -1,6 +1,6 @@
 # 점수와 순위 없이 찾는다
 
-> 상태: 정했다(2026-12-29). 찾는 절차는 #191에서 바꿨다. 합치는 조건은 같은 날 한 번 바꿨다(아래 "바꾸는 조건"). raw, filter, 웹에 남은 score의 자리는 #195에서 뺀다. 그 전의 절차는 [ADR-0012](0012-candidates-in-templated-files-scored-by-rubric.md)에 있다.
+> 상태: 정했다(2026-12-29). 찾는 절차는 #191에서 바꿨다. 합치는 조건은 같은 날 한 번 바꿨다(아래 "바꾸는 조건"). raw, filter, 웹에 남은 score의 자리는 #195에서 뺐고, 이때 tag도 같이 없앴다(아래 "tag"). 그 전의 절차는 [ADR-0012](0012-candidates-in-templated-files-scored-by-rubric.md)에 있다.
 
 지금은 candidate마다 rubric의 항목에 0~3점을 매기고, 2점 이상을 highlight라 부르고, 둘씩 견줘 한 줄로 순서를 남긴다. 주인이 이것을 거두기로 했다(2026-12-28, 2026-12-29 주인 결정, #177). "좋다"의 기준이 흐려 2점과 3점만 나오고, 재미의 종류가 다른 scene끼리는 물론 비슷한 scene끼리도 어느 쪽이 먼저인지에 정해진 답이 없다. 무엇을 만들려는지에 따라 달라진다.
 
@@ -28,6 +28,13 @@
 - 이야기가 piece의 끝이나 처음에서 잘렸으면 그 이야기가 끝나거나 시작하는 데까지 옆 piece의 줄을 더 읽는다. 몇 시간 뒤에 다시 나오는 것은 늘이지 않고 따로 적어 서로 잇는다.
 - 읽고 판단해야 하는 줄 세우기는 **plugin**의 일로 본다([ADR-0020](0020-konuri-stops-at-the-filter-result.md)의 바뀜). 자리는 아직 만들지 않는다.
 
+## tag
+
+candidate마다 붙이던 tag(`tags`)도 없앤다(2026-12-29 주인 결정, #195). 무엇에 대한 scene인지는 group, 이름, title, 본문의 "무슨 일", 나오는 사람에 있다. 대신할 새 분류는 만들지 않는다.
+
+- 여러 source를 같은 낱말로 정확히 거르던 것은 이제 안 된다. group의 이름은 source마다 새로 짓는다. 글에서 찾는 것(`LIKE`)으로 어림한다.
+- 전에 찾은 candidate 파일에 적힌 score와 tag는 읽지 않지만 고쳐 써도 지우지 않는다.
+
 ## 바꾸는 조건
 
 치지직 방송 한 편을 materials부터 raw까지 새 절차로 한 번 돌려 보고, 큰 문제가 없으면 합친다(2026-12-29 주인 결정, #193). 거르기까지 넣은 절차를 처음부터 끝까지 한 번에 돌려 본 적이 없어서 그것만 본다. 무엇이 큰 문제인지는 돌리기 전에 적었다([기록](../bench/one-run.md)). 돌려 보니 큰 문제는 없었다. 끝까지 돌았고 highlight는 한 시간에 18.9개였다. 키리누키 몸통이 4곳뿐이라 우연보다 더 잡는지는 가릴 수 없었다.
@@ -54,7 +61,7 @@
 
 ## Consequences
 
-- raw에서 score, rubric, `rank`가 빠지고 group이 들어오며 `highlight`의 뜻이 바뀌므로 `CONTRACT_VERSION`이 오른다. score로 거르던 filter는 조용히 틀린 결과를 내지 않고 무엇을 고칠지 알려 줘야 한다.
+- raw에서 score, rubric, `rank`, tag가 빠지고 group이 들어오며 `highlight`의 뜻이 바뀌므로 `CONTRACT_VERSION`이 오른다. score로 거르던 filter는 조용히 틀린 결과를 내지 않고 무엇을 고칠지 알려 줘야 한다.
 - "케미 순으로"처럼 editor가 말로 시키면 agent가 candidate를 읽고 대화로 답한다. 임시 항목의 score는 남기지 않는다.
 - editor가 rubric 파일로 적던 기준은 editor memory의 `criteria`가 맡는다.
 - 무엇부터 볼지는 group의 이름과 title을 보고 editor가 고른다.

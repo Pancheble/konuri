@@ -103,12 +103,13 @@ class Part:
 class Scene:
     start: int
     name: str
-    tags: list[str]
+    group: str
     people: list[str]
-    scores: dict[str, int]
+    heat: int
     quote: int
     what: str = ""
     why: str = ""
+    doubt: str = ""
     around: str = ""
     say: list[str] = field(default_factory=list[str])
     chat: list[str] = field(default_factory=list[str])
@@ -130,18 +131,16 @@ def read_scenes(path: Path) -> tuple[list[Part], list[Scene]]:
             start, summary = rest.split(" | ")
             parts.append(Part(seconds(start), summary))
         elif mark == "@":
-            start, name, tags, people, scores, quote = rest.split(" | ")
-            pairs = (s.split("=") for s in scores.split(";"))
-            points = {k: int(v) for k, v in pairs}
+            start, name, group, people, heat, quote = rest.split(" | ")
             scenes.append(
-                Scene(
-                    seconds(start), name, tags.split(","), people.split(","), points, int(quote) - 1
-                )
+                Scene(seconds(start), name, group, people.split(","), int(heat), int(quote) - 1)
             )
         elif mark == "?":
             scenes[-1].what = rest
         elif mark == "!":
             scenes[-1].why = rest
+        elif mark == "-":
+            scenes[-1].doubt = rest
         elif mark == "~":
             scenes[-1].around = rest
         elif mark == ">":
@@ -169,7 +168,7 @@ def make_source(rt: Runtime) -> str:
             said.append((t, end, text, k))
             t = round(end + rng.uniform(0.4, 1.6), 1)
         busy.append((s.start - 9, t + 4))
-        for _ in range(14 + 9 * max(s.scores.values())):
+        for _ in range(14 + 9 * s.heat):
             write_chat(rng.uniform(s.start, t) + LAG, rng.choice(LAUGHS))
         for i, text in enumerate(s.chat, 1):
             write_chat(s.start + LAG + 4 * i + rng.random(), text)
@@ -227,15 +226,18 @@ def make_source(rt: Runtime) -> str:
                 s.name,
                 LineRange(numbers[0], numbers[-1]),
                 body,
-                tags=s.tags,
-                scores=s.scores,
                 people=s.people,
                 quote=s.say[s.quote],
             ),
         )
-    best = [s for s in scenes if max(s.scores.values()) == 3]
-    best.sort(key=lambda s: -sum(s.scores.values()))
-    rt.rank_candidates(sid, [s.name for s in best])
+    # 다 찾은 뒤처럼 거르고 group을 붙인다.
+    rt.sift_candidates(
+        sid, [s.name for s in scenes if not s.doubt], {s.name: s.doubt for s in scenes if s.doubt}
+    )
+    groups: dict[str, list[str]] = {}
+    for s in scenes:
+        groups.setdefault(s.group, []).append(s.name)
+    rt.group_candidates(sid, groups)
     rt.write_raw(sid)
     return sid
 

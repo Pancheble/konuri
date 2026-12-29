@@ -242,8 +242,9 @@ def test_opens_raw_with_titles(ws: tuple[Runtime, str], page: Page) -> None:
     rt.title_candidates(sid, {"a 벌칙": title})
     rt.write_raw(sid)
     rt.write_filter("제목", "SELECT name, title FROM candidates WHERE NOT is_empty(title)")
+    page.js("window.old = true")
     page.send("Page.reload")
-    page.wait("!!document.querySelector('#json .jl')")
+    page.wait("!window.old && !!document.querySelector('#json .jl')")
     page.click(".cu", "0:00:02")  # 제목이 있는 scene의 자막
     page.has("#name", title)
     page.click(".cu", "0:00:10")  # 제목이 없는 scene의 자막
@@ -464,6 +465,8 @@ def test_filters_while_it_grows(empty: Page, fake: Fake, video: str, tmp_path: P
         rt.write_candidate(sid, cand(f"새 {count}", 1, 1))
         wait_count(page, count)
 
+    # "찾기"를 누른 자리의 마우스가 candidate 줄 위에 남으면, 줄이 늘 때 보는 scene이 바뀐다.
+    page.send("Input.dispatchMouseEvent", type="mouseMoved", x=1, y=1)
     looked = page.text("#name")  # 보고 있는 scene에 그사이 제목이 붙는다
     rt.title_candidates(sid, {looked: "가짜 제목"})
     grows()

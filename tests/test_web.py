@@ -101,7 +101,7 @@ def test_raw_is_the_file(web: tuple[Runtime, str, int]) -> None:
 
 def test_preview_is_the_result_file(web: tuple[Runtime, str, int]) -> None:
     rt, sid, port = web
-    sql = 'SELECT quote, name, start, "end", categories FROM candidates WHERE used = 1'
+    sql = 'SELECT quote, name, start, "end", "group" FROM candidates WHERE used = 1'
     assert call(port, "POST", "/api/filter", {"name": "씀", "sql": sql})[0] == 200
     assert rt.read_filter("씀") == sql + "\n"  # agent가 쓰는 것과 같은 파일
     rt.write_filter("agent가 쓴 것", "SELECT name FROM candidates")

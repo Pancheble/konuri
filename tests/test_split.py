@@ -210,15 +210,13 @@ def test_candidates_written_together_are_all_kept(tmp_path: Path, sample: Path) 
     assert sum(together([lambda n=n: write(n) for n in (3, 4, 5, 6)])) == 1
 
 
-def test_main_sees_what_to_check_and_raises_scores_without_rewriting(
-    tmp_path: Path, sample: Path
-) -> None:
+def test_main_sees_what_to_check(tmp_path: Path, sample: Path) -> None:
     rt, sid = split(tmp_path, sample)
     for n in range(1, PIECES + 1):
         assert rt.claim_piece(sid, f"r{n}").piece
-    rt.write_candidate(sid, cand("경계 앞", 2, 3, scores={"웃김/수위": 2}, quote="말 2"))
-    rt.write_candidate(sid, cand("경계 뒤", 3, 3, scores={"웃김/수위": 2}))
-    rt.write_candidate(sid, cand("따로", 5, 5, no_match="맞는 항목 없음: 잔잔함"))
+    rt.write_candidate(sid, cand("경계 앞", 2, 3, quote="말 2"))
+    rt.write_candidate(sid, cand("경계 뒤", 3, 3))
+    rt.write_candidate(sid, cand("따로", 5, 5))
     for n in range(1, PIECES + 1):
         rt.write_node(sid, node(n))
     progress = rt.read_progress(sid)
@@ -226,23 +224,6 @@ def test_main_sees_what_to_check_and_raises_scores_without_rewriting(
     assert progress.empty == [1, 4, 6]  # 후보가 없는 조각
     assert progress.overlapping == [["경계 앞", "경계 뒤"]]  # 조각의 경계에 걸친 후보
     assert progress.unquoted == ["경계 뒤", "따로"]
-
-    # 3점은 메인이 모은 뒤에 점수만 고쳐 올린다. 본문, 인용, 다른 항목의 점수는 그대로다.
-    before = rt.read_candidate(sid, "경계 앞")
-    rt.score_candidates(
-        sid, {"경계 앞": {"웃김/수위": 3, "케미/합방 티키타카": 1}, "따로": {"임시/잔잔": 2}}
-    )
-    after = rt.read_candidate(sid, "경계 앞")
-    assert after.scores == {"웃김/수위": 3, "케미/합방 티키타카": 1}
-    assert (after.body, after.quote, after.lines) == (before.body, before.quote, before.lines)
-    quiet = rt.read_candidate(sid, "따로")
-    assert quiet.scores == {"임시/잔잔": 2} and quiet.no_match is None
-    with pytest.raises(ValueError) as e:
-        rt.score_candidates(
-            sid, {"경계 뒤": {"웃김/수위": 3}, "없음": {"웃김/수위": 1}, "따로": {"없는/항목": 4}}
-        )
-    assert "없는 후보예요: 없음" in str(e.value) and "따로: 채점 기준에 없는 항목" in str(e.value)
-    assert rt.read_candidate(sid, "경계 뒤").scores == {"웃김/수위": 2}  # 하나라도 틀리면 안 바꾼다
 
 
 def test_waiting_call_does_not_block_other_agents(
@@ -362,21 +343,17 @@ def test_merge_fixes_candidate_links_before_removing_the_old_docs(
     assert rt.read_candidate(sid, "진 사람").missing_links == []
 
 
-def test_small_claim_and_score_edges(tmp_path: Path, sample: Path) -> None:
+def test_claim_before_preparing(tmp_path: Path, sample: Path) -> None:
     rt = runtime(tmp_path, StreamEngine(), piece_tokens=30)
     sid = rt.add_source(str(sample)).id
     with pytest.raises(ValueError, match="받아쓰기를 시작하지 않았어요"):
         rt.claim_piece(sid)  # 받아쓰기가 아직 없어요, 가 아니라 준비를 먼저 하라고 안내한다
-    rt, sid = split(tmp_path / "b", sample)
-    rt.write_candidate(sid, cand("맞는 것 없음", 5, 5, no_match="맞는 항목 없음: 잔잔함"))
-    rt.score_candidates(sid, {"맞는 것 없음": {}})  # 점수가 없으면 아무것도 바꾸지 않는다
-    assert rt.read_candidate(sid, "맞는 것 없음").no_match == "맞는 항목 없음: 잔잔함"
 
 
 def test_each_reader_keeps_what_others_wrote(tmp_path: Path, sample: Path) -> None:
     """후보의 읽은 표시는 쓰는 에이전트(reader)마다 따로다. 남이 쓰거나 고친 것을 안 읽고는 덮지 못한다(#87)."""
     rt, sid = split(tmp_path, sample)
-    rt.write_candidate(sid, cand("노래", 1, 3, scores={"웃김/수위": 2}), "r1")
+    rt.write_candidate(sid, cand("노래", 1, 3), "r1")
     # 옆 조각을 맡은 쪽이 경계에 걸친 같은 이름을 쓰면 앞 후보를 덮지 않는다.
     with pytest.raises(ValueError, match="다른 에이전트가 썼을 수도.*이름을 바꿔"):
         rt.write_candidate(sid, cand("노래", 3, 6), "r2")
@@ -384,15 +361,15 @@ def test_each_reader_keeps_what_others_wrote(tmp_path: Path, sample: Path) -> No
         rt.delete_candidate(sid, "노래", "r2")
     assert rt.read_candidate(sid, "노래").lines == LineRange(1, 3)
     # 자기가 쓴 후보는 다시 읽지 않고 고쳐 쓸 수 있다.
-    rt.write_candidate(sid, cand("노래", 1, 4, scores={"웃김/수위": 2}), "r1")
+    rt.write_candidate(sid, cand("노래", 1, 4), "r1")
 
-    # r1이 읽은 뒤 메인이 3점으로 올리면, r1이 읽은 것으로 고쳐 써서 2점으로 되돌리지 못한다.
+    # r1이 읽은 뒤 메인이 제목을 붙이면, r1이 읽은 것으로 고쳐 쓰지 못한다.
     seen = rt.read_candidate(sid, "노래", "r1")
-    rt.score_candidates(sid, {"노래": {"웃김/수위": 3}})
+    rt.title_candidates(sid, {"노래": "노래하다 들킨 별이"})
     with pytest.raises(ValueError, match="직접 고쳤어요.*read_candidate"):
         rt.write_candidate(sid, seen, "r1")
     again = rt.read_candidate(sid, "노래", "r1")
-    assert rt.write_candidate(sid, again, "r1").scores == {"웃김/수위": 3}
+    assert rt.write_candidate(sid, again, "r1").title == "노래하다 들킨 별이"
 
     # 다시 읽으면 고치거나 지울 수 있고, 지우면 읽은 표시도 다 지운다.
     rt.read_candidate(sid, "노래", "r2")
@@ -400,10 +377,10 @@ def test_each_reader_keeps_what_others_wrote(tmp_path: Path, sample: Path) -> No
     folder = tmp_path / "ws"
     assert not [p for p in folder.rglob("노래.md*")]
 
-    # 혼자 차례로 읽는 길(reader 없음)은 전과 같다: 쓰고, 점수를 고치고, 다시 써도 된다.
-    rt.write_candidate(sid, cand("혼자", 2, 2, scores={"웃김/수위": 2}))
-    rt.score_candidates(sid, {"혼자": {"웃김/수위": 3}})
-    rt.write_candidate(sid, cand("혼자", 2, 3, scores={"웃김/수위": 3}))
+    # 혼자 차례로 읽는 길(reader 없음)은 전과 같다: 쓰고, 제목을 붙이고, 다시 써도 된다.
+    rt.write_candidate(sid, cand("혼자", 2, 2))
+    rt.title_candidates(sid, {"혼자": "혼자 부른 노래"})
+    rt.write_candidate(sid, cand("혼자", 2, 3))
     with pytest.raises(ValueError, match="한 줄로"):
         rt.write_candidate(sid, cand("혼자", 2, 3), "r\n1")
 
@@ -411,7 +388,7 @@ def test_each_reader_keeps_what_others_wrote(tmp_path: Path, sample: Path) -> No
 def test_reader_named_like_a_file_does_not_make_a_candidate(tmp_path: Path, sample: Path) -> None:
     """reader 이름이 .md로 끝나도 읽은 표시(노래.md.seen.a.md)는 깨진 후보로 잡히지 않는다(#92)."""
     rt, sid = split(tmp_path, sample)
-    rt.write_candidate(sid, cand("노래", 1, 3, scores={"웃김/수위": 2}), "a.md")
+    rt.write_candidate(sid, cand("노래", 1, 3), "a.md")
     rt.read_candidate(sid, "노래", "a.md")
     assert [c.name for c in rt.list_candidates(sid)] == ["노래"]
     assert rt.read_progress(sid).broken == []
@@ -420,7 +397,7 @@ def test_reader_named_like_a_file_does_not_make_a_candidate(tmp_path: Path, samp
 def test_candidate_name_cannot_overlap_a_seen_mark(tmp_path: Path, sample: Path) -> None:
     """후보 이름에 .md.seen이 들어가면 그 후보를 지울 때 다른 후보 파일이 같이 지워진다. 그래서 쓰지 못하게 한다(#92)."""
     rt, sid = split(tmp_path, sample)
-    rt.write_candidate(sid, cand("노래", 1, 3, scores={"웃김/수위": 2}), "r1")
+    rt.write_candidate(sid, cand("노래", 1, 3), "r1")
     with pytest.raises(ValueError, match="\\.md\\.seen"):
         rt.write_candidate(sid, cand("노래.md.seen.r1", 5, 6), "r2")
     rt.delete_candidate(sid, "노래", "r1")

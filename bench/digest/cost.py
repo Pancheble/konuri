@@ -143,6 +143,8 @@ def phases(turns: list[dict[str, Any]]) -> list[str]:
         i for i, turn in enumerate(turns)
         if any(t[0] == "write_node" and not t[3].get("node", {}).get("children") for t in turn["tools"])
     )  # fmt: skip
+    # 점수를 매기던 때(#191 전)의 기록에서는 list_candidates가 둘씩 견주려고 부른 것이다.
+    after = "둘씩 견주기" if any("rank_candidates" in n for n in names) else "거르기, group, 제목"
     out: list[str] = []
     for i, n in enumerate(names):
         if i < firsts[0]:
@@ -160,8 +162,8 @@ def phases(turns: list[dict[str, Any]]) -> list[str]:
                 out.append("확인(query, read_chat 따위)")
         elif n & {"write_raw", "write_digest"}:  # write_digest는 정리를 없애기(#114) 전의 기록이다
             out.append("raw 만들기")
-        elif n & {"list_candidates", "rank_candidates"}:
-            out.append("둘씩 견주기")
+        elif n & {"list_candidates", "rank_candidates", "sift_candidates", "group_candidates", "title_candidates"}:
+            out.append(after)
         elif n & {"write_node", "descend"}:
             out.append("요약 나무 올리기")
         elif n & MEMORY_TOOLS:

@@ -74,7 +74,7 @@ def test_platform_source_gets_time_links(tmp_path: Path, sample: Path) -> None:
 
     rt = Runtime(tmp_path / "ws", fetchers=[Chzzk(), FileFetcher()], extractor=FakeEngine())
     sid = wait_done(rt, rt.add_source("https://chzzk.naver.com/video/123").id).source_id
-    got = rt.write_candidate(sid, cand("a", 3, 4, scores={"웃김/수위": 2}))
+    got = rt.write_candidate(sid, cand("a", 3, 4))
     assert got.link == "https://chzzk.naver.com/video/123?currentTime=4"
     raw = json.loads(rt.write_raw(sid).path.read_text(encoding="utf-8"))
     assert raw["candidates"][0]["link"] == "https://chzzk.naver.com/video/123?currentTime=4"
@@ -82,14 +82,14 @@ def test_platform_source_gets_time_links(tmp_path: Path, sample: Path) -> None:
 
 def test_editor_verdicts_stay_on_candidates(done: tuple[Runtime, str]) -> None:
     rt, sid = done
-    rt.write_candidate(sid, cand("a", 1, 1, scores={"웃김/수위": 2}))
-    rt.write_candidate(sid, cand("b", 2, 2, scores={"웃김/수위": 2}))
+    rt.write_candidate(sid, cand("a", 1, 1))
+    rt.write_candidate(sid, cand("b", 2, 2))
     rt.mark_used(sid, used=["a"], dropped=["b"])
     with pytest.raises(ValueError, match="없는 후보예요: 없음"):
         rt.mark_used(sid, used=["없음"])
     assert (rt.read_candidate(sid, "a").used, rt.read_candidate(sid, "b").used) == (True, False)
     # 후보를 고쳐 써도 편집자의 판정은 남는다. 표시는 unmarked로 지운다.
-    assert rt.write_candidate(sid, cand("a", 1, 2, scores={"웃김/수위": 3})).used is True
+    assert rt.write_candidate(sid, cand("a", 1, 2)).used is True
     rt.mark_used(sid, unmarked=["a"])
     assert rt.read_candidate(sid, "a").used is None
     assert rt.read_memory_index(sid) == []  # 까닭은 에이전트가 편집자 메모리에 적는다
@@ -115,7 +115,7 @@ def test_progress_tells_where_to_resume(tmp_path: Path, sample: Path) -> None:
     start = rt.read_progress(sid)
     assert (start.pieces, start.next_piece, start.top_node) == (5, 1, None)
     rt.write_node(sid, SummaryNode("p1", "", LineRange(1, 2)))
-    rt.write_candidate(sid, cand("읽다 끊긴 후보", 3, 4, scores={"웃김/수위": 2}))
+    rt.write_candidate(sid, cand("읽다 끊긴 후보", 3, 4))
     rt.write_candidate(sid, cand("까닭 모름", 1, 1, why="모름"))
 
     again = runtime(tmp_path, FakeEngine(), piece_tokens=30)  # 세션이 끊긴 뒤
@@ -152,7 +152,7 @@ def test_old_digest_files_are_left_alone(tmp_path: Path, done: tuple[Runtime, st
     }
     for path, text in old.items():
         path.write_text(text, encoding="utf-8")
-    rt.write_candidate(sid, cand("a", 1, 1, scores={"웃김/수위": 2}))
+    rt.write_candidate(sid, cand("a", 1, 1))
     rt.mark_used(sid, used=["a"])
     rt.read_progress(sid)
     rt.write_raw(sid)

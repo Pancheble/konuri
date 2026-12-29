@@ -19,6 +19,7 @@
 | 7 | 두 채점을 견준다 | `uv run --locked python -m konuri.bench.clips agree <새 작업 폴더> <복사본> <원고 id>` |
 | 8 | 든 토큰과 시간을 센다 | `python bench/digest/usage.py <기록 파일>` |
 
+- 6번과 7번(`strip`, `rescore`, `agree`)과 점수별로 세는 것은 v0.7.0의 코드로 한다. 점수를 없앤 뒤(ADR-0025, #195)의 `compare`는 하이라이트와 전체로만 센다.
 - 에이전트는 konuri MCP 서버만 붙인 화면 없는 Claude Code(`claude -p`)다. 다른 도구와 설정은 모두 껐고, 프롬프트는 `make_digest`가 주는 글(절차 + 원고 주소) 그대로다([절차를 돌려 본 방법](procedure.md)과 같다).
 - 에이전트는 작업 폴더만 본다. 클립 파일은 작업 폴더 밖에 있고, `fetch`는 작업 폴더 안의 경로를 받지 않는다.
 - `compare`에 `--names`를 주면 클립 제목과 후보 이름, 링크가 같이 나온다. 주인이 볼 때만 쓰고 레포에는 넣지 않는다.

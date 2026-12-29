@@ -18,7 +18,7 @@ import pytest
 from test_web_page import opened
 
 REPO = Path(__file__).parent.parent
-FUN = 'SELECT name, tags\nFROM candidates\nWHERE "categories.케미" >= 3'
+FUN = 'SELECT name, "group"\nFROM candidates\nWHERE "group" = \'다 같이 노래\''
 
 
 @pytest.fixture(scope="module")
@@ -90,10 +90,10 @@ def test_python_side_without_packages(built: Path, tmp_path: Path) -> None:
 
     tree, kept, wrong, _, names, clash = run(asked)
     [cond] = tree[1]["tree"]["where"]["items"]
-    assert cond == {"column": "categories.케미", "op": ">=", "value": 3}
+    assert cond == {"column": "group", "op": "=", "value": "다 같이 노래"}
     assert run([("POST", "/api/sql", tree[1])]) == [(200, {"sql": FUN})]
     assert kept[0] == 200 and 0 < kept[1]["counts"]["kept"] < kept[1]["counts"]["total"]
-    assert set(kept[1]["candidates"][0]) == {"name", "tags"}
+    assert set(kept[1]["candidates"][0]) == {"name", "group"}
     assert wrong[0] == 400 and "nope" in wrong[1]["error"]
     assert names == (200, ["케미"])
     assert clash[0] == 409 and clash[1]["sql"].strip() == FUN

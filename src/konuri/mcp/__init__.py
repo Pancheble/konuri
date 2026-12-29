@@ -105,7 +105,6 @@ body에는 칸 넷(무슨 일, 왜 재미있나, 근거, 앞뒤)을 `## 칸 이�
   ("편집자님 여기", "이거 클립 따 줘"). 반응이 없는 조용한 장면이면 그렇다고 적는다. 편집자 메모리의 기준에 맞으면 그것도 적는다.
 - 앞뒤: 이 장면을 쓰려면 같이 봐야 하는 곳(복선, 다른 후보, thread 문서).
 - people: 이 장면에 나오는 사람의 person 문서 이름 목록. 글과 메모리로 짐작되면 적고, 모르면 비운다. 없는 문서는 거절되니 먼저 쓴다.
-- tags: 무엇에 대한 장면인지(벌칙, 노래, 게임 이름). read_tags에 있는 것을 먼저 쓴다. body의 칸이 아니다.
 - {verify}(그 구간에 채팅을 올린 사람 수, 많이 나온 말,
   한 사람의 도배인지, 투표나 인사인지). 그 채널에서만 통하는 것(웃음으로 쓰는 이모티콘, 투표 방식)은
   {channel}.
@@ -155,7 +154,6 @@ PROCEDURE = f"""# konuri로 raw 만드는 절차
   이 채널에서 무엇이 클립이 되는지(criteria), 되풀이되는 말과 밈(term), 자주 나오는 사람(person)을
   write_memory로 스트리머 메모리에 적는다. 클립마다 문서를 만들지 말고 여러 클립에 되풀이되는 것만 적는다.
   클립이 없다고 오면(채널이 없는 원고, 받지 못함) 건너뛴다.
-- read_tags로 이미 쓴 태그를 읽는다.
 - 목차에서 criteria 문서는 모두, 나머지는 필요한 것을 read_memory로 읽어 무엇을 눈여겨볼지 정한다.
 
 ## 2. 조각을 1번부터 끝까지 읽기
@@ -258,7 +256,7 @@ read_piece로 1번부터 하나씩 읽는다. 받아쓰기를 따라잡으면 re
 
 ## 4. 편집자와 이어 가기
 원고를 처음부터 다시 읽지 않는다. 쌓아 둔 후보, 요약 나무, 메모리를 다시 쓴다(다음 세션이어도 남아 있다).
-- 문장으로 말한 장면(예: "후원 리액션 웃긴 데"): list_candidates로 태그와 group에서 먼저 찾는다. 없으면 descend와
+- 문장으로 말한 장면(예: "후원 리액션 웃긴 데"): list_candidates로 group과 제목, 무슨 일에서 먼저 찾는다. 없으면 descend와
   read_node로 요약 나무를 내려가고, 떠오르는 낱말로 search를 해서 read_lines로 원문을 확인한다. 요약에는 빠진 것이 있다.
   후보에 없던 장면을 찾으면 write_candidate로 더하고, 편집자가 찾는 장면이니 accept_candidates로 받아들인 것으로 남기고, group과 제목도 붙이고, "이런 것도 찾는다"를 편집자 메모리(place가 editor)에 criteria로 적는다.
 - "뭐 더 없어?": 후보가 드문 곳을 요약 나무에서 찾아 read_lines로 다시 읽고 후보를 더한다. group과 제목도 붙인다.
@@ -277,7 +275,7 @@ read_piece로 1번부터 하나씩 읽는다. 받아쓰기를 따라잡으면 re
   까닭을 물어서 편집자 메모리에 criteria 문서로 적는다. 다음 원고에서 그것이 기준이 된다.
 - 편집자가 후보나 문서를 직접 고쳤다고 거절되면 read_candidate, read_memory로 다시 읽고
   그 위에 고친다. 편집자가 고친 것을 되돌리지 않는다.
-- 원하는 것만 받고 싶다고 하면("벌칙만, 시각이랑 인용만") SQL SELECT 하나로 적어 write_filter로 이름을 붙여 저장하고 run_filter로 돌려 결과 파일 경로와 개수를 알린다. 망설인 것은 조건을 적지 않으면 같이 나온다. 빼 달라고 하면 WHERE highlight = 1로 거른다. 저장한 것은 list_filters와 read_filter로 보고 다른 원고에도 이름으로 다시 쓴다.
+- 원하는 것만 받고 싶다고 하면("하이라이트만, 시각이랑 인용만") SQL SELECT 하나로 적어 write_filter로 이름을 붙여 저장하고 run_filter로 돌려 결과 파일 경로와 개수를 알린다. 망설인 것은 조건을 적지 않으면 같이 나온다. 빼 달라고 하면 WHERE highlight = 1로 거른다. 저장한 것은 list_filters와 read_filter로 보고 다른 원고에도 이름으로 다시 쓴다.
 - 메모리에 무엇을 적었는지 그때그때 편집자에게 알린다. "이거 기억해"는 맞는 자리(스트리머에 대한 것은 streamer,
   편집자가 원하는 것은 editor)와 종류의 문서로 write_memory로 적고, 적었다고 알린다.
 """
@@ -291,7 +289,6 @@ konuri 도구만 쓴다. 대화에 남은 것에 기대지 않고, 읽은 것은
 {_HOW}
 ## 1. 읽기 전에(한 번에 같이 부른다)
 - read_memory_index로 메모리의 목차를 읽는다. criteria 문서는 모두, 나머지는 필요한 것을 read_memory로 읽는다.
-- read_tags로 이미 쓴 태그를 읽는다.
 
 ## 2. 조각 맡기
 - claim_piece를 부른다. source_id는 메인이 준 원고 id, reader는 메인이 준 네 이름이다. write_candidate,
@@ -391,7 +388,6 @@ def build_server(runtime: Runtime) -> MCPServer:
         runtime.sift_candidates,
         runtime.group_candidates,
         runtime.title_candidates,
-        runtime.read_tags,
         runtime.read_clips,
         runtime.write_filter,
         runtime.read_filter,

@@ -2,7 +2,7 @@
 
 긴 방송을 대신 읽고, 쓸 만한 장면을 찾아 줘요.
 
-![konuri 웹 화면: 지어낸 방송에서 찾은 장면](docs/design/168-site/demo.jpg)
+![konuri 웹 화면: 지어낸 방송에서 찾은 장면](docs/design/195-no-scores/raw.jpg)
 
 konuri는 방송 다시보기(source)에서 편집에 쓸 장면(highlight)을 찾아 줘요. 찾은 것은 source마다 JSON 파일 하나(raw)로 남아요. 화면에서 보고 거르거나, Claude Code에 말로 시켜 원하는 것만 받을 수 있어요. 위 그림은 지어낸 방송이에요.
 
