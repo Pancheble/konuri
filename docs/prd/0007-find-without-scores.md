@@ -44,7 +44,7 @@ ADR-0025의 "정한 것"과 "바꾸는 조건"이다. 더해서:
 ### 세션이 기본값으로 채운 것
 
 - candidate 하나는 group 하나에만 든다. 비슷한 것이 없으면 혼자인 group이 된다. group은 다 읽은 뒤 main agent가 한 번에 짓는다(piece agent는 자기 piece만 봐서다).
-- 표시 없이 적는 눈높이는 "따로 잘라도 될 scene만"으로 지금 piece agent의 것과 같다. chat이 몰린 되풀이 회차를 회차마다 적는 것은 그대로이고, 그 회차만 따로 자르기에 못 미치면 표시한다. 반응은 큰데 까닭을 모르는 scene도 표시한다([ADR-0015](../adr/0015-pieces-are-read-by-many-agents-at-once.md)).
+- 표시 없이 적는 눈높이는 "따로 잘라도 될 scene"이고 기본은 highlight다. 망설인 까닭을 그 scene에 대해 구체적으로 댈 수 있을 때만 표시한다. 조용하다는 것이나 chat이 적다는 것 하나만으로는 표시하지 않고, 개수나 비율을 정해 주지 않는다. chat이 몰린 되풀이 회차를 회차마다 적는 것은 그대로이고, 앞 회차와 똑같아서 그 회차만 따로 자르면 볼 것이 없을 때만 표시한다. 반응은 큰데 까닭을 모르는 scene도 표시한다([ADR-0015](../adr/0015-pieces-are-read-by-many-agents-at-once.md)).
 - "까닭 모름"은 score가 없는 것이 아니라 까닭 칸에 "모름"이라고 적은 것으로 안다.
 - 표시는 candidate 파일에 `unsure`로 남긴다. 처음 쓸 때 정하고 고쳐 써도 남으며, editor가 넣어 달라고 하면 도구로 지운다. 무엇 때문에 망설였는지는 본문에 적는다. 표시한 것에도 group과 title을 붙인다.
 - 코드와 파일의 이름은 `candidate` 그대로 둔다. raw와 filter의 `highlight`는 표시가 없다는 뜻으로 남긴다. 같은 뜻의 열을 더 만들지 않는다.

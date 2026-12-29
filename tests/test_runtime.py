@@ -327,6 +327,10 @@ def test_mcp_procedure_prompt(tmp_path: Path) -> None:
             # 나눠 읽을 때와 차례로 읽을 때 모두 망설인 장면을 버리지 않고 표시해서 넣는다.
             for text in (PROCEDURE, PIECE_GUIDE):
                 assert "망설인 장면도 버리지 않고\nunsure를 true로" in text
+                # 기본은 highlight다. 아끼게 만드는 말도, 정해 준 개수도 없다.
+                assert "기본은 하이라이트다" in text
+                for gone in ("엄격", "확실한 것만", "아껴", "2~4개"):
+                    assert gone not in text, gone
 
     asyncio.run(go())
     # 절차는 기본 템플릿의 칸 이름을 다 말한다. 안 그러면 에이전트가 칸마다 한 번씩 거절당하며 배운다.
