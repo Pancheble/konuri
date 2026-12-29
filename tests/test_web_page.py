@@ -242,8 +242,9 @@ def test_opens_raw_with_titles(ws: tuple[Runtime, str], page: Page) -> None:
     rt.title_candidates(sid, {"a 벌칙": title})
     rt.write_raw(sid)
     rt.write_filter("제목", "SELECT name, title FROM candidates WHERE NOT is_empty(title)")
+    page.js("window.old = true")
     page.send("Page.reload")
-    page.wait("!!document.querySelector('#json .jl')")
+    page.wait("!window.old && !!document.querySelector('#json .jl')")
     page.click(".cu", "0:00:02")  # 제목이 있는 scene의 자막
     page.has("#name", title)
     page.click(".cu", "0:00:10")  # 제목이 없는 scene의 자막
