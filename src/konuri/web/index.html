@@ -330,7 +330,7 @@ const same = (a, b) => a === b || (a.raw ?? a.lit) === (b.raw ?? b.lit);
 const plain = (node) => node?.lit === undefined ? undefined : JSON.parse(node.lit);
 
 // 지금 보는 source
-let src = null;    // {id, title, text, node, cands: [{name, start, end}], total, find: 웹에서 시킨 찾기(없으면 null)}
+let src = null;    // {id, title, text, node, cands: [{name, title, start, end}], total, find: 웹에서 시킨 찾기(없으면 null)}
 let cols = [];     // 이 source의 열: {name, kind, values?}
 let tabs = [];     // 연 filter. 아래 "filter 탭"
 let at = null;     // 보고 있는 tab. null이면 raw
@@ -599,7 +599,8 @@ $("play").onclick = () => src && play(now);
 function paintSpot() {
   $("dot").style.left = src?.total ? Math.min(100, now.t / src.total * 100) + "%" : "0";
   $("at").textContent = clock(now.t);
-  if ($("name").textContent !== now.name) $("name").textContent = now.name;
+  const shown = src?.cands.find((c) => c.name === now.name)?.title ?? now.name;  // 같은 scene인지는 name으로만 가린다
+  if ($("name").textContent !== shown) $("name").textContent = shown;
   let lo = 0, hi = cues.length;  // start가 지금보다 늦지 않은 마지막 줄
   while (lo < hi) { const mid = (lo + hi) >> 1; if (cues[mid].start <= now.t + .01) lo = mid + 1; else hi = mid; }
   const i = Math.max(0, lo - 1), row = cues[i]?.row;
@@ -703,8 +704,9 @@ async function grow(s) {
       if (s !== src) return;
       Object.assign(s, { raw: true, text, node: parse(text), error: null, grown: !!s.node });
       cols = columns;
-      s.cands = (child(s.node, "candidates")?.kids ?? []).map((c) => ({ name: plain(child(c, "name")), start: plain(child(c, "start")), end: plain(child(c, "end")) }))
+      s.cands = (child(s.node, "candidates")?.kids ?? []).map((c) => ({ name: plain(child(c, "name")), title: plain(child(c, "title")), start: plain(child(c, "start")), end: plain(child(c, "end")) }))
         .filter((c) => typeof c.start === "number");
+      paintSpot();  // 그사이 제목이 붙었을 수 있다
       paintAll();
       // 고치는 중인 filter는 곧 새 raw로 돌 테니 치던 것을 끊지 않는다
       for (const t of [at, ...tabs.filter((x) => x !== at)]) if (t && !(t.dirty && t.timer)) await change(t, "run", 0);
@@ -1208,7 +1210,7 @@ function addTab() {
   change(t, "run", 0);
   if (!src?.node) return;
   $("panel").showPopover();
-  openCell("add");
+  openCell("add", false);  // 목록은 + 조건을 눌러야 열린다
 }
 
 // 조건과 SQL
@@ -1256,7 +1258,7 @@ function cell(id, text, cls, fill, width) {
   const b = el("button", { className: "cb " + cls, "data-id": id }, el("span", { className: "cut" }, text), icon("down"));
   return [b, menuOn(b, fill, width)];
 }
-const LEAD = ["name", "tags", "people", "categories", "highlight", "start", "rank"];
+const LEAD = ["name", "title", "tags", "people", "categories", "highlight", "start", "rank"];
 function columnItems(pickOne, now, sortable) {
   const rank = (c) => { const i = LEAD.indexOf(c.name.split(".")[0]); return i < 0 ? LEAD.length : i; };
   return cols.filter((c) => !sortable || c.kind !== "list").toSorted((a, b) => rank(a) - rank(b))

@@ -1017,8 +1017,7 @@ class Runtime:
                 )
                 doc = dataclasses.replace(doc, source=first)
             text = _render_memory(doc)
-            _write_text(path, text)
-            _write_text(_seen_path(path), _sha(text))
+            _write_seen(path, text)
         return path
 
     def add_memory(self, source_id: str, doc: MemoryDoc) -> Path:
@@ -1051,11 +1050,8 @@ class Runtime:
                     )
                 text = _render_memory(dataclasses.replace(old, body=_joined(old.body, doc.body)))
                 # 편집자가 직접 고친 문서면 읽지 않은 채로 둔다. 덧붙이기는 고친 것을 덮지 않는다.
-                seen = _seen_path(path)
-                clean = seen.exists() and seen.read_text() == _sha(was)
-            _write_text(path, text)
-            if clean:
-                _write_text(_seen_path(path), _sha(text))
+                clean = _is_seen(path)
+            (_write_seen if clean else _write_text)(path, text)
         return path
 
     def merge_memory(self, source_id: str, into: str, names: list[str]) -> Path:
@@ -1101,8 +1097,7 @@ class Runtime:
             for d in docs[1:]:
                 body = _joined(body, d.body)
             text = _render_memory(dataclasses.replace(docs[0], body=body))
-            _write_text(paths[0], text)
-            _write_text(_seen_path(paths[0]), _sha(text))
+            _write_seen(paths[0], text)
             for p in paths[1:]:
                 p.unlink()
                 _seen_path(p).unlink(missing_ok=True)
@@ -1114,11 +1109,7 @@ class Runtime:
             was = path.read_text(encoding="utf-8")
             text = _LINK.sub(lambda m: f"[[{new}]]" if m[1].strip() in old else m[0], was)
             if text != was:
-                seen = _seen_path(path)
-                clean = seen.exists() and seen.read_text() == _sha(was)
-                _write_text(path, text)
-                if clean:
-                    _write_text(seen, _sha(text))
+                (_write_seen if _is_seen(path) else _write_text)(path, text)
 
     def _rename_people(self, folder: Path, old: set[str], new: str) -> None:
         """후보 파일 머리의 people 칸에서 옛 이름을 새 이름으로 바꾼다(겹치면 하나만). 편집자가 고친 파일은 읽지 않은 채로 둔다."""
@@ -1133,11 +1124,7 @@ class Runtime:
                     lines[i] = "people: " + ", ".join(dict.fromkeys(names))
             text = "\n".join(lines)
             if text != was:
-                seen = _seen_path(path)
-                clean = seen.exists() and seen.read_text() == _sha(was)
-                _write_text(path, text)
-                if clean:
-                    _write_text(seen, _sha(text))
+                (_write_seen if _is_seen(path) else _write_text)(path, text)
 
     def delete_memory(self, source_id: str, place: MemoryPlace, name: str) -> None:
         """메모리 문서 지우기(틀린 문서). 편집자가 직접 고친 문서는 read_memory로 다시 읽은 뒤 지운다."""
@@ -1166,8 +1153,7 @@ class Runtime:
                 )
             doc = _parse_memory(here.read_text(encoding="utf-8"), here)
             text = _render_memory(dataclasses.replace(doc, source=source_id))
-            _write_text(there, text)
-            _write_text(_seen_path(there), _sha(text))
+            _write_seen(there, text)
             here.unlink()
             _seen_path(here).unlink(missing_ok=True)
         return there
@@ -1198,11 +1184,8 @@ class Runtime:
 
         편집자가 직접 고친 것도, 다른 에이전트가 쓴 것도(후보는 reader마다 따로 본다, ADR-0015) 여기서 걸린다.
         """
-        seen = _seen_path(path, reader)
-        known = seen.read_text() if seen.exists() else None
-        current = _sha(path.read_text(encoding="utf-8")) if path.exists() else None
-        if current != known:
-            what = "지웠어요" if current is None else "직접 고쳤어요"
+        if not _is_seen(path, reader):
+            what = "직접 고쳤어요" if path.exists() else "지웠어요"
             raise ValueError(
                 f"편집자가 이 파일을 {what}(나눠 읽으면 다른 에이전트가 썼을 수도 있어요). "
                 "덮어쓰지 않으려고 멈췄어요. 다른 것이면 이름을 바꿔 쓰고, "
@@ -1319,18 +1302,14 @@ class Runtime:
         읽은 표시는 reader의 것만 고친다. 다른 reader는 다시 읽어야 이 후보를 고쳐 쓸 수 있다.
         """
         path = self.workspace.candidate_path(source_id, candidate.name)
-        mark = _seen_path(path, reader)
-        clean = (
-            seen
-            or not path.exists()
-            or (mark.exists() and mark.read_text() == _sha(path.read_text(encoding="utf-8")))
-        )
+        clean = seen or not path.exists() or _is_seen(path, reader)
         filled = self._filled(source_id, candidate)[0]
         text = _render_candidate(filled)
         path.parent.mkdir(parents=True, exist_ok=True)
-        _write_text(path, text)
         if clean:
-            _write_text(mark, _sha(text))
+            _write_seen(path, text, reader)
+        else:
+            _write_text(path, text)
         return filled
 
     def read_candidate(self, source_id: str, name: str, reader: str = "") -> Candidate:
@@ -2423,6 +2402,32 @@ def _text_or_none(path: Path) -> str | None:
 def _seen_path(path: Path, reader: str = "") -> Path:
     """런타임이 마지막으로 읽거나 쓴 파일의 sha256을 적는 곳. 후보는 reader마다 따로 둔다(ADR-0015)."""
     return path.with_name(path.name + ".seen" + (f".{file_name(reader)}" if reader else ""))
+
+
+_GONE = "-"
+"""본 기록에 '파일이 없다'를 적는 말."""
+
+
+def _now_sha(path: Path) -> str:
+    return _sha(path.read_text(encoding="utf-8")) if path.exists() else _GONE
+
+
+def _is_seen(path: Path, reader: str = "") -> bool:
+    """파일이 런타임이 읽거나 쓴 그대로인가. 본 기록이 없으면 파일도 없어야 그대로다."""
+    mark = _seen_path(path, reader)
+    return _now_sha(path) in (mark.read_text().split() if mark.exists() else [_GONE])
+
+
+def _write_seen(path: Path, text: str, reader: str = "") -> None:
+    """파일을 쓰고 본 것으로 적는다.
+
+    둘 사이에서 강제로 꺼져도 우리가 쓴 것을 편집자가 고친 것으로 보지 않게, 쓰기 전에 지금 것과 새것을 함께
+    적어 둔다(#186). 부르는 쪽은 지금 것이 본 그대로인지(_is_seen) 먼저 확인한다.
+    """
+    mark, new = _seen_path(path, reader), _sha(text)
+    _write_text(mark, f"{_now_sha(path)}\n{new}")
+    _write_text(path, text)
+    _write_text(mark, new)
 
 
 def _reader(reader: str) -> str:

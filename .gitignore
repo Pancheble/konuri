@@ -12,3 +12,5 @@ __pycache__
 # 원본 HAR에는 쿠키와 토큰이 들어 있다. 지운 것만 커밋한다(docs/platforms/README.md)
 *.har
 !tests/platforms/**/session.har
+# site/build.py가 만드는 폴더
+/_site/

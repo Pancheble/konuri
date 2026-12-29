@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>konuri</title>
+<meta name="description" content="긴 방송을 대신 읽고, 쓸 만한 장면을 찾아 줘요.">
+<style>
+  :root { color-scheme: light; --ink: #1d1d1f; --dim: #6e6e73; --line: #ececef; --hover: #f4f4f6; --blue: #0066cc; }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 32px; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  body { margin: 0; background: #fff; color: var(--ink); font: 17px/1.6 system-ui, -apple-system, "Apple SD Gothic Neo", sans-serif; letter-spacing: -.2px; word-break: keep-all; }
+  a { color: var(--blue); text-decoration: none; } a:hover { text-decoration: underline; }
+  :focus-visible { outline: 2px solid #0071e3; outline-offset: 2px; }
+  nav { display: flex; align-items: center; gap: 24px; max-width: 1360px; margin: 0 auto; padding: 20px 40px; font-size: 15px; }
+  nav b { flex: 1; font-size: 17px; font-weight: 600; }
+  nav a { color: var(--ink); }
+  .top { max-width: 1360px; margin: 0 auto; padding: 72px 40px 48px; }
+  h1 { margin: 0; font-size: clamp(32px, 4.6vw, 56px); line-height: 1.2; font-weight: 600; letter-spacing: -.03em; }
+  .show { max-width: 1360px; margin: 0 auto; padding: 0 40px; }
+  .bar { display: flex; justify-content: space-between; gap: 16px; margin-bottom: 12px; font-size: 15px; color: var(--dim); }
+  .bar a { flex: none; }
+  iframe { display: block; width: 100%; height: 760px; border: 1px solid #dededf; border-radius: 16px; background: #fff; }
+  .text { max-width: 720px; margin: 0 auto; padding: 120px 40px 0; }
+  h2 { margin: 0 0 24px; font-size: 32px; line-height: 1.25; font-weight: 600; letter-spacing: -.02em; }
+  dl { margin: 0; } dt { font-weight: 600; } dd { margin: 4px 0 24px; color: #515154; }
+  ol { margin: 0; padding: 0; list-style: none; counter-reset: n; }
+  li { padding: 28px 0; border-top: 1px solid var(--line); counter-increment: n; }
+  li h3 { margin: 0 0 4px; font-size: 19px; font-weight: 600; } li h3::before { content: counter(n) ". "; }
+  li p { margin: 0 0 12px; color: #515154; } li p:last-child { margin: 0; }
+  .cmd { display: flex; align-items: center; margin: 12px 0; border-radius: 12px; background: var(--hover); }
+  .cmd code { flex: 1; min-width: 0; padding: 14px 0 14px 18px; white-space: pre-wrap; word-break: break-all; font: 13.5px/1.5 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0; }
+  .cmd button { flex: none; height: 44px; padding: 0 18px; border: 0; background: none; color: var(--blue); font: inherit; font-size: 15px; cursor: pointer; }
+  p code, dd code { font: .88em ui-monospace, "SF Mono", Menlo, monospace; }
+  footer { max-width: 720px; margin: 120px auto 0; padding: 32px 40px 80px; border-top: 1px solid var(--line); color: var(--dim); font-size: 14px; }
+  @media (max-width: 720px) {
+    nav, .top, .show, .text, footer { padding-left: 20px; padding-right: 20px; }
+    .top { padding-top: 40px; padding-bottom: 32px; } .text { padding-top: 80px; }
+    iframe { height: 640px; }
+  }
+</style>
+</head>
+<body>
+<nav><b>konuri</b><a href="#install">설치</a><a href="https://github.com/Pancheble/konuri">GitHub</a></nav>
+<header class="top"><h1>긴 방송을 대신 읽고,<br>쓸 만한 장면을 찾아 줘요.</h1></header>
+<main>
+  <section class="show" aria-label="체험판">
+    <div class="bar"><span>지어낸 3시간짜리 방송이에요. 눌러 보세요.</span><a href="demo/">크게 보기</a></div>
+    <iframe src="demo/" title="konuri 체험판"></iframe>
+  </section>
+  <section class="text">
+    <h2>쓰기 전에</h2>
+    <dl>
+      <dt>맥에서만 돼요</dt><dd>윈도우는 아직 안 돼요.</dd>
+      <dt>찾기는 내 컴퓨터에서 해요</dt><dd>컴퓨터에 깔린 Claude Code가 방송을 읽어요. 이 사이트에서는 찾을 수 없어요.</dd>
+      <dt>Claude 사용량이 들어요</dt><dd>방송 하나에 13~28달러어치쯤이에요. 구독이면 돈이 따로 나가지 않고 한도에서 빠져요. 한도가 다 되면 멈추고, 풀린 뒤에 이어서 찾을 수 있어요.</dd>
+    </dl>
+  </section>
+  <section class="text" id="install">
+    <h2>설치</h2>
+    <ol>
+      <li><h3>터미널 열기</h3><p><code>⌘ + 스페이스</code>를 누르고 "터미널"을 쳐서 열어요. 아래 명령을 하나씩 복사해 붙여 넣고 엔터를 누르면 돼요.</p></li>
+      <li><h3>Claude Code 설치하고 로그인하기</h3>
+        <div class="cmd"><code>curl -fsSL https://claude.ai/install.sh | bash</code></div>
+        <p>끝나면 터미널 창을 새로 열고 로그인해요. 브라우저가 열리면 거기서 로그인하고 돌아오면 돼요.</p>
+        <div class="cmd"><code>claude auth login</code></div>
+        <p><code>claude auth status</code>를 쳤을 때 <code>"loggedIn": true</code>가 보이면 된 거예요. 안 되면 <a href="https://code.claude.com/docs/en/setup">Claude Code 설치 문서</a>를 봐 주세요.</p></li>
+      <li><h3>uv 설치하기</h3><p>konuri를 받아서 켜 주는 프로그램이에요.</p>
+        <div class="cmd"><code>curl -LsSf https://astral.sh/uv/install.sh | sh</code></div>
+        <p>끝나면 터미널 창을 한 번 더 새로 열어요. <code>uv --version</code>을 쳤을 때 숫자가 나오면 된 거예요. 안 되면 <a href="https://docs.astral.sh/uv/getting-started/installation/">uv 설치 문서</a>를 봐 주세요.</p></li>
+      <li><h3>konuri 켜기</h3>
+        <div class="cmd"><code>uvx --from https://github.com/Pancheble/konuri/archive/refs/heads/main.zip konuri web</code></div>
+        <p>브라우저에 "source 넣기" 화면이 열리면 된 거예요. 방송 링크를 붙여 넣고 <b>찾기</b>를 눌러요. 다음부터는 이 명령만 다시 치면 돼요. 끌 때는 터미널에서 <code>Ctrl + C</code>를 눌러요.</p></li>
+    </ol>
+  </section>
+</main>
+<footer>konuri는 개인이 만든 오픈 소스예요(MIT). Anthropic이나 방송 플랫폼이 만든 것이 아니에요. 터미널에서 MCP로 쓰는 법은 <a href="https://github.com/Pancheble/konuri#readme">README</a>에 있어요.</footer>
+<script>
+for (const box of document.querySelectorAll(".cmd")) {
+  const b = Object.assign(document.createElement("button"), { textContent: "복사", type: "button" });
+  b.onclick = async () => {
+    try { await navigator.clipboard.writeText(box.firstElementChild.textContent); b.textContent = "복사했어요"; } catch { b.textContent = "복사하지 못했어요"; }
+    setTimeout(() => b.textContent = "복사", 2000);
+  };
+  box.append(b);
+}
+</script>
+</body>
+</html>

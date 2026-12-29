@@ -34,10 +34,10 @@ packages = ["src/konuri", "src/konuri_platforms"]
 
 [tool.ruff]
 line-length = 100
-include = ["src/**/*.py", "tests/**/*.py"]
+include = ["src/**/*.py", "tests/**/*.py", "site/**/*.py"]
 
 [tool.pyright]
-include = ["src", "tests"]
+include = ["src", "tests", "site"]
 typeCheckingMode = "strict"
 
 [tool.pytest.ini_options]
