@@ -17,6 +17,7 @@ from typing import Any
 
 import pytest
 from test_capture import RED, make_video
+from test_filter import make
 from test_materials_url import CHZZK, chzzk
 from test_web import call, read
 
@@ -523,3 +524,22 @@ def test_only_json_post(port: int, fake: Fake, video: Path) -> None:
     for bad in ("..", "../../x", "/etc/passwd", ""):
         assert post(port, "/api/find/resume", source=bad)[0] == 400
         assert call(port, "GET", f"/api/find?source={bad}")[0] == 400
+
+
+def test_title_of_past_find_is_kept(tmp_path: Path, sample: Path) -> None:
+    """전에 웹에서 찾은 source의 제목은 find/에만 있다. 웹을 켜면 source에도 남는다. 파일 이름은 제목이 아니다."""
+    rt, sid = make(tmp_path, sample)
+    folder = rt.workspace.root / "find"
+    folder.mkdir()
+    record = {"source": sid, "title": "가짜 방송 제목", "started_at": "", "state": "done"}
+
+    def start(kind: str) -> str | None:
+        (folder / f"{sid}.json").write_text(json.dumps({**record, "kind": kind}))
+        (folder / "깨진.json").write_text("{")
+        make_server(rt, 0).server_close()
+        return rt.label_source(sid)[1]
+
+    assert start("file") is None
+    assert start("url") == "가짜 방송 제목"
+    rt.add_source(rt.read_source(sid).location)  # 다시 넣어도 남는다
+    assert rt.label_source(sid) == (1, "가짜 방송 제목")

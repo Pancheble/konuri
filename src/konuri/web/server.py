@@ -178,9 +178,12 @@ def _sources(rt: Runtime, _: dict[str, Any]) -> list[dict[str, Any]]:
     for s in rt.list_sources():
         raw_path = rt.workspace.source_dir(s.id) / RAW_FILE
         raw = json.loads(raw_path.read_text(encoding="utf-8")) if raw_path.exists() else None
+        number, title = rt.label_source(s.id)
         out.append(
             {
                 "id": s.id,
+                "number": number,
+                "title": title,
                 "streamer": s.streamer,
                 "location": s.location,
                 "kind": s.kind.value,

@@ -108,16 +108,16 @@ def test_home_shows_the_demo(url: str, tmp_path: Path) -> None:
 def test_demo_views_and_sends_to_install(url: str, tmp_path: Path) -> None:
     with opened(url + "demo/", tmp_path) as page:
         page.has("#json", "두부")
+        page.has("#sources", "지어낸 방송")
         page.has("#cues", "오늘 진짜 할 말이 많아요")
         page.has("#videonote", "지어낸 방송이라 영상은 없어요.")
         assert not page.js(
             "!!document.querySelector('script[src*=pyodide]')"
         )  # 보기만으로는 안 받는다
-        page.click(".jl.tall .fold")
+        page.click(".jl.cand .fold")
         page.has("#json", '"start"')
 
-        page.click("#source")
-        page.click("#sources .link", "+ source 넣기")
+        page.click("#add")
         page.has("#demoask", "찾기는 내 컴퓨터에서 해요")
         page.click("#demoask a", "설치 방법")
         page.wait("location.pathname === '/konuri/' && location.hash === '#install'")

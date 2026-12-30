@@ -18,7 +18,7 @@ raw는 source 하나에서 찾은 것을 빠짐없이 닿게 하는 JSON 파일 
 
 | 열 | 뜻 |
 |---|---|
-| `version` | raw의 판(`CONTRACT_VERSION`, 지금 10) |
+| `version` | raw의 판(`CONTRACT_VERSION`, 지금 11) |
 | `made_at` | 만든 시각(UTC, ISO 8601) |
 | `source` | source의 정보. 아래 "source" |
 | `counts` | `candidates`(candidate 수), `highlights`(highlight 수. `candidates`에서 빼면 망설인 수다), `unknown`(까닭 모름 수: "왜 재미있나" 칸이 "모름"으로 시작한다) |
@@ -31,12 +31,13 @@ raw는 source 하나에서 찾은 것을 빠짐없이 닿게 하는 JSON 파일 
 
 ## source
 
-`source`는 `source.json`의 열에 길이를 더한 것이다. 열은 `id`, `number`부터 나온다.
+`source`는 `source.json`의 열에 길이를 더한 것이다. 열은 `id`, `number`, `title`부터 나온다.
 
 | 열 | 뜻 |
 |---|---|
 | `id` | source id |
 | `number` | source의 number(`#2`의 2). 작업 폴더에 넣은 순서로 붙고 바뀌지 않는다. 그 작업 폴더 안에서만 통한다 |
+| `title` | 방송 제목. 플랫폼에서 받거나 웹에서 찾을 때 안 것이다. 모르면 `null`(영상 파일, 제목을 남기지 않던 때 넣은 source, MCP로 넣은 유튜브). `CONTRACT_VERSION` 11부터 있다 |
 | `kind` | `url`(주소) 또는 `file`(파일) |
 | `location` | 주소나 파일 경로 |
 | `streamer` | streamer. 모르면 `null` |

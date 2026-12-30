@@ -698,12 +698,14 @@ class Runtime:
             for p in (folder / CAPTURES_DIR).glob("*.png")
             if re.fullmatch(r"\d+-\d+-\d+", p.stem)
         )
+        number, title = self.label_source(source_id)
         raw = {
             "version": CONTRACT_VERSION,
             "made_at": datetime.now(UTC).isoformat(timespec="seconds"),
             "source": {
                 "id": source.id,
-                "number": self._source_number(source_id),
+                "number": number,
+                "title": title,
                 **dataclasses.asdict(source),
                 "duration": _duration(folder / MEDIA_DIR / AUDIO_FILE, lines),
             },
@@ -946,14 +948,29 @@ class Runtime:
         paths = sorted(self.workspace.sources_dir().glob(f"*/{SOURCE_FILE}"))
         return [_source(_read_json(p)) for p in paths]
 
-    # number(ADR-0026). agent가 받는 도구와 타입에는 나오지 않는다. 파일과 raw, filter에만 있다.
+    # number(ADR-0026)와 방송 제목. agent가 받는 도구와 타입에는 나오지 않는다. 파일과 raw, filter에만 있다.
 
-    def _write_source(self, source_id: str, data: dict[str, Any]) -> None:
-        """source.json을 쓴다. 있던 number는 그대로 두고, 없으면 새로 붙인다."""
+    def label_source(self, source_id: str) -> tuple[int, str | None]:
+        """사람이 source를 알아보는 것: number와 방송 제목. 제목은 플랫폼이나 웹에서 알아낸 것이고, 모르면 None이다."""
+        number = self._source_number(source_id)
+        return number, _read_json(self.workspace.source_dir(source_id) / SOURCE_FILE).get("title")
+
+    def title_source(self, source_id: str, title: str) -> None:
+        """source에 방송 제목을 남긴다. 이미 있으면 그대로 둔다."""
+        self.read_source(source_id)  # 없는 source면 여기서 알린다
         path = self.workspace.source_dir(source_id) / SOURCE_FILE
         with _locked(self.workspace.sources_dir()):
-            had = _read_json(path).get("number") if path.exists() else None
-            _write_json(path, data if had is None else {**data, "number": had})
+            data = _read_json(path)
+            if not data.get("title"):
+                _write_json(path, {**data, "title": title})
+
+    def _write_source(self, source_id: str, data: dict[str, Any]) -> None:
+        """source.json을 쓴다. 있던 number와 제목은 그대로 두고, number가 없으면 새로 붙인다."""
+        path = self.workspace.source_dir(source_id) / SOURCE_FILE
+        with _locked(self.workspace.sources_dir()):
+            had: dict[str, Any] = _read_json(path) if path.exists() else {}
+            kept = {k: had[k] for k in ("number", "title") if had.get(k) is not None}
+            _write_json(path, {**data, **kept})
             self._number_sources()
 
     def _source_number(self, source_id: str) -> int:
@@ -1712,6 +1729,7 @@ class Runtime:
                         platform=fetched.platform,
                         channel=fetched.channel,
                         channel_name=fetched.channel_name,
+                        title=fetched.title,
                     )
                     # 편집자가 스트리머를 말하지 않았으면 채널에서 알아낸 이름으로 메모리를 잇는다.
                     # ponytail: 채널 이름이 바뀌면 새 메모리가 생긴다. 필요해지면 채널 id로 잇는다.
@@ -2457,8 +2475,10 @@ def _sha(text: str) -> str:
 
 
 def _source(data: dict[str, Any]) -> Source:
-    kwargs: dict[str, Any] = {**data, "kind": SourceKind(data["kind"])}
-    kwargs.pop("number", None)  # `Source`는 agent가 받는 도구의 모양이라 number를 두지 않는다
+    # `Source`는 agent가 받는 도구의 모양이라 number와 제목을 두지 않는다. 뒤에 생긴 칸도 여기서 걸러진다
+    names = {f.name for f in dataclasses.fields(Source)}
+    kwargs: dict[str, Any] = {k: v for k, v in data.items() if k in names}
+    kwargs["kind"] = SourceKind(data["kind"])
     return Source(**kwargs)
 
 

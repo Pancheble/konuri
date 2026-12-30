@@ -8,6 +8,7 @@
 있다), <source id>.err, 파일 source면 <source id>(그 영상을 가리키는 심볼릭 링크)를 둔다.
 """
 
+import contextlib
 import fcntl
 import json
 import os
@@ -93,6 +94,9 @@ class Finder:
         self._picking = threading.Lock()
         self._run: _Run | None = None
         self._looked: dict[str, dict[str, Any]] = {}
+        for path in self.folder.glob("*.json"):  # 제목을 source에 남기지 않던 때 찾은 것
+            with contextlib.suppress(ValueError, KeyError, OSError):
+                self._keep_title(json.loads(path.read_text(encoding="utf-8")))
 
     # 준비와 넣기
 
@@ -312,6 +316,8 @@ class Finder:
             except subprocess.TimeoutExpired:
                 seen = self._grow(run.source, seen)
         _kill_group(run.proc.pid)
+        with contextlib.suppress(ValueError, OSError):  # source를 넣기도 전에 꺼졌다
+            self._keep_title(record)
         self._grow(run.source, None)
         try:
             ended = self._ended(run, code)
@@ -322,6 +328,11 @@ class Finder:
             self._write({**record, **ended, "ended_at": _now()})
             self._run = None
             run.lock.close()
+
+    def _keep_title(self, record: dict[str, Any]) -> None:
+        """살펴볼 때 안 제목을 source에 남긴다. 파일의 것은 파일 이름이라 제목이 아니다."""
+        if record["title"] and record["kind"] != "file":
+            self._runtime.title_source(record["source"], record["title"])
 
     def _grow(self, source: str, seen: object) -> object:
         """candidate가 바뀌었으면 raw를 다시 만든다(모델을 부르지 않는다)."""

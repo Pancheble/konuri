@@ -261,6 +261,14 @@ def test_opens_raw_with_titles(ws: tuple[Runtime, str], page: Page) -> None:
     assert page.wait(names)[:3] == ["name", "number", "title"]
 
 
+def test_long_cue_wraps(page: Page) -> None:
+    """띄어쓰기 없이 긴 영문자 자막도 칸 안에서 줄을 바꾼다. 옆으로 밀리지 않는다."""
+    page.wait("!!document.querySelector('.cu')")
+    page.js("document.querySelector('.cu span:last-child').textContent = 'a'.repeat(126)")
+    cues = "document.querySelector('#cues')"
+    assert page.js(f"{cues}.scrollWidth <= {cues}.clientWidth")
+
+
 def test_numbers_appear_when_opened(ws: tuple[Runtime, str], page: Page) -> None:
     """다 읽지 않은 source는 다 찾으면 붙는다고 알리고, 다 찾은 옛 source는 열 때 붙는다."""
     rt, sid = ws
@@ -271,9 +279,70 @@ def test_numbers_appear_when_opened(ws: tuple[Runtime, str], page: Page) -> None
     page.send("Page.reload")
     page.wait("!window.old && !!document.querySelector('#json .jl')")
     page.has("#json", "#1.4")  # 넷 다, 망설인 것도
-    tags = page.js("[...document.querySelectorAll('.no')].map((e) => e.textContent)")
-    assert tags == ["#1", "#1.1", "#1.2", "#1.3", "#1.4"]
+    tags = page.js("[...document.querySelectorAll('#json .no')].map((e) => e.textContent)")
+    assert tags == ["#1.1", "#1.2", "#1.3", "#1.4"]
     page.wait("document.querySelector('#unnumbered').hidden")
+
+
+def fold(page: Page) -> None:
+    """⌘\\"""
+    for kind in ("rawKeyDown", "keyUp"):
+        page.send("Input.dispatchKeyEvent", type=kind, key="\\", code="Backslash", modifiers=4)
+
+
+def test_sidebar(ws: tuple[Runtime, str], page: Page, tmp_path: Path) -> None:
+    rt, sid = ws
+    other = rt.add_source(str(make_video(tmp_path / "다른 영상.mkv", [RED], seconds_each=1)))
+    rt.title_source(sid, "양말 켤레 온 날")
+    page.js("dispatchEvent(new Event('focus'))")  # 창으로 돌아오면 그사이 넣은 것과 제목이 보인다
+    page.has("#sources", "다른 영상.mkv")
+    page.has("#sources [aria-current]", "양말 켤레 온 날")
+    page.has("#sources [aria-current]", "#1")
+    page.has("#title", "양말 켤레 온 날")
+    page.type("#seek", "다른")
+    page.wait("document.querySelectorAll('.si').length === 1")
+    page.click(".si", "다른 영상")
+    page.has("#title", "다른 영상.mkv")
+    page.has("#number", f"#{rt.label_source(other.source_id)[0]}")
+
+    shown = "getComputedStyle(document.querySelector('#side')).visibility === 'visible'"
+    fold(page)
+    page.wait(f"!({shown}) && document.activeElement.id === 'unfold'")
+    fold(page)
+    page.wait(f"{shown} && document.activeElement.id === 'shut'")
+
+    # 좁은 창에서는 접혀 있다가 덮여 열리고, 고르면 닫힌다
+    size = {"width": 390, "height": 844, "deviceScaleFactor": 1, "mobile": False}
+    page.send("Emulation.setDeviceMetricsOverride", **size)
+    page.wait(f"!({shown})")
+    page.click("#unfold")
+    page.wait(f"{shown} && document.querySelector('#mid').inert")
+    page.type("#seek", "양말")
+    page.click(".si", "양말")
+    page.wait(f"!({shown}) && !document.querySelector('#mid').inert")
+    page.has("#title", "양말 켤레 온 날")
+
+
+def test_closed_candidate_is_one_line(ws: tuple[Runtime, str], page: Page) -> None:
+    """접힌 줄은 상태, title(없으면 name), group이고, 펴면 JSON 그대로다. filter가 안 고른 것도 raw에서 찾는다."""
+    rt, sid = ws
+    rt.title_candidates(sid, {"a 벌칙": "가짜 제목"})
+    rt.group_candidates(sid, {"벌칙 받기": ["a 벌칙"]})
+    rt.write_raw(sid)
+    rt.write_filter("이름만", "SELECT name FROM candidates WHERE used IS NOT NULL")
+    page.js("window.old = true")
+    page.send("Page.reload")
+    page.wait("!window.old && !!document.querySelector('#json .jl')")
+    lines = """[...document.querySelectorAll('.jl.cand')].map((e) => [
+      e.querySelector('.st').getAttribute('aria-label'), e.querySelector('.say').textContent,
+      e.querySelector('small')?.textContent ?? null])"""
+    a, b = ["used", "가짜 제목", "벌칙 받기"], ["dropped", "b 노래", None]
+    assert page.js(lines) == [["open", "d 인사", None], a, ["open", "c 게임", None], b]
+    open_saved(page, "이름만")
+    page.wait("document.querySelectorAll('.jl.cand').length === 2")
+    assert page.js(lines) == [a, b]
+    page.click(".jl.cand .fold")
+    page.has("#json", '"name": "a 벌칙"')
 
 
 def test_changed_condition_is_saved(ws: tuple[Runtime, str], page: Page) -> None:
@@ -383,7 +452,7 @@ def found(tmp_path: Path) -> tuple[Runtime, str]:
     return rt, source.id
 
 
-ROW = "[...document.querySelectorAll('.jl.tall')].find((e) => e.textContent.includes('장면 2'))"
+ROW = "[...document.querySelectorAll('.jl.cand')].find((e) => e.textContent.includes('장면 2'))"
 
 
 def test_find_grow_stop_resume_done(empty: Page, fake: Fake, video: str, tmp_path: Path) -> None:
@@ -399,8 +468,9 @@ def test_find_grow_stop_resume_done(empty: Page, fake: Fake, video: str, tmp_pat
     page.type("#who", "가짜 곰")
     assert not fake.started()
     page.click("#act button", "찾기")
-    page.has("#title", "가짜 곰")
+    page.has("#title", "가짜 영상.mkv")  # 방송 제목이 없으면 파일 이름
     page.has("#steps", "읽고 고르기 2/5")
+    page.has("#sources .si", "읽기 2/5")
     wait_count(page, 2)
 
     # 늘어나도 보던 것은 그대로다: 펴 둔 줄(같은 요소), 줄의 높이, 옆의 자리
@@ -409,7 +479,7 @@ def test_find_grow_stop_resume_done(empty: Page, fake: Fake, video: str, tmp_pat
         rt.write_candidate(sid, cand(f"뒤 {i:02}", 9, 9))
     wait_count(page, 42)
     page.js(f"window.row = {ROW}; row.scrollIntoView({{ block: 'center' }}); true")
-    page.click(".jl.tall .fold[aria-expanded=false]")  # 첫 candidate를 펴서 자리를 어긋나게 해 둔다
+    page.click(".jl.cand .fold[aria-expanded=false]")  # 첫 candidate를 펴서 자리를 어긋나게 해 둔다
     page.js("row.scrollIntoView({ block: 'center' }); row.querySelector('.fold').click(); true")
     x, y = page.js("(({ x, y }) => [x + 200, y + 10])(row.getBoundingClientRect())")
     page.send("Input.dispatchMouseEvent", type="mouseMoved", x=x, y=y)
@@ -439,6 +509,7 @@ def test_find_grow_stop_resume_done(empty: Page, fake: Fake, video: str, tmp_pat
     pids = fake.seen()["pids"]
     page.click("#findgo", "멈추기")
     page.has("#why", "멈췄어요")
+    page.has("#sources .si", "멈춤")
     fake.gone(pids)
     fake.plan("done")
     page.click("#findgo", "이어서 찾기")
@@ -460,7 +531,7 @@ def test_offline_says_how_to_start_again(ws: tuple[Runtime, str], tmp_path: Path
     with opened(server, tmp_path) as page:
         page.wait("!!document.querySelector('#json .jl')")
         page.click(
-            ".jl.tall .fold[aria-expanded=false]"
+            ".jl.cand .fold[aria-expanded=false]"
         )  # 첫 candidate를 펴서 transcript 줄을 본다
         server.shutdown()
         server.server_close()
