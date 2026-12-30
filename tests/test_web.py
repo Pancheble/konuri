@@ -73,6 +73,8 @@ def test_page_and_sources(web: tuple[Runtime, str, int]) -> None:
         [
             {
                 "id": sid,
+                "number": 1,
+                "title": None,
                 "streamer": rt.read_source(sid).streamer,
                 "location": URL,
                 "kind": "url",

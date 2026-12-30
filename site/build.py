@@ -34,6 +34,7 @@ from konuri.contract import (
 from konuri.contract.workspace import CHAT_FILE, RAW_FILE, SOURCE_FILE, TRANSCRIPT_FILE, source_id
 from konuri.runtime import Runtime
 from konuri.web.conditions import columns
+from konuri.web.server import ROUTES
 
 HERE = Path(__file__).parent
 SRC = Path(konuri.__file__).parent.parent
@@ -248,6 +249,7 @@ def build(out: Path) -> None:
     shutil.copy(HERE / "index.html", out)
     for name in ("demo.js", "boot.py"):
         shutil.copy(HERE / name, demo)
+    shutil.copy(SRC / "konuri/web/lucide-license.txt", demo)
 
     page = (SRC / "konuri/web/index.html").read_text(encoding="utf-8")
     for old, new in (
@@ -273,16 +275,9 @@ def build(out: Path) -> None:
         def rows(name: str) -> list[Any]:
             return [json.loads(x) for x in (folder / name).read_text(encoding="utf-8").splitlines()]
 
+        sources: Any = ROUTES["GET", "/api/sources"](rt, {})
         data = {
-            "source": {  # /api/sources의 한 줄
-                "id": sid,
-                "streamer": STREAMER,
-                "location": LOCATION,
-                "kind": "file",
-                "raw": True,
-                "duration": raw["source"]["duration"],
-                "candidates": raw["counts"]["candidates"],
-            },
+            "source": sources[0],
             "columns": columns(raw),
             "transcript": rows(TRANSCRIPT_FILE),
             "chat": rows(CHAT_FILE),

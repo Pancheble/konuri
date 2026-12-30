@@ -132,6 +132,11 @@ def test_runtime_keeps_chat_platform_channel_and_reads_chat(tmp_path: Path, samp
         "앰비션",
     )
     assert saved["channel"]
+    title = json.loads(rec("chzzk/video.json"))["content"]["videoTitle"]
+    assert title and saved["title"] == title  # 원고 정보에 같이 온다. 새로 묻지 않는다
+    assert rt.label_source(job.source_id) == (1, title)
+    raw = json.loads(rt.write_raw(job.source_id).path.read_text(encoding="utf-8"))
+    assert raw["source"]["title"] == title
     rows = (folder / CHAT_FILE).read_text().splitlines()
     assert len(rows) > 10
     window = rt.read_chat(job.source_id, 28.0, 60.0)
@@ -159,7 +164,7 @@ def test_readding_keeps_platform_and_channel(tmp_path: Path, sample: Path) -> No
     job = wait_done(rt, rt.add_source(CHZZK).id)
     rt.add_source(CHZZK)
     saved = json.loads((tmp_path / "ws" / "sources" / job.source_id / SOURCE_FILE).read_text())
-    assert saved["platform"] == "chzzk" and saved["channel"]
+    assert saved["platform"] == "chzzk" and saved["channel"] and saved["title"]
 
 
 def test_chzzk_hands_yt_dlp_the_audio_only_file() -> None:

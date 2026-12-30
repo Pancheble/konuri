@@ -8,7 +8,7 @@ runtime은 editor 컴퓨터에서 돌고 materials, candidate, memory, raw, filt
     last_number           마지막으로 준 source number. 다시 쓰지 않으려고 둔다
     .lock                 source number를 붙이는 동안 잡는 잠금
     <source id>/            source마다 폴더 하나
-      source.json         source 정보(`number`, 주소나 파일 경로, streamer, 플랫폼 주소면 플랫폼과 채널. 주소 source의 streamer는 말해 주지 않으면 채널 이름)
+      source.json         source 정보(`number`, 알면 방송 제목 `title`, 주소나 파일 경로, streamer, 플랫폼 주소면 플랫폼과 채널. 주소 source의 streamer는 말해 주지 않으면 채널 이름)
       job.json            작업 상태
       job.lock            작업을 돌리는 프로세스가 잡는 잠금
       media/              가져온 영상과 소리

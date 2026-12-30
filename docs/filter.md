@@ -130,7 +130,7 @@ Notion의 필터에 있는 조건을 다 쓴다. 날짜 조건은 없다(시각�
 
 | 열 | 뜻 |
 |---|---|
-| `version` | 결과의 판(`CONTRACT_VERSION`, 지금 10) |
+| `version` | 결과의 판(`CONTRACT_VERSION`, 지금 11) |
 | `made_at` | 만든 시각(UTC, ISO 8601) |
 | `source` | source의 정보. raw의 `source` 그대로(`docs/raw.md`의 "source") |
 | `filter` | 쓴 filter: `name`(이름), `sql`(파일 그대로의 SQL) |
