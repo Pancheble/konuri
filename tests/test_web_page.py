@@ -261,6 +261,14 @@ def test_opens_raw_with_titles(ws: tuple[Runtime, str], page: Page) -> None:
     assert page.wait(names)[:3] == ["name", "number", "title"]
 
 
+def test_long_cue_wraps(page: Page) -> None:
+    """띄어쓰기 없이 긴 영문자 자막도 칸 안에서 줄을 바꾼다. 옆으로 밀리지 않는다."""
+    page.wait("!!document.querySelector('.cu')")
+    page.js("document.querySelector('.cu span:last-child').textContent = 'a'.repeat(126)")
+    cues = "document.querySelector('#cues')"
+    assert page.js(f"{cues}.scrollWidth <= {cues}.clientWidth")
+
+
 def test_numbers_appear_when_opened(ws: tuple[Runtime, str], page: Page) -> None:
     """다 읽지 않은 source는 다 찾으면 붙는다고 알리고, 다 찾은 옛 source는 열 때 붙는다."""
     rt, sid = ws
