@@ -55,7 +55,7 @@
 
 ## 웹에서 다루기: number, page, 채팅, makeClip
 
-그릴링은 끝났다(2026-12-31, #203). 결정의 이유는 ADR-0026에 있다. PRD와 이슈는 아직 없다. 다음은 같은 세션에서 `/to-spec`, 그다음 `/to-tickets`다.
+그릴링은 끝났다(2026-12-31, #203). PRD는 `docs/prd/0008-handle-candidates-in-the-web.md`와 이슈 #205, 결정의 이유는 ADR-0026에 있다. 이슈는 아직 나누지 않았다. 다음은 같은 세션에서 `/to-tickets`다.
 
 ## 뒤 단계로 보낸 것
 
