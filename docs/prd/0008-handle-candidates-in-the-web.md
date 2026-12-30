@@ -158,3 +158,20 @@ PRD 0005의 "안전"을 그대로 지킨다. 더해서:
 ## 끝난 모습
 
 주인이 방송 두 편의 candidate를 number로 가리켜 말하고, 안 쓸 것을 말로 닫고, page 하나에 scene을 모아 `/makeClip`으로 편집점을 받고, 이어서 틀어 본 뒤 복사해 남에게 건넨다. Claude 앱도 SQL도 열지 않았다.
+
+## 이슈
+
+| 이슈 | 무엇 | 크기 | 막는 이슈 | 사람 |
+|---|---|---|---|---|
+| #206 | number, page, 채팅의 화면을 눌러 보며 정하기 | size:l | 없음 | @Pancheble과 주고받는다 |
+| #207 | source와 candidate에 number 붙이기 | size:l | 없음 | `ready-for-agent` |
+| #208 | candidate의 화면과 열고 닫기 | size:m | #206, #207 | 화면을 본다 |
+| #209 | candidate와 source에 comment와 바뀐 기록 남기기 | size:m | #208 | 화면을 본다 |
+| #210 | page 쓰기: 마크다운, 아래 page, number | size:l | #206, #207 | 화면을 본다 |
+| #211 | page의 템플릿과 밖으로 복사하기 | size:m | #208, #210 | 화면을 본다 |
+| #212 | 웹의 채팅에서 묻고 거르기 | size:l | #206, #207 | 화면을 본다. 진짜 Claude Code를 돌리기 전에 묻는다 |
+| #213 | 채팅에서 말로 고치고 되돌리기 | size:l | #209, #210, #212 | 화면을 본다 |
+| #214 | 채팅에서 더 찾고 카드에서 고르기 | size:l | #212 | 화면을 본다. 진짜 Claude Code를 돌리기 전에 묻는다 |
+| #215 | plugin 자리와 기본 plugin makeClip | size:l | #213 | 편집점을 본다. 진짜 Claude Code를 돌리기 전에 묻는다 |
+| #216 | makeClip의 구간을 이어서 미리 보기 | size:m | #215 | 화면을 본다 |
+| #217 | 체험판에 number, 닫기, comment, page 넣기 | size:m | #209, #211, #212 | 화면을 본다 |
