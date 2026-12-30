@@ -180,13 +180,19 @@ def opened(server: Server | str, tmp_path: Path) -> Generator[Page]:
         tab.close()
 
 
+def wait_raw(page: Page) -> None:
+    """raw가 보이고 자리를 잡을 때까지 기다린다. 처음 그린 뒤 number를 붙이고 다시 읽는 사이에
+    JSON 위에 안내 줄이 생기면 화면이 밀려, 그때 누른 것은 빗나간다(#223)."""
+    page.wait("!window.old && typeof src !== 'undefined' && !!src?.node && !src.growing")
+
+
 @pytest.fixture
 def page(ws: tuple[Runtime, str], tmp_path: Path) -> Iterator[Page]:
     server = make_server(ws[0], 0)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         with opened(server, tmp_path) as tab:
-            tab.wait("!!document.querySelector('#json .jl')")  # raw가 보인다
+            wait_raw(tab)
             yield tab
     finally:
         server.shutdown()
@@ -245,7 +251,7 @@ def test_opens_raw_with_titles(ws: tuple[Runtime, str], page: Page) -> None:
     rt.write_filter("제목", "SELECT name, title FROM candidates WHERE NOT is_empty(title)")
     page.js("window.old = true")
     page.send("Page.reload")
-    page.wait("!window.old && !!document.querySelector('#json .jl')")
+    wait_raw(page)
     page.click(".cu", "0:00:02")  # 제목이 있는 scene의 자막
     page.has("#name", title)
     page.click(".cu", "0:00:10")  # 제목이 없는 scene의 자막
@@ -269,7 +275,7 @@ def test_numbers_appear_when_opened(ws: tuple[Runtime, str], page: Page) -> None
     rt.write_node(sid, SummaryNode("p1", "가짜", LineRange(1, 10)))
     page.js("window.old = true")
     page.send("Page.reload")
-    page.wait("!window.old && !!document.querySelector('#json .jl')")
+    wait_raw(page)
     page.has("#json", "#1.4")  # 넷 다, 망설인 것도
     tags = page.js("[...document.querySelectorAll('.no')].map((e) => e.textContent)")
     assert tags == ["#1", "#1.1", "#1.2", "#1.3", "#1.4"]
@@ -458,7 +464,7 @@ def test_offline_says_how_to_start_again(ws: tuple[Runtime, str], tmp_path: Path
     server = serve_on(ws[0], 0)
     port = server.server_address[1]
     with opened(server, tmp_path) as page:
-        page.wait("!!document.querySelector('#json .jl')")
+        wait_raw(page)
         page.click(
             ".jl.tall .fold[aria-expanded=false]"
         )  # 첫 candidate를 펴서 transcript 줄을 본다
