@@ -52,6 +52,22 @@ _Avoid_: 묶음, 갈래, 종류, category
 **candidate**에 붙이는 짧은 한 줄. 망설인 것에도 붙인다. **editor**가 이것만 보고 무슨 **scene**인지 알고 고른다. **agent**가 **source**를 다 읽은 뒤에 짓는다. **candidate**의 이름(`name`)은 따로 있고 그대로 둔다. 이름은 candidate를 가리는 말이라 겹치지 않고, title은 겹칠 수 있다(`docs/bench/titles.md`).
 _Avoid_: 제목, 이름, 헤드라인
 
+**number**:
+**editor**와 **agent**가 **source**와 **candidate**를 짧게 가리키는 번호. `#2`는 2번 source이고, `#2.3`은 그 source의 3번 candidate다. 망설인 것에도 붙고, 한번 붙으면 바뀌지 않는다. 점은 소수점이 아니라 `#2.10`은 열 번째다. 순위가 아니고, 그 작업 폴더 안에서만 통한다.
+_Avoid_: 번호, id, 순위, rank
+
+**open / closed**:
+**editor**가 **candidate**를 아직 다루는 중인지, 볼일이 끝났는지. 처음에는 모두 open이다. 닫을 때 썼는지(used) 안 쓰는지(dropped)를 고르고, 언제든 다시 open할 수 있다. 닫아도 지워지지 않고 **number**도 그대로다. **highlight**인지 망설인 것인지와는 따로다.
+_Avoid_: 뺌, 넣음, 삭제, 완료
+
+**comment**:
+**candidate**나 **source**에 시간 순으로 달아 두는 글. 기본으로 **agent**가 적고(정한 것과 그 까닭, 고친 것, **makeClip**의 결과) **editor**도 적는다. 누가 썼는지 남는다. 시청자의 **chat**이나 다시보기의 댓글이 아니다.
+_Avoid_: 댓글, 메모, 채팅
+
+**page**:
+**editor**가 자유롭게 쓰는 마크다운 문서. 글과 메모에 **number**로 **source**와 **candidate**를 가리켜 넣고, 아래에 다른 page를 둘 수 있다. 무엇에 쓸지는 **editor**가 정한다. konuri가 만들어 내는 결과가 아니다.
+_Avoid_: 페이지, 정리, 리포트, 대시보드
+
 **evidence**:
 **candidate**가 재미있다고 볼 사람의 반응. **chat**, 후원, 소리, **streamer**가 직접 짚은 말, **editor**의 기준이 있다. **runtime**이 그 구간에서 잰 숫자가 같이 붙는다.
 _Avoid_: 근거, 증거, 이유
@@ -129,8 +145,12 @@ _Avoid_: 메인 에이전트, 메인
 _Avoid_: 조각을 맡은 에이전트, 서브 에이전트
 
 **plugin**:
-konuri에 끼우는 확장. **raw**를 뽑는 쪽의 자리는 **source** 가져오기, **materials** 뽑기, **reference** 세 가지다. 읽고 판단해야 해서 **filter**의 SQL로 못 하는 줄 세우기도 plugin의 일이고, 그 자리는 아직 없다(2026-12-29 주인 결정). **raw**를 받아 보여 주는 쪽(**filter**, 웹)은 plugin이 아니다(ADR-0020).
+konuri에 끼우는 확장. 두 갈래다. **raw**를 뽑는 쪽의 자리는 **source** 가져오기, **materials** 뽑기, **reference** 세 가지다. 찾은 것을 쓰는 쪽은 **editor**가 웹의 채팅에서 `/이름`으로 부르는 것이고, **agent**에게 할 일을 적은 마크다운 파일 하나다. 기본으로 **makeClip**이 들어 있다. **filter**와 웹은 plugin이 아니다.
 _Avoid_: 플러그인, 확장, 애드온, 모듈
+
+**makeClip**:
+**candidate** 하나나 여럿을 받아, 완성된 영상이라고 생각하고 편집점(어느 **source**의 어디부터 어디까지를 어떤 차례로 넣고 덜어낼지, 그 까닭)을 표로 적어 주는 기본 **plugin**. 영상 파일을 만들지 않는다. 플랫폼에 올라온 **clip**을 만드는 것이 아니다.
+_Avoid_: 클립 만들기, 자동 편집
 
 ## 옛 말
 
