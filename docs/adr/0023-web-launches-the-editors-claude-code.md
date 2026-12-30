@@ -2,6 +2,8 @@
 
 > 2026-12-31 바뀜: 찾기만이 아니라 채팅에도 같은 길로 Claude Code를 띄운다(주인 결정, [ADR-0026](0026-web-handles-candidates-like-issues.md)). editor가 말을 보냈을 때만 띄운다.
 
+> 2026-12-31 바뀜: 닫은 candidate를 보고 취향을 배울 때는 editor가 말을 보내지 않아도 띄운다. 끌 수 있다(주인 결정, [ADR-0028](0028-memory-is-seen-and-edited-in-the-web.md)). 영상 파일은 받지 않는다([ADR-0027](0027-source-is-a-replay-link.md)).
+
 웹에서 source를 넣으면 raw까지 나오게 한다(2026-12-24 주인 결정, #150). 판단하는 모델은 konuri가 API로 부르지 않고, editor의 컴퓨터에 깔려 있고 editor가 로그인해 둔 Claude Code를 `konuri web`이 화면 없이 띄워 쓴다. [ADR-0001](0001-agent-judges-runtime-calls-no-model.md)의 "runtime은 모델을 부르지 않는다"는 그대로다. 달라지는 것은 agent를 켜는 손이 editor의 터미널에서 웹의 단추로 하나 더 느는 것뿐이고, 켜진 agent는 지금처럼 MCP로 붙어 같은 절차를 따른다. [ADR-0022](0022-web-is-a-local-receiver.md)의 "웹에서 찾기를 돌리지 않는다"는 거둔다.
 
 ## 정한 것
