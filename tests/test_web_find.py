@@ -253,6 +253,7 @@ def test_find_stop_resume_done(port: int, fake: Fake, video: Path, tmp_path: Pat
     folder = tmp_path / "ws" / "sources" / sid / "candidates"
     before = {p.name: p.read_bytes() for p in folder.glob("*.md")}
     assert len(before) == 2
+    assert post(port, "/api/number", source=sid) == (200, {"numbered": False})  # 찾다 멈췄다
 
     fake.plan("done")
     status, got = post(port, "/api/find/resume", source=sid)
@@ -263,6 +264,8 @@ def test_find_stop_resume_done(port: int, fake: Fake, video: Path, tmp_path: Pat
     assert (done["title"], done["streamer"]) == (video.name, "가짜 곰")
     assert {n: (folder / n).read_bytes() for n in before} == before  # 있던 것은 그대로다
     assert json.loads(raw.read_text())["counts"]["candidates"] == 5
+    assert post(port, "/api/number", source=sid) == (200, {"numbered": True})
+    assert [c["number"] for c in json.loads(raw.read_text())["candidates"]] == [1, 2, 3, 4, 5]
     fake.gone(fake.seen()["pids"])
     assert [r["source"] for r in call(port, "GET", "/api/finds")[1]] == [sid]
 
@@ -362,6 +365,7 @@ def test_resumes_source_added_by_mcp(port: int, fake: Fake, video: Path, tmp_pat
     folder.mkdir(parents=True)
     saved = {"id": sid, "kind": "file", "location": str(video.resolve()), "streamer": "가짜 곰"}
     (folder / "source.json").write_text(json.dumps(saved))
+    assert post(port, "/api/number", source=sid)[0] == 400  # raw가 없으면 붙일 것도 없다
     assert post(port, "/api/find/resume", source=sid)[0] == 200
     ended(port, sid)
     video.unlink()

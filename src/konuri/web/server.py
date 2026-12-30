@@ -60,6 +60,7 @@ def make_server(runtime: Runtime, port: int = PORT) -> Server:
         ("POST", "/api/find/start"): lambda q: finder.start(q["location"], q.get("streamer") or ""),
         ("POST", "/api/find/resume"): lambda q: finder.resume(q["source"]),
         ("POST", "/api/find/stop"): lambda q: finder.stop(q["source"]),
+        ("POST", "/api/number"): lambda q: finder.number(q["source"]),
     }
     lock = threading.Lock()  # ponytail: 요청 하나씩 runtime을 부른다. 혼자 쓰는 화면이라 충분하다.
 

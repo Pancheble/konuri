@@ -18,7 +18,7 @@ raw는 source 하나에서 찾은 것을 빠짐없이 닿게 하는 JSON 파일 
 
 | 열 | 뜻 |
 |---|---|
-| `version` | raw의 판(`CONTRACT_VERSION`, 지금 9) |
+| `version` | raw의 판(`CONTRACT_VERSION`, 지금 10) |
 | `made_at` | 만든 시각(UTC, ISO 8601) |
 | `source` | source의 정보. 아래 "source" |
 | `counts` | `candidates`(candidate 수), `highlights`(highlight 수. `candidates`에서 빼면 망설인 수다), `unknown`(까닭 모름 수: "왜 재미있나" 칸이 "모름"으로 시작한다) |
@@ -31,11 +31,12 @@ raw는 source 하나에서 찾은 것을 빠짐없이 닿게 하는 JSON 파일 
 
 ## source
 
-`source`는 `source.json`의 열에 길이를 더한 것이다.
+`source`는 `source.json`의 열에 길이를 더한 것이다. 열은 `id`, `number`부터 나온다.
 
 | 열 | 뜻 |
 |---|---|
 | `id` | source id |
+| `number` | source의 number(`#2`의 2). 작업 폴더에 넣은 순서로 붙고 바뀌지 않는다. 그 작업 폴더 안에서만 통한다 |
 | `kind` | `url`(주소) 또는 `file`(파일) |
 | `location` | 주소나 파일 경로 |
 | `streamer` | streamer. 모르면 `null` |
@@ -93,7 +94,7 @@ candidate 구간 밖의 앞뒤 맥락은 같은 파일의 앞뒤 줄을 읽는�
 
 받는 쪽과의 약속(`CONTRACT_VERSION`)에는 raw의 모양과, 위 "가리키는 파일"과 candidate 파일(`candidates/<이름>.md`)의 모양과 줄 순서가 든다. 이것들이 바뀌면 숫자를 올린다. source 폴더의 나머지(`job.json`, `job.lock`, `claims/`, `summary/`, `memory/`, `.seen`, `.lock`, `.part`, 받는 동안의 파일)는 runtime이 일하려고 두는 것이라 약속이 아니다. summary tree와 source memory는 raw의 `flow`와 `memory`에 담겨 있다.
 
-filter(ADR-0021)도 약속에 든다(`CONTRACT_VERSION` 6부터): filter 파일(`filters/<이름>.sql`)과 결과 파일(`filtered/<이름>.json`)의 자리와 모양, filter가 쓰는 `candidates` 표의 열 이름(raw의 candidate key 이름과 `"measures.chatters"`처럼 점으로 이은 이름), 함수 `has`와 `is_empty`다. candidate의 `title`은 `CONTRACT_VERSION` 7부터, `group`은 8부터 있다. 점수와 tag의 열은 9에서 빠졌다. 그 전의 `raw.json`에는 그 key가 없고, `write_raw`를 다시 부르면 `null`로 들어온다. 그래서 raw의 candidate key 이름을 바꾸면 저장해 둔 filter도 깨진다. 모양은 `docs/filter.md`에 있다.
+filter(ADR-0021)도 약속에 든다(`CONTRACT_VERSION` 6부터): filter 파일(`filters/<이름>.sql`)과 결과 파일(`filtered/<이름>.json`)의 자리와 모양, filter가 쓰는 `candidates` 표의 열 이름(raw의 candidate key 이름과 `"measures.chatters"`처럼 점으로 이은 이름), 함수 `has`와 `is_empty`다. candidate의 `title`은 `CONTRACT_VERSION` 7부터, `group`은 8부터, `number`는 10부터 있다. 점수와 tag의 열은 9에서 빠졌다. 그 전의 `raw.json`에는 그 key가 없고, `write_raw`를 다시 부르면 `null`로 들어온다. 그래서 raw의 candidate key 이름을 바꾸면 저장해 둔 filter도 깨진다. 모양은 `docs/filter.md`에 있다.
 
 ## candidate
 
@@ -102,6 +103,7 @@ candidate 파일의 머리와 본문 칸 전부에 runtime이 계산한 것과 �
 | 열 | 뜻 |
 |---|---|
 | `name` | 이름. source 안에서 겹치지 않는다. 같은 candidate인지는 이것으로 가린다 |
+| `number` | candidate의 number(`#2.3`의 3). source를 다 찾은 뒤 시간 순으로 한 번에 붙고(망설인 것도), 그 뒤에 더한 것은 맨 뒤 number를 받는다. 고쳐 써도 바뀌지 않고, 지운 것의 number는 다시 쓰지 않아 빈 자리가 생길 수 있다. 순위가 아니다. 아직 다 찾지 않았으면 `null` |
 | `title` | candidate의 제목. 상황을 짧게 적은 한 줄이고 다 찾은 뒤에 붙인다. 붙이지 않았으면 `null`(전에 찾은 source에는 제목이 없는 것이 있다). 제목끼리는 겹칠 수 있다 |
 | `group` | 비슷한 scene끼리 묶은 group의 이름. agent가 source마다 자유롭게 짓고, candidate 하나는 group 하나에만 든다. 순위는 없다. 붙이지 않았으면 `null`(group이 없던 때 찾은 source) |
 | `lines` | transcript 줄 범위 `{first, last}` |

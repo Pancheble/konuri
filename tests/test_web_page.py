@@ -24,6 +24,7 @@ from test_filter import make
 from test_raw import cand
 from test_web_find import Fake, serve
 
+from konuri.contract import LineRange, SummaryNode
 from konuri.runtime import Runtime
 from konuri.web import find as find_module
 from konuri.web.conditions import to_sql
@@ -236,7 +237,7 @@ def test_typed_sql_is_saved_as_typed(ws: tuple[Runtime, str], page: Page) -> Non
 
 
 def test_opens_raw_with_titles(ws: tuple[Runtime, str], page: Page) -> None:
-    """영상 곁에는 제목이, 없으면 이름이 보인다. 제목을 고르는 filter도 열리고 열 목록에서 이름 옆이다."""
+    """영상 곁에는 제목이, 없으면 이름이 보인다. 제목을 고르는 filter도 열리고 열 목록에서 이름과 number 다음이다."""
     rt, sid = ws
     title = "이긴 줄 알고 춤추다 벌칙 받은 별이"
     rt.title_candidates(sid, {"a 벌칙": title})
@@ -257,7 +258,22 @@ def test_opens_raw_with_titles(ws: tuple[Runtime, str], page: Page) -> None:
     page.has("#panel", "title")
     page.click('#panel [data-id="0c"]')
     names = "[...document.querySelectorAll('.mn:popover-open .mi span')].map((e) => e.textContent)"
-    assert page.wait(names)[:2] == ["name", "title"]
+    assert page.wait(names)[:3] == ["name", "number", "title"]
+
+
+def test_numbers_appear_when_opened(ws: tuple[Runtime, str], page: Page) -> None:
+    """다 읽지 않은 source는 다 찾으면 붙는다고 알리고, 다 찾은 옛 source는 열 때 붙는다."""
+    rt, sid = ws
+    page.has("#unnumbered", "다 찾으면 number가 붙어요")
+    assert "#1.1" not in page.text("#json")
+    rt.write_node(sid, SummaryNode("p1", "가짜", LineRange(1, 10)))
+    page.js("window.old = true")
+    page.send("Page.reload")
+    page.wait("!window.old && !!document.querySelector('#json .jl')")
+    page.has("#json", "#1.4")  # 넷 다, 망설인 것도
+    tags = page.js("[...document.querySelectorAll('.no')].map((e) => e.textContent)")
+    assert tags == ["#1", "#1.1", "#1.2", "#1.3", "#1.4"]
+    page.wait("document.querySelector('#unnumbered').hidden")
 
 
 def test_changed_condition_is_saved(ws: tuple[Runtime, str], page: Page) -> None:
@@ -428,6 +444,7 @@ def test_find_grow_stop_resume_done(empty: Page, fake: Fake, video: str, tmp_pat
     page.click("#findgo", "이어서 찾기")
     page.wait("document.querySelector('#find').hidden")  # 다 되면 줄이 사라진다
     wait_count(page, 48)
+    page.has("#json", "#1.48")  # 다시 열지 않아도 number가 붙는다
     assert len(rt.list_candidates(sid)) == 48
 
 

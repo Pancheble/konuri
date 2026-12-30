@@ -48,8 +48,10 @@ FIND_DIR = "find"
 """작업 폴더 안의 웹에서 시킨 찾기(ADR-0023). 받는 쪽과의 약속이 아니다."""
 CLAIMS_DIR = "claims"
 """원고 폴더 안의 맡은 조각, 조각마다 <조각 번호> 하나(안에 맡은 에이전트의 이름). 나눠 읽을 때만 생긴다."""
+LAST_NUMBER_FILE = "last_number"
+"""마지막으로 준 number. 원고 폴더 안의 것은 후보의, sources/ 안의 것은 원고의 것이다. 지운 것의 number를 다시 쓰지 않으려고 둔다."""
 WRITE_LOCK = ".lock"
-"""후보 폴더와 메모리 폴더 안의 잠금 파일. 읽고 고쳐 쓰는 동안 잡아서 여러 에이전트의 쓰기가 섞이지 않게 한다."""
+"""후보 폴더와 메모리 폴더, sources/ 안의 잠금 파일. 읽고 고쳐 쓰는 동안 잡아서 여러 에이전트의 쓰기가 섞이지 않게 한다."""
 
 
 def source_id(location: str) -> str:
@@ -62,7 +64,10 @@ class Workspace:
     root: Path
 
     def source_dir(self, source_id: str) -> Path:
-        return self.root / "sources" / _safe_name(source_id)
+        return self.sources_dir() / _safe_name(source_id)
+
+    def sources_dir(self) -> Path:
+        return self.root / "sources"
 
     def node_path(self, source_id: str, node_id: str) -> Path:
         return self.source_dir(source_id) / SUMMARY_DIR / f"{_safe_name(node_id)}.json"
