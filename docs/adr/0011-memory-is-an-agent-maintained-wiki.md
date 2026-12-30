@@ -1,5 +1,7 @@
 # 메모리는 에이전트가 관리하는 위키로 둔다
 
+> 2026-12-31 바뀜: editor memory를 streamer마다 두지 않고 하나로 둔다. editor가 웹에서 memory를 보고 고치고, 직접 쓴 글에는 agent가 덧붙이기만 한다. 닫은 candidate를 보고 취향을 저절로 배우고 알린다(주인 결정, [ADR-0028](0028-memory-is-seen-and-edited-in-the-web.md)). 종류와 칸은 그대로다.
+
 스트리머 메모는 스트리머마다 마크다운 한 장이었고 에이전트가 통째로 다시 썼다. 이것을 문서 하나에 사실 하나를 담는 위키로 바꾸고 **메모리**라고 부른다(2026-12-10 주인 결정). 메모리의 목적은 스트리머를 소개하는 것이 아니라, 에이전트가 장면이 **왜 재미있는지** 설명할 수 있게 하는 것이다([ADR-0010](0010-borrow-proven-answers-mimic-people-let-agent-work.md)).
 
 모양은 Claude Code의 메모리와 LLM Wiki(https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f)에서 빌렸다. LLM Wiki는 원본과 사람 사이에 LLM이 관리하는 마크다운 위키를 두고, 읽을 때 여러 문서를 고치고(ingest), 목차를 먼저 읽고 문서로 내려가며(query), 가끔 훑어서 모순과 낡은 내용과 연결 없는 문서를 찾는다(lint). 문서가 수백 개일 때까지는 목차만으로 되고 임베딩 검색이 필요 없다고 한다.

@@ -11,13 +11,13 @@
 _Avoid_: 편집자, 사용자, 유저
 
 **streamer**:
-**source**가 방송일 때 그 방송을 한 사람.
+**source**의 방송을 한 사람. 채널에서 저절로 정해진다.
 _Avoid_: 스트리머, BJ, 방송인, 크리에이터
 
 ### source와 raw
 
 **source**:
-**editor**가 konuri에 넘기는 편집할 원본. 영상 주소나 영상 파일 하나이고, 방송 다시보기에 한정되지 않는다.
+**editor**가 konuri에 넘기는 편집할 원본. 치지직이나 숲의 방송 다시보기 하나이고 링크로 넘긴다. 영상 파일과 유튜브는 받지 않는다(ADR-0027).
 _Avoid_: 원고, 다시보기, 영상, VOD
 
 **scene**:
@@ -77,7 +77,7 @@ _Avoid_: 근거, 증거, 이유
 _Avoid_: 클립
 
 **memory**:
-**agent**가 **scene**이 왜 재미있는지 설명할 수 있도록 쌓아 두는 문서 모음. 문서 하나에 사실 하나이고, 종류(`person`, `term`, `criteria`, `thread`)와 한 줄 설명이 붙으며, 문서끼리 `[[이름]]`으로 이어진다. **agent**가 읽으면서 쓰고 고친다. 자리가 셋이다.
+**agent**가 **scene**이 왜 재미있는지 설명할 수 있도록 쌓아 두는 문서 모음. 문서 하나에 사실 하나이고, 종류(`person`, `term`, `criteria`, `thread`)와 한 줄 설명이 붙으며, 문서끼리 `[[이름]]`으로 이어진다. **agent**가 읽으면서 쓰고 고친다. **editor**도 웹에서 보고, 적고, 고친다. **editor**가 직접 쓴 글에는 **agent**가 덧붙이기만 한다(ADR-0028). 자리가 셋이다.
 _Avoid_: 메모리, 스트리머 메모, 위키, 백그라운드, 프로필
 
 **streamer memory**:
@@ -85,8 +85,8 @@ _Avoid_: 메모리, 스트리머 메모, 위키, 백그라운드, 프로필
 _Avoid_: 스트리머 메모리
 
 **editor memory**:
-**editor**가 원하는 것을 적은 **memory**. **editor**가 쓴 **candidate**와 뺀 **candidate**, 그 까닭이 쌓인다. **streamer**마다 따로 둔다.
-_Avoid_: 편집자 메모리
+**editor**의 취향을 적은 **memory**. 무엇을 쓰고(used) 무엇을 안 쓰는지(dropped), 그 까닭이 쌓인다. 모든 **streamer**에 걸쳐 하나다. 한 **streamer**에게만 맞는 취향은 글에 그 이름을 넣어 적는다(ADR-0028).
+_Avoid_: 편집자 메모리, 유저 메모리
 
 **source memory**:
 **source** 하나를 읽는 동안만 이어지는 것을 적은 **memory**. 다 읽으면 다음 방송에도 쓸 것만 **streamer memory**로 올린다.
@@ -103,11 +103,11 @@ _Avoid_: 재료, 데이터, 소스
 _Avoid_: 받아쓰기, STT, 스크립트, 대본
 
 **captions**:
-플랫폼이 영상에 붙여 둔 글(사람이 올린 것, 자동으로 만든 것). **transcript**가 아니라 가져온 것이고, 유튜브 source만 받는다. 켜면 **transcript** 대신 쓴다.
+플랫폼이 영상에 붙여 둔 글(사람이 올린 것, 자동으로 만든 것). **transcript**가 아니라 가져온 것이다. 유튜브 source에서만 받던 것이라 이제 쓰지 않는다(ADR-0027).
 _Avoid_: 자막, 트랜스크립트
 
 **chat**:
-**source**가 방송일 때 시청자가 남긴 글. source의 재생 시각이 붙은 **materials**다.
+방송 중에 시청자가 남긴 글. source의 재생 시각이 붙은 **materials**다.
 _Avoid_: 채팅, 댓글, 챗
 
 **reference**:
@@ -123,7 +123,7 @@ _Avoid_: 조각, 청크, 세그먼트
 _Avoid_: 신호, 점수, 지표, 피처
 
 **summary tree**:
-**agent**가 **piece**를 읽으며 쌓는 층층의 요약. 마디(node)마다 덮는 **transcript** 줄 범위가 있어 원문까지 내려갈 수 있다. **candidate**는 여기에 적지 않고 따로 쌓는다. **raw**에서는 방송의 흐름(`flow`)이다.
+**agent**가 **piece**를 읽으며 쌓는 층층의 요약. 마디(node)마다 덮는 **transcript** 줄 범위가 있어 원문까지 내려갈 수 있다. **candidate**는 여기에 적지 않고 따로 쌓는다. **raw**에서는 방송의 흐름(`flow`)이고, 웹에서는 흐름 탭에 보인다.
 _Avoid_: 요약 나무, 색인, 메모, 요약본
 
 ### konuri의 부분
