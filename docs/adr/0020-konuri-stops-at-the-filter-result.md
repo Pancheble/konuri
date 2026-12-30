@@ -2,6 +2,8 @@
 
 > 2026-12-29 바뀜: plugin의 뜻을 읽고 판단해야 하는 줄 세우기까지 넓혔다(주인 결정). 어떤 순서로 줄지를 모두 filter가 정한다고 했지만, "속마음이 드러나는 scene 먼저"는 SQL로 적을 수 없고 [group](0025-find-without-scores-or-order.md)의 이름도 source마다 달라서다. 자리는 아직 만들지 않는다. runtime이 모델을 부르지 않는 것([ADR-0001](0001-agent-judges-runtime-calls-no-model.md))과 형식을 만드는 plugin 자리를 두지 않는 것은 그대로다.
 
+> 2026-12-31 바뀜: 찾은 것을 쓰는 쪽에도 plugin 자리를 둔다(주인 결정). 웹의 채팅에서 `/이름`으로 부르고, 기본은 편집점을 찾는 makeClip이다([ADR-0026](0026-web-handles-candidates-like-issues.md)). 위의 줄 세우기는 plugin이 아니라 채팅에서 말로 한다. runtime이 결과 JSON까지 내는 것은 그대로다.
+
 [ADR-0018](0018-output-is-raw-and-formats-are-plugins.md)은 raw를 사람이 읽는 형식으로 바꾸는 일을 "뒤 단계의 plugin 자리"로 미뤘다. 3단계 기획에서 그 자리와 첫 형식을 정하려고 했는데, 주인이 둘을 바로잡았다(2026-12-19, 2026-12-21 주인 결정).
 
 - konuri는 scene을 몇 개로 추려 주지 않는다. candidate는 넉넉히 전부 낸다.
