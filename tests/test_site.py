@@ -61,7 +61,7 @@ def test_python_side_without_packages(built: Path, tmp_path: Path) -> None:
     """-I -S: 표준 라이브러리만 보인다. 빈 껍데기 목록에 없는 의존성이 늘면 여기서 걸린다."""
     with zipfile.ZipFile(built / "demo/app.zip") as z:
         z.extractall(tmp_path)
-    [source] = [p.name for p in (tmp_path / "ws/sources").iterdir()]
+    [source] = [p.name for p in (tmp_path / "ws/sources").iterdir() if p.is_dir()]
     show = {"source": source, "name": "케미"}
     asked: list[tuple[str, str, Any]] = [
         ("POST", "/api/tree", {"sql": FUN}),

@@ -84,7 +84,7 @@ def test_run_writes_result_file(tmp_path: Path, sample: Path) -> None:
     assert text.startswith('{\n  "version"')  # 2칸 들여쓴다
     got = json.loads(text)
     raw = json.loads((folder / "raw.json").read_text(encoding="utf-8"))  # raw도 다시 만들었다
-    assert got["version"] == CONTRACT_VERSION == 9
+    assert got["version"] == CONTRACT_VERSION == 10
     assert got["made_at"].endswith("+00:00")
     assert got["source"] == raw["source"]
     assert got["filter"] == {"name": "고른 것", "sql": sql + "\n"}

@@ -70,6 +70,7 @@ from konuri.contract.workspace import (
     FILTERS_DIR,
     JOB_FILE,
     JOB_LOCK,
+    LAST_NUMBER_FILE,
     MEASURES_FILE,
     MEDIA_DIR,
     RAW_FILE,
@@ -228,7 +229,7 @@ class Runtime:
                 if captions_as_transcript is None
                 else captions_as_transcript,
             )
-        _write_json(folder / SOURCE_FILE, dataclasses.asdict(source))
+        self._write_source(source.id, dataclasses.asdict(source))
         job = self._read_job(source.id)
         if job is None or job.state is JobState.FAILED:
             self._save_job(Job(source.id, source.id, JobState.QUEUED, "기다리는 중"))
@@ -615,7 +616,8 @@ class Runtime:
         found = sorted(
             self._filled(source_id), key=lambda c: (_or(c.start, math.inf), c.lines.first, c.name)
         )
-        broken = self._candidate_files(source_id)[1]
+        files, broken = self._candidate_files(source_id)
+        numbers = {c.name: _number_in(text) for _, text, c in files}
         nodes = [
             self.read_node(source_id, p.stem)
             for p in self.workspace.node_path(source_id, "_").parent.glob("*.json")
@@ -649,6 +651,7 @@ class Runtime:
                 said = _runs(i for i, m in enumerate(chat, 1) if start <= _scene_time(m) <= end)
             return {
                 "name": c.name,
+                "number": numbers.get(c.name),
                 "title": c.title,
                 "group": c.group,
                 "lines": dataclasses.asdict(c.lines),
@@ -699,6 +702,8 @@ class Runtime:
             "version": CONTRACT_VERSION,
             "made_at": datetime.now(UTC).isoformat(timespec="seconds"),
             "source": {
+                "id": source.id,
+                "number": self._source_number(source_id),
                 **dataclasses.asdict(source),
                 "duration": _duration(folder / MEDIA_DIR / AUDIO_FILE, lines),
             },
@@ -876,7 +881,8 @@ class Runtime:
         next_piece = next((n for n in range(1, len(pieces) + 1) if n not in done), None)
         if next_piece is None and not final:  # 받아쓰는 동안 마지막 조각은 아직 자라는 중이다
             next_piece = len(pieces) or 1
-        found, broken = self._candidate_files(source_id)
+        files, broken = self._candidate_files(source_id)
+        found = [c for _, _, c in files]
         waiting: list[str] = []
         if next_piece is not None and next_piece <= len(pieces):
             first, last = pieces[next_piece - 1][0].number, pieces[next_piece - 1][-1].number
@@ -937,8 +943,77 @@ class Runtime:
 
     def list_sources(self) -> list[Source]:
         """작업 폴더의 source 전부(id순)."""
-        paths = sorted((self.workspace.root / "sources").glob(f"*/{SOURCE_FILE}"))
+        paths = sorted(self.workspace.sources_dir().glob(f"*/{SOURCE_FILE}"))
         return [_source(_read_json(p)) for p in paths]
+
+    # number(ADR-0026). agent가 받는 도구와 타입에는 나오지 않는다. 파일과 raw, filter에만 있다.
+
+    def _write_source(self, source_id: str, data: dict[str, Any]) -> None:
+        """source.json을 쓴다. 있던 number는 그대로 두고, 없으면 새로 붙인다."""
+        path = self.workspace.source_dir(source_id) / SOURCE_FILE
+        with _locked(self.workspace.sources_dir()):
+            had = _read_json(path).get("number") if path.exists() else None
+            _write_json(path, data if had is None else {**data, "number": had})
+            self._number_sources()
+
+    def _source_number(self, source_id: str) -> int:
+        path = self.workspace.source_dir(source_id) / SOURCE_FILE
+        if (number := _read_json(path).get("number")) is None:  # number가 없던 때 넣은 source다
+            with _locked(self.workspace.sources_dir()):
+                self._number_sources()
+            number = _read_json(path)["number"]
+        return number
+
+    def _number_sources(self) -> None:
+        """number가 없는 source에 넣은 순서로 붙인다. sources/의 잠금을 잡고 부른다."""
+        folder = self.workspace.sources_dir()
+        found: list[tuple[Path, dict[str, Any]]] = []
+        for path in folder.glob(f"*/{SOURCE_FILE}"):
+            with contextlib.suppress(ValueError):  # 깨진 파일 하나가 다른 source를 막지 않게 한다
+                found.append((path, _read_json(path)))
+        last = max([_last_number(folder) or 0, *(d.get("number") or 0 for _, d in found)])
+        bare = [x for x in found if x[1].get("number") is None]
+        for path, data in sorted(bare, key=lambda x: (_born(x[0].parent), x[0])):
+            last += 1
+            _write_json(path, {**data, "number": last})
+        if last != _last_number(folder):
+            _write_text(folder / LAST_NUMBER_FILE, str(last))
+
+    def number_candidates(self, source_id: str, unsifted: bool = False) -> bool:
+        """다 찾은 source의 candidate에 시간 순으로 number를 붙인다. 이미 붙은 것은 그대로 두고 없는 것만 맨 뒤 number를 받는다.
+
+        처음에는 piece를 다 읽었고 모든 candidate를 걸렀을 때만 붙인다. 거르기가 없던 때 찾은 source는 unsifted를 켠다
+        (찾는 중이 아닌 것은 부르는 쪽이 안다). 아직 붙일 때가 아니면 아무것도 바꾸지 않고 False를 돌려준다.
+        """
+        with self._candidates_locked(source_id):
+            return self._number_candidates(source_id, unsifted)
+
+    def _number_candidates(self, source_id: str, unsifted: bool = False) -> bool:
+        """number_candidates의 안쪽. candidate 폴더의 잠금을 잡고 부른다."""
+        folder = self.workspace.source_dir(source_id)
+        files = self._candidate_files(source_id)[0]
+        last = _last_number(folder)
+        if last is None and not (
+            self._all_read(source_id) and (unsifted or all(c.sifted for _, _, c in files))
+        ):
+            return False
+        # 붙이다 꺼지면 last_number가 없다. 시간 순으로 쓰니 다음에 남은 것부터 이어 붙이면 된다.
+        now = max([last or 0, *(_number_in(text) or 0 for _, text, _ in files)])
+        bare = [x for x in files if _number_in(x[1]) is None]
+        for path, text, _ in sorted(bare, key=lambda x: (x[2].lines.first, x[2].name)):
+            now += 1
+            _write_kept(path, _with_number(text, now))
+        if now != last:
+            _write_text(folder / LAST_NUMBER_FILE, str(now))
+        return True
+
+    def _all_read(self, source_id: str) -> bool:
+        """받아쓰기가 끝났고 맨 아래 요약 마디가 모든 줄을 덮었나."""
+        now = self._lines_now(source_id)
+        if now is None or not now[1]:
+            return False
+        covered = self._covered(source_id)
+        return all(x.number in covered for x in now[0])
 
     def time_link(self, source_id: str, seconds: float) -> str | None:
         """source 영상의 그 시각으로 가는 링크(raw의 `link`와 같은 모양). 플랫폼 주소가 아니면 None."""
@@ -1264,20 +1339,33 @@ class Runtime:
                 title=kept.title if kept else None,
                 group=kept.group if kept else None,
             )
-            return self._save_candidate(source_id, candidate, True, reader)
+            number = None
+            last = _last_number(self.workspace.source_dir(source_id))
+            if last is not None and _number_in(_text_or_none(path) or "") is None:
+                # 다 찾은 뒤에 더했다. 쓰다 꺼져도 같은 number를 두 번 주지 않게 먼저 적는다.
+                number = last + 1
+                _write_text(self.workspace.source_dir(source_id) / LAST_NUMBER_FILE, str(number))
+            return self._save_candidate(source_id, candidate, True, reader, number)
 
     def _save_candidate(
-        self, source_id: str, candidate: Candidate, seen: bool, reader: str = ""
+        self,
+        source_id: str,
+        candidate: Candidate,
+        seen: bool,
+        reader: str = "",
+        number: int | None = None,
     ) -> Candidate:
         """후보 파일을 쓴다. seen이 False면(제목, group, 판정처럼 칸 하나만 바꿀 때) 편집자가 고쳐 둔 파일은 읽지 않은 채로 둔다.
 
         읽은 표시는 reader의 것만 고친다. 다른 reader는 다시 읽어야 이 후보를 고쳐 쓸 수 있다.
-        파일에 적혀 있던 옛 칸(_OLD_HEAD)은 그대로 옮겨 적는다.
+        파일에 적혀 있던 number와 옛 칸(_KEPT_HEAD)은 그대로 옮겨 적는다. number를 주면 새로 붙인다.
         """
         path = self.workspace.candidate_path(source_id, candidate.name)
         clean = seen or not path.exists()
         filled = self._filled(source_id, candidate)[0]
-        text = _render_candidate(filled, _old_head(path))
+        text = _render_candidate(filled, _kept_head(path))
+        if number is not None:
+            text = _with_number(text, number)
         path.parent.mkdir(parents=True, exist_ok=True)
         if clean:
             _write_seen(path, text, reader)
@@ -1406,6 +1494,9 @@ class Runtime:
                     c = dataclasses.replace(c, unsure=name in doubts, body=body)
                 if not c.sifted:
                     self._save_candidate(source_id, dataclasses.replace(c, sifted=True), False)
+            self._number_candidates(
+                source_id
+            )  # 다 거른 때 붙는다. 도구 설명에는 적지 않는다(ADR-0012).
             return kept
 
     def group_candidates(self, source_id: str, groups: dict[str, list[str]]) -> None:
@@ -1435,9 +1526,11 @@ class Runtime:
     def _candidates_locked(self, source_id: str) -> contextlib.AbstractContextManager[None]:
         return _locked(self.workspace.candidate_path(source_id, "_").parent)
 
-    def _candidate_files(self, source_id: str) -> tuple[list[Candidate], list[str]]:
-        """원고의 후보 파일을 그대로 읽는다(런타임이 채우는 칸은 비어 있다). 머리가 깨진 파일은 이름만 모은다."""
-        found: list[Candidate] = []
+    def _candidate_files(
+        self, source_id: str
+    ) -> tuple[list[tuple[Path, str, Candidate]], list[str]]:
+        """원고의 후보 파일(자리, 글, 후보)을 그대로 읽는다(런타임이 채우는 칸은 비어 있다). 머리가 깨진 파일은 이름만 모은다."""
+        found: list[tuple[Path, str, Candidate]] = []
         broken: list[str] = []
         folder = self.workspace.candidate_path(source_id, "_").parent
         for path in sorted(folder.glob("*.md")):
@@ -1447,13 +1540,13 @@ class Runtime:
             if (text := _text_or_none(path)) is None:  # 읽기 전에 지워졌다
                 continue
             try:
-                found.append(_parse_candidate(text, path))
+                found.append((path, text, _parse_candidate(text, path)))
             except ValueError:
                 broken.append(path.name)
         return found, broken
 
     def _candidates(self, source_id: str) -> list[Candidate]:
-        return self._candidate_files(source_id)[0]
+        return [c for _, _, c in self._candidate_files(source_id)[0]]
 
     def _check_candidate(self, c: Candidate) -> list[str]:
         errors: list[str] = []
@@ -1625,7 +1718,7 @@ class Runtime:
                     now["streamer"] = (
                         now.get("streamer") or fetched.streamer or fetched.channel_name
                     )
-                    _write_json(folder / SOURCE_FILE, now)
+                    self._write_source(job_id, now)
                 if fetched.captions:
                     _write_text(
                         folder / CAPTIONS_FILE,
@@ -1638,7 +1731,7 @@ class Runtime:
                         ),
                     )
                     now = _read_json(folder / SOURCE_FILE)
-                    _write_json(folder / SOURCE_FILE, {**now, "captions": fetched.captions_kind})
+                    self._write_source(job_id, {**now, "captions": fetched.captions_kind})
                 extract_audio(fetched.media, audio)
 
             clips = self._start_clips(job_id)  # 받아쓰기와 겹쳐 받는다
@@ -1875,6 +1968,7 @@ CANDIDATE_TEMPLATE = """# 후보: 이 구간을 쓸 만할 수 있는 장면으�
 
 _FILTER_KEYS = (
     "name",
+    "number",
     "title",
     "group",
     "lines",
@@ -2045,15 +2139,45 @@ def _condense(chat: list[ChatMessage], duration: float) -> CondensedChat:
 #
 # <템플릿의 칸>
 #
-# 전에 찾은 후보의 머리에는 옛 칸(_OLD_HEAD)이 더 있을 수 있다. 읽지 않고, 고쳐 쓸 때 그대로 옮겨 적는다.
+# 머리의 끝에는 number(다 찾은 뒤에 붙는다)와, 전에 찾은 후보면 옛 칸이 더 있을 수 있다. `Candidate`로 읽지 않고,
+# 고쳐 쓸 때 그대로 옮겨 적는다(_KEPT_HEAD). number를 `Candidate`에 두면 agent가 받는 도구의 모양이 바뀐다.
 
-_OLD_HEAD = ("tags", "scores", "no_match", "rank")
+_KEPT_HEAD = ("tags", "scores", "no_match", "rank", "number")
 
 
-def _old_head(path: Path) -> list[str]:
-    """후보 파일의 머리에 적혀 있는 옛 칸의 줄들. 파일이 없으면 빈 목록이다."""
-    head = (_text_or_none(path) or "").split("\n---", 1)[0]
-    return [x for x in head.split("\n") if x.split(":", 1)[0] in _OLD_HEAD]
+def _head(text: str) -> list[str]:
+    return text.split("\n---", 1)[0].split("\n")
+
+
+def _kept_head(path: Path) -> list[str]:
+    """후보 파일의 머리에서 그대로 옮겨 적을 줄들. 파일이 없으면 빈 목록이다."""
+    return [x for x in _head(_text_or_none(path) or "") if x.split(":", 1)[0] in _KEPT_HEAD]
+
+
+def _number_in(text: str) -> int | None:
+    """후보 파일의 머리에 적힌 number. 없거나 숫자가 아니면 None."""
+    found = (re.fullmatch(r"number: *([1-9][0-9]*) *", x) for x in _head(text))
+    return next((int(m[1]) for m in found if m), None)
+
+
+def _with_number(text: str, number: int) -> str:
+    """머리의 끝에 number를 적는다. 다른 글은 한 글자도 바꾸지 않는다(편집자가 고친 파일일 수 있다)."""
+    head, rest = text.split("\n---", 1)
+    lines = [x for x in head.split("\n") if not x.startswith("number:")]
+    return "\n".join([*lines, f"number: {number}"]) + "\n---" + rest
+
+
+def _last_number(folder: Path) -> int | None:
+    """폴더에서 마지막으로 준 number. 아직 준 적이 없으면 None."""
+    text = _text_or_none(folder / LAST_NUMBER_FILE)
+    return None if text is None else int(text)
+
+
+def _born(folder: Path) -> float:
+    """source를 넣은 때: 폴더가 생긴 시각. number가 없던 때 넣은 source의 순서를 정할 때만 쓴다."""
+    # ponytail: 리눅스에는 생긴 시각이 없어 바뀐 시각으로 어림한다. 넣은 때를 적어 두지 않아서 이보다 정확할 수 없다.
+    stat = folder.stat()
+    return getattr(stat, "st_birthtime", stat.st_mtime)
 
 
 def _render_candidate(c: Candidate, old: Sequence[str] = ()) -> str:
@@ -2334,6 +2458,7 @@ def _sha(text: str) -> str:
 
 def _source(data: dict[str, Any]) -> Source:
     kwargs: dict[str, Any] = {**data, "kind": SourceKind(data["kind"])}
+    kwargs.pop("number", None)  # `Source`는 agent가 받는 도구의 모양이라 number를 두지 않는다
     return Source(**kwargs)
 
 

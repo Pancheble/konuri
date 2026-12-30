@@ -41,6 +41,7 @@ agent에게 말로 하면("하이라이트만, 시각이랑 인용만") agent가
 | 열 | 값 |
 |---|---|
 | `name`, `title`, `group`, `link`, `quote`, `node`, `file` | 글. 없으면 `NULL`. `group`은 SQL의 낱말이라 `"group"`으로 감싼다 |
+| `number` | candidate의 number(`#2.3`의 3). 아직 다 찾지 않은 source면 `NULL`. `CONTRACT_VERSION` 10부터 있다. `transcript` 표에도 `number`(줄 번호)가 있으니, 두 표를 묶을 때는 `candidates.number`, `transcript.number`로 적는다 |
 | `start`, `end` | 초. `end`는 SQL의 낱말이라 `"end"`로 감싼다 |
 | `used` | editor의 판정: 1 씀, 0 뺌, `NULL` 판정 없음 |
 | `highlight`, `unknown` | 1이나 0. `highlight`는 넣을지 망설인 candidate면 0이다(ADR-0025). 조건을 적지 않으면 망설인 것도 같이 나온다 |
@@ -129,7 +130,7 @@ Notion의 필터에 있는 조건을 다 쓴다. 날짜 조건은 없다(시각�
 
 | 열 | 뜻 |
 |---|---|
-| `version` | 결과의 판(`CONTRACT_VERSION`, 지금 9) |
+| `version` | 결과의 판(`CONTRACT_VERSION`, 지금 10) |
 | `made_at` | 만든 시각(UTC, ISO 8601) |
 | `source` | source의 정보. raw의 `source` 그대로(`docs/raw.md`의 "source") |
 | `filter` | 쓴 filter: `name`(이름), `sql`(파일 그대로의 SQL) |
@@ -147,9 +148,9 @@ candidate 하나는 SELECT의 열마다 key 하나다.
 
 ```json
 {
-  "version": 9,
+  "version": 10,
   "made_at": "2026-12-21T09:00:00+00:00",
-  "source": {"id": "0123456789abcdef", "kind": "url", "location": "https://...", "streamer": "...", "duration": 19207.0},
+  "source": {"id": "0123456789abcdef", "number": 2, "kind": "url", "location": "https://...", "streamer": "...", "duration": 19207.0},
   "filter": {"name": "노래", "sql": "SELECT name, start, \"end\", link, quote FROM candidates WHERE \"group\" LIKE '%노래%' ORDER BY start\n"},
   "counts": {"kept": 2, "total": 99},
   "candidates": [

@@ -10,7 +10,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-CONTRACT_VERSION = 9
+CONTRACT_VERSION = 10
 """공개 인터페이스(타입, 도구, 작업 폴더 파일)의 모양이 바뀔 때마다 올리는 숫자. 1단계(v0.2.0)까지는 상수가 없었고 1로 친다.
 
 2: 후보에 나오는 사람(`Candidate.people`)이 더해졌다.
@@ -36,6 +36,9 @@ CONTRACT_VERSION = 9
    `tags`와 `rubric`이 빠졌다. candidate 파일의 머리에 적혀 있던 `tags`, `scores`, `no_match`, `rank`는 읽지 않지만 고쳐 써도 지우지 않는다.
    없어진 열을 부르는 filter는 돌지 않고 대신 쓸 것을 알린다. `Runtime.read_rubric`, `score_candidates`, `rank_candidates`, `read_tags`,
    `RubricItem`, `TagCount`, `list_candidates`의 tag, 작업 폴더의 templates/rubric/이 빠졌다(있던 폴더는 그대로 둔다).
+10: source와 candidate에 number가 붙는다(ADR-0026). source.json과 candidate 파일의 머리, raw의 source와 candidate, filter의 `candidates` 표에
+   `number`가 더해졌다. 있던 이름은 그대로다. `Source`와 `Candidate`에는 이 칸이 없다: 이 타입은 agent가 받는 도구의 모양이 되고,
+   찾는 절차가 받는 것은 바꾸지 않는다(ADR-0007, ADR-0012). `Runtime.number_candidates`가 더해졌다(MCP 도구가 아니다).
 """
 
 

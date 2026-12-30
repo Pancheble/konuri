@@ -30,6 +30,7 @@ from konuri.contract.workspace import (
     FIND_DIR,
     JOB_FILE,
     MEDIA_DIR,
+    RAW_FILE,
     TRANSCRIPT_FILE,
     file_name,
     source_id,
@@ -200,6 +201,20 @@ class Finder:
         if record is None:
             raise ValueError(f"웹에서 찾은 적이 없는 source예요: {source}")
         return {**record, **self._progress(source)}
+
+    def number(self, source: str) -> dict[str, Any]:
+        """화면이 연 source에 number를 붙이고 raw를 맞춘다. 찾는 중이거나 찾다 멈춘 source에는 붙이지 않는다."""
+        self._settle()
+        path = self._runtime.workspace.source_dir(source) / RAW_FILE
+        # MCP로 찾는 중인지는 적혀 있지 않다. 절차가 맨 끝에 raw를 만드니 raw가 있으면 다 찾은 것으로 본다.
+        if not path.exists():
+            raise ValueError("이 source는 raw가 아직 없어요")
+        find = self._read(source)
+        numbered = self._runtime.number_candidates(source, find is None or find["state"] == "done")
+        known = json.loads(path.read_text(encoding="utf-8"))["source"].get("number")
+        if numbered or known is None:
+            self._runtime.write_raw(source)
+        return {"numbered": numbered}
 
     # 안쪽
 

@@ -16,6 +16,7 @@ POST는 `Content-Type: application/json`이어야 하고 보낼 것이 없어도
 | POST `/api/find/stop` | `{source}` | 찾기 하나. 자식까지 다 꺼진 뒤에 돌아온다(길면 5초쯤) |
 | GET `/api/find?source=` | | 찾기 하나 |
 | GET `/api/finds` | | 웹에서 시킨 찾기 전부(진행은 없다), 나중에 시작한 것부터 |
+| POST `/api/number` | `{source}` | `{numbered}`. 다 찾은 source의 candidate에 number를 붙이고 raw를 다시 만든다. 찾는 중이거나 멈춘 source면 붙이지 않고 `false`다. raw가 없으면 400 |
 
 - `location`은 `http(s)` 영상 주소이거나 있는 영상 파일의 전체 경로다. `streamer`는 50자 안쪽의 한 줄이고 비워도 된다.
 - 지금 할 수 없으면 409와 `{error, code}`다. `code`: `busy`(다른 찾기가 돈다), `missing`, `logged_out`, `not_running`(멈출 것이 여기서 돌지 않는다), `unsupported`(맥이 아니라 파일 고르는 창이 없다).

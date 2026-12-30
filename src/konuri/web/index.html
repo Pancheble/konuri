@@ -73,6 +73,7 @@
   #track { height: 2px; margin-top: 8px; border-radius: 1px; background: var(--line); }
   #track div { height: 2px; border-radius: 1px; background: var(--blue); transition: width .35s linear; }
   #track.off div { background: #a1a1a6; }
+  #unnumbered { flex: none; margin: 14px 32px 0; color: var(--dim); }
   #bar { flex: none; padding: 14px 32px 6px; }
   #pill { display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 16px; background: var(--hover); color: #515154; font-weight: 600; }
   #pill.on { background: #eaf2fb; color: #0058b0; }
@@ -92,6 +93,7 @@
   .jl .all { padding: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
   .jl i { color: var(--dim); font-style: normal; }
   .jl small { flex: none; margin-left: 10px; color: var(--dim); font: 12px system-ui, sans-serif; }
+  .jl .no { flex: none; margin-right: 10px; color: var(--dim); font: 12px system-ui, sans-serif; }
   .jl a { color: var(--blue); }
   /* 장면과 대화 줄: 화살표는 접고 펴기, 글은 재생과 멈춤 */
   .jl .fold { position: absolute; left: calc(4px + var(--d) * 20px); top: 0; bottom: 0; width: 30px; padding: 0; border-radius: 8px; color: #8e8e93; }
@@ -103,7 +105,7 @@
   .mark .stop, .jl.on .mark .start { display: none; }
   .jl.on .mark .stop { display: inline; }
   .jl.on { background: #eaf2fb; color: var(--blue); }
-  .jl.on i, .jl.on small { color: var(--blue); }
+  .jl.on i, .jl.on small, .jl.on .no { color: var(--blue); }
   .at { flex: none; margin-left: 12px; padding: 2px 0; color: var(--blue); }
 
   aside { flex: none; width: 520px; display: flex; flex-direction: column; min-height: 0; padding: 20px 32px 16px 12px; }
@@ -196,6 +198,7 @@
       <div><div id="steps"></div><span class="cut" id="why" role="status"></span><button class="ad" id="findgo"></button></div>
       <div id="track"><div></div></div>
     </div>
+    <p id="unnumbered" role="status" hidden></p>
     <div id="bar" hidden>
       <button id="pill"><span></span></button>
       <p class="bad" id="error" hidden></p>
@@ -330,7 +333,7 @@ const same = (a, b) => a === b || (a.raw ?? a.lit) === (b.raw ?? b.lit);
 const plain = (node) => node?.lit === undefined ? undefined : JSON.parse(node.lit);
 
 // 지금 보는 source
-let src = null;    // {id, title, text, node, cands: [{name, title, start, end}], total, find: 웹에서 시킨 찾기(없으면 null)}
+let src = null;    // {id, title, text, node, number, cands: [{name, number, title, start, end}], total, find: 웹에서 시킨 찾기(없으면 null)}
 let cols = [];     // 이 source의 열: {name, kind, values?}
 let tabs = [];     // 연 filter. 아래 "filter 탭"
 let at = null;     // 보고 있는 tab. null이면 raw
@@ -344,6 +347,15 @@ function spotOf(node) {  // candidate 하나의 자리. SELECT가 start를 안 �
   const name = plain(child(node, "name"));
   const start = plain(child(node, "start")) ?? src.cands.find((c) => c.name === name)?.start;
   return typeof start === "number" ? { t: start, name: name ?? sceneAt(start)?.name ?? "" } : null;
+}
+
+// 사람이 가리키는 number: source는 #2, candidate는 #2.3. JSON의 글자가 아니라 줄 앞에 붙는 표시다
+function tagOf(node, { key, parent, role }) {
+  if (src?.number == null) return "";
+  if (key === '"source"' && parent === "root") return `#${src.number}`;
+  if (role !== "candidate" || !node.kids) return "";
+  const name = plain(child(node, "name")), n = src.cands.find((c) => c.name === name)?.number ?? plain(child(node, "number"));
+  return typeof n === "number" ? `#${src.number}.${n}` : "";
 }
 
 function segs(...parts) {  // [글, 진한가]
@@ -397,8 +409,9 @@ function draw(node, info) {
     const comma = tail ? "," : "";
     fold.setAttribute("aria-expanded", open);
     const text = el("span", { className: "tx" }, ...(open ? segs([label + (node.arr ? "[" : "{")]) : segs([label], ...gist(node), [comma])));
-    if (scene) go.replaceChildren(text, playMark());
-    else head.replaceChildren(icon("right"), text, ...(open || !count ? [] : [el("small", {}, count)]));
+    const tag = tagOf(node, info), no = tag ? [el("span", { className: "no" }, tag)] : [];
+    if (scene) go.replaceChildren(...no, text, playMark());
+    else head.replaceChildren(icon("right"), ...no, text, ...(open || !count ? [] : [el("small", {}, count)]));
   };
   const paintInner = (shown) => fill(inner, shown, { ...info, spot }, limit, (node.arr ? "]" : "}") + (tail ? "," : ""),
     () => { limit += MORE; paintInner(shown); });
@@ -673,6 +686,7 @@ async function openSource(s) {
   const mine = src = { ...s, find: s.find ?? null, title: titleOf(s), cands: [], total: lengthOf(s) };
   $("new").hidden = true;
   $("head").hidden = $("view").hidden = false;
+  $("unnumbered").hidden = true;
   cols = [];
   cues = [];
   cue = null;
@@ -692,6 +706,14 @@ async function openSource(s) {
   if (s.raw) await grow(mine);
 }
 
+// 다 찾은 source인데 number가 없는 것(전에 찾은 것)이 있으면 한 번 붙여 달라고 한다. 찾다 멈춘 source면 서버가 붙이지 않는다.
+const unnumbered = (s) => s.cands.some((c) => typeof c.number !== "number");
+const askNumber = (s) => !!s.node && !s.asked && s.find?.state !== "running" && (s.number == null || unnumbered(s));
+function paintUnnumbered(s) {
+  $("unnumbered").hidden = !s.node || !unnumbered(s) || askNumber(s);
+  $("unnumbered").textContent = s.unable ? `number를 붙이지 못했어요. ${s.unable}` : "다 찾으면 number가 붙어요.";
+}
+
 // raw를 읽는다. 찾는 동안에는 몇 초마다 다시 불러, 바뀌었으면 보던 것을 그대로 두고 늘어난 것만 더한다.
 async function grow(s) {
   s.more = true;
@@ -700,23 +722,32 @@ async function grow(s) {
   try {
     while (s.more && s === src) {
       s.more = false;
+      if (askNumber(s)) {
+        s.asked = true;
+        s.unable = await post("/api/number", { source: s.id }).then(() => null, (e) => e.message);
+      }
       const text = await get("/api/raw", { source: s.id });
       if (text === s.text) continue;
       const columns = JSON.parse(await get("/api/columns", { source: s.id }));
       if (s !== src) return;
       Object.assign(s, { raw: true, text, node: parse(text), error: null, grown: !!s.node });
+      s.number = plain(child(child(s.node, "source"), "number"));
       cols = columns;
-      s.cands = (child(s.node, "candidates")?.kids ?? []).map((c) => ({ name: plain(child(c, "name")), title: plain(child(c, "title")), start: plain(child(c, "start")), end: plain(child(c, "end")) }))
+      s.cands = (child(s.node, "candidates")?.kids ?? []).map((c) => ({ name: plain(child(c, "name")), number: plain(child(c, "number")), title: plain(child(c, "title")), start: plain(child(c, "start")), end: plain(child(c, "end")) }))
         .filter((c) => typeof c.start === "number");
       paintSpot();  // 그사이 제목이 붙었을 수 있다
       paintAll();
       // 고치는 중인 filter는 곧 새 raw로 돌 테니 치던 것을 끊지 않는다
       for (const t of [at, ...tabs.filter((x) => x !== at)]) if (t && !(t.dirty && t.timer)) await change(t, "run", 0);
+      s.more ||= askNumber(s);
     }
   } catch (e) {
     if (s.raw && !s.node) s.error = e.message;  // 찾는 중이면 다음 번에 다시 읽는다
     if (s === src) paintAll();
-  } finally { s.growing = false; }
+  } finally {
+    s.growing = false;
+    if (s === src) paintUnnumbered(s);
+  }
 }
 
 // 웹에서 시킨 찾기(docs/web-find.md). 상태는 서버에 있고 화면은 물어보기만 한다. 창을 닫았다 열어도 같다.
@@ -757,6 +788,7 @@ function follow(s, got) {
   const ended = got.state !== "running", heard = got.stage === "read" && was?.stage !== "read";
   if (!ended && !heard && Date.now() - readAt < 3000) return;  // raw는 3초마다 다시 만들어진다
   readAt = Date.now();
+  if (ended) s.asked = false;  // 멈춘 동안 안 붙었어도 다 찾았으면 다시 물어본다
   if (how?.early) loadVideo(s);
   if (got.candidates) grow(s);
   loadCues(s, !ended && !heard).catch(() => {});
@@ -1260,7 +1292,7 @@ function cell(id, text, cls, fill, width) {
   const b = el("button", { className: "cb " + cls, "data-id": id }, el("span", { className: "cut" }, text), icon("down"));
   return [b, menuOn(b, fill, width)];
 }
-const LEAD = ["name", "title", "group", "people", "highlight", "start"];
+const LEAD = ["name", "number", "title", "group", "people", "highlight", "start"];
 function columnItems(pickOne, now, sortable) {
   const rank = (c) => { const i = LEAD.indexOf(c.name.split(".")[0]); return i < 0 ? LEAD.length : i; };
   return cols.filter((c) => !sortable || c.kind !== "list").toSorted((a, b) => rank(a) - rank(b))
