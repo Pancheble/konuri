@@ -23,7 +23,8 @@ import pytest
 from test_capture import RED, make_video
 from test_filter import make
 from test_raw import cand
-from test_web_find import Fake, serve
+from test_materials_url import CHZZK
+from test_web_find import TITLE, Fake, serve
 
 from konuri.contract import LineRange, SummaryNode
 from konuri.runtime import Runtime
@@ -306,16 +307,17 @@ def fold(page: Page) -> None:
 def test_sidebar(ws: tuple[Runtime, str], page: Page, tmp_path: Path) -> None:
     rt, sid = ws
     other = rt.add_source(str(make_video(tmp_path / "다른 영상.mkv", [RED], seconds_each=1)))
+    rt.title_source(other.source_id, "다른 영상")
     rt.title_source(sid, "양말 켤레 온 날")
     page.js("dispatchEvent(new Event('focus'))")  # 창으로 돌아오면 그사이 넣은 것과 제목이 보인다
-    page.has("#sources", "다른 영상.mkv")
+    page.has("#sources", "다른 영상")
     page.has("#sources [aria-current]", "양말 켤레 온 날")
     page.has("#sources [aria-current]", "#1")
     page.has("#title", "양말 켤레 온 날")
     page.type("#seek", "다른")
     page.wait("document.querySelectorAll('.si').length === 1")
     page.click(".si", "다른 영상")
-    page.has("#title", "다른 영상.mkv")
+    page.has("#title", "다른 영상")
     page.has("#number", f"#{rt.label_source(other.source_id)[0]}")
 
     shown = "getComputedStyle(document.querySelector('#side')).visibility === 'visible'"
@@ -443,14 +445,9 @@ def empty(tmp_path: Path, fake: Fake) -> Iterator[Page]:
         server.server_close()
 
 
-@pytest.fixture
-def video(tmp_path: Path) -> str:
-    return str(make_video(tmp_path / "가짜 영상.mkv", [RED], seconds_each=1))
-
-
-def start(page: Page, video: str) -> None:
-    """파일을 넣고 찾기를 누른다."""
-    page.type("#link", video)
+def start(page: Page) -> None:
+    """링크를 넣고 찾기를 누른다."""
+    page.type("#link", CHZZK)
     page.click("#act button", "찾기")
     page.wait("!document.querySelector('#view').hidden")
 
@@ -468,20 +465,23 @@ def found(tmp_path: Path) -> tuple[Runtime, str]:
 ROW = "[...document.querySelectorAll('.jl.cand')].find((e) => e.textContent.includes('장면 2'))"
 
 
-def test_find_grow_stop_resume_done(empty: Page, fake: Fake, video: str, tmp_path: Path) -> None:
+def test_find_grow_stop_resume_done(empty: Page, fake: Fake, tmp_path: Path) -> None:
     page = empty
     page.wait(
         "document.querySelector('#new')?.hidden === false"
     )  # source가 없으면 넣는 화면이 첫 화면이다
     assert page.js("document.querySelector('#view').hidden && !document.querySelector('.big')")
     fake.plan("hang", pieces=2)
-    page.type("#link", video)
-    page.has("#card", "가짜 영상.mkv")
+    page.type("#link", "https://www.youtube.com/watch?v=1")
+    page.has("#badlink", "치지직과 숲의 다시보기 링크만 넣을 수 있어요")
+    assert not page.js("document.querySelector('.big')")
+    page.type("#link", CHZZK)
+    page.has("#card", TITLE)
+    page.has("#card", "앰비션 · 치지직 · ")
     page.has("#act", "13~28달러")  # 누르기 전에 드는 양이 보인다
-    page.type("#who", "가짜 곰")
     assert not fake.started()
     page.click("#act button", "찾기")
-    page.has("#title", "가짜 영상.mkv")  # 방송 제목이 없으면 파일 이름
+    page.has("#title", TITLE)
     page.has("#steps", "읽고 고르기 2/5")
     page.has("#sources .si", "읽기 2/5")
     wait_count(page, 2)
@@ -564,7 +564,7 @@ def test_offline_says_how_to_start_again(ws: tuple[Runtime, str], tmp_path: Path
 
 
 @pytest.mark.parametrize("missing", [True, False])
-def test_without_claude_code(empty: Page, fake: Fake, video: str, missing: bool) -> None:
+def test_without_claude_code(empty: Page, fake: Fake, missing: bool) -> None:
     claude = fake.folder / "claude"
     if missing:
         claude.rename(fake.folder / "없음")
@@ -573,9 +573,9 @@ def test_without_claude_code(empty: Page, fake: Fake, video: str, missing: bool)
     empty.js("window.old = true")
     empty.send("Page.reload")
     empty.wait("!window.old && document.querySelector('#new')?.hidden === false")
-    empty.type("#link", video)
+    empty.type("#link", CHZZK)
     empty.has("#act", "Claude Code가 필요해요" if missing else "claude auth login")
-    empty.has("#card", "가짜 영상.mkv")
+    empty.has("#card", TITLE)
     assert not empty.js("document.querySelector('.big')")  # 찾기가 없다
     if missing:
         (fake.folder / "없음").rename(claude)
@@ -585,10 +585,10 @@ def test_without_claude_code(empty: Page, fake: Fake, video: str, missing: bool)
     assert not fake.started()  # 저절로 시작하지 않는다
 
 
-def test_filters_while_it_grows(empty: Page, fake: Fake, video: str, tmp_path: Path) -> None:
+def test_filters_while_it_grows(empty: Page, fake: Fake, tmp_path: Path) -> None:
     page = empty
     fake.plan("hang", pieces=2)
-    start(page, video)
+    start(page)
     wait_count(page, 2)
     rt, sid = found(tmp_path)
     count = 2

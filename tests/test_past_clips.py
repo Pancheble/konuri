@@ -8,6 +8,7 @@ import threading
 import time
 from pathlib import Path
 
+from local import LocalFetcher
 from test_memory import term
 from test_platforms_clips import API, CARD, CLIPS, REPLAY, rec
 from test_runtime import FakeEngine, wait_done
@@ -15,7 +16,6 @@ from test_runtime import FakeEngine, wait_done
 from konuri.contract import ChatMessage, JobState, MemoryPlace, Source, SourceKind
 from konuri.contract.plugins import Fetched, FetchedClip
 from konuri.contract.workspace import CLIPS_FILE, TRANSCRIPT_FILE
-from konuri.materials import FileFetcher
 from konuri.materials.url import ChzzkFetcher
 from konuri.runtime import Runtime
 from konuri_platforms.chzzk import Chzzk
@@ -53,7 +53,7 @@ class Platform:
 
 
 def runtime(tmp_path: Path, platform: Platform, **kw: object) -> Runtime:
-    return Runtime(tmp_path / "ws", [platform, FileFetcher()], FakeEngine(), **kw)  # type: ignore[arg-type]
+    return Runtime(tmp_path / "ws", [platform, LocalFetcher()], FakeEngine(), **kw)  # type: ignore[arg-type]
 
 
 def test_first_source_of_a_streamer_gets_past_clips(tmp_path: Path, sample: Path) -> None:
@@ -136,7 +136,7 @@ def test_chzzk_past_clips_leave_out_this_source() -> None:
 def test_past_clips_arrive_while_transcribing(tmp_path: Path, sample: Path) -> None:
     platform = Platform(sample)
     gate = threading.Event()
-    rt = Runtime(tmp_path / "ws", [platform, FileFetcher()], FakeEngine(gate=gate))
+    rt = Runtime(tmp_path / "ws", [platform, LocalFetcher()], FakeEngine(gate=gate))
     sid = rt.add_source(URL).id
     folder = tmp_path / "ws" / "sources" / sid
     try:
@@ -160,7 +160,7 @@ def test_progress_survives_clips_fetch(tmp_path: Path, sample: Path) -> None:
             return super().past_clips(source, popular, recent)
 
     release, gate = threading.Event(), threading.Event()
-    rt = Runtime(tmp_path / "ws", [Slow(sample), FileFetcher()], FakeEngine(gate=gate))
+    rt = Runtime(tmp_path / "ws", [Slow(sample), LocalFetcher()], FakeEngine(gate=gate))
     sid = rt.add_source(URL).id
     try:
         for _ in range(500):

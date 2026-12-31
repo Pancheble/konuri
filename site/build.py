@@ -32,13 +32,15 @@ from konuri.contract import (
     TranscriptLine,
 )
 from konuri.contract.workspace import CHAT_FILE, RAW_FILE, SOURCE_FILE, TRANSCRIPT_FILE, source_id
+from konuri.materials.url import ChzzkFetcher
 from konuri.runtime import Runtime
 from konuri.web.conditions import columns
 from konuri.web.server import ROUTES
 
 HERE = Path(__file__).parent
 SRC = Path(konuri.__file__).parent.parent
-LOCATION = "지어낸 방송.mp4"
+LOCATION = "https://chzzk.naver.com/video/0"  # 없는 번호다. 체험판은 플랫폼에 묻지 않는다
+TITLE = "지어낸 방송: 떡볶이 내기"
 STREAMER = "두부 (지어낸 방송)"
 END = 2 * 3600 + 56 * 60
 LAG = 25  # 채팅은 장면보다 이만큼 늦다(docs/raw.md)
@@ -196,8 +198,10 @@ def make_source(rt: Runtime) -> str:
         text = "".join(json.dumps(dataclasses.asdict(r), ensure_ascii=False) + "\n" for r in rows)
         (folder / name).write_text(text, encoding="utf-8")
 
-    # add_source는 진짜 영상 파일이 있어야 하고 만든 컴퓨터의 경로를 적는다. 받아쓰기까지 끝난 모습을 바로 쓴다.
-    write_rows(SOURCE_FILE, [Source(sid, SourceKind.FILE, LOCATION, STREAMER)])
+    # add_source를 부르면 플랫폼에 물으러 간다. 받아쓰기까지 끝난 모습을 바로 쓴다.
+    who = Source(sid, SourceKind.URL, LOCATION, STREAMER, "chzzk", "made-up", STREAMER)
+    write_rows(SOURCE_FILE, [who])
+    rt.title_source(sid, TITLE)
     write_rows(
         TRANSCRIPT_FILE, [TranscriptLine(n, a, b, x) for n, (a, b, x, _) in enumerate(said, 1)]
     )
@@ -263,7 +267,7 @@ def build(out: Path) -> None:
 
     with tempfile.TemporaryDirectory() as tmp:
         ws = Path(tmp)
-        rt = Runtime(ws)
+        rt = Runtime(ws, fetchers=[ChzzkFetcher()])  # 받는 링크인지 가를 때만 쓴다
         sid = make_source(rt)
         folder = rt.workspace.source_dir(sid)
         text = (folder / RAW_FILE).read_text(encoding="utf-8")

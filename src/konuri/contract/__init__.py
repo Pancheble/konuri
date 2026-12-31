@@ -71,7 +71,7 @@ class SourceKind(StrEnum):
 
 @dataclass(frozen=True)
 class Source:
-    """원고. 영상 주소나 영상 파일 하나."""
+    """원고. 치지직이나 숲의 다시보기 링크 하나(ADR-0027). 전에 넣은 영상 파일과 유튜브도 그대로 읽힌다."""
 
     id: str
     kind: SourceKind
@@ -83,9 +83,9 @@ class Source:
     """플랫폼 채널 id. 가져온 뒤에 채워진다."""
     channel_name: str | None = None
     captions_as_transcript: bool = False
-    """켜면 유튜브 자막을 받아쓰기로 쓴다(자막이 없으면 엔진). 원고를 넣을 때 정한다."""
+    """자막을 받아쓰기로 써 달라고 했는지. 이제 자막을 받지 않아서 켜도 엔진이 돈다."""
     captions: str | None = None
-    """받아 둔 한국어 자막의 종류: "manual"(사람이 올린 것)이나 "auto"(자동). 없으면 None. 가져온 뒤에 채워진다."""
+    """전에 유튜브에서 받아 둔 한국어 자막의 종류: "manual"(사람이 올린 것)이나 "auto"(자동). 새 원고는 None이다."""
 
 
 class JobState(StrEnum):
@@ -105,7 +105,7 @@ class Job:
     step: str = ""
     """지금 하는 일(예: "받아쓰기 40%")."""
     error: str | None = None
-    """실패한 이유와 대안(예: "파일로 넘겨 주세요")."""
+    """실패한 이유."""
     pieces_ready: int = 0
     """지금 읽을 수 있는 조각: 1번부터 이 번호까지. 받아쓰는 동안 늘어난다. 한 번 준비된 조각은 끝까지 그대로다."""
     pieces: int | None = None

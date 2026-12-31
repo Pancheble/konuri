@@ -13,13 +13,13 @@ from typing import Any
 
 import pytest
 from mcp.client import Client
+from local import LocalFetcher
 from test_candidates import BODY, cand
 from test_memory import person, source
 from test_runtime import FakeEngine, StreamEngine, runtime, wait_done
 
 import konuri.runtime
 from konuri.contract import LineRange, MemoryDoc, MemoryKind, MemoryPlace, Reading, SummaryNode
-from konuri.materials import FileFetcher
 from konuri.mcp import build_server
 from konuri.runtime import Runtime
 
@@ -83,7 +83,7 @@ def test_stopped_piece_is_taken_over(tmp_path: Path, sample: Path) -> None:
     rt.write_node(sid, node(1))
     rt.write_candidate(sid, cand("읽다 만 장면", 2, 2))
     # 끊긴 뒤 새 런타임(새 세션)에서도 남아 있다. 번호를 주면 그 조각을 넘겨받고, 써 둔 후보를 알려 준다.
-    again = Runtime(tmp_path / "ws", fetchers=[FileFetcher()], piece_tokens=1)
+    again = Runtime(tmp_path / "ws", fetchers=[LocalFetcher()], piece_tokens=1)
     assert again.read_progress(sid).reading == [Reading(2, "r1")]
     taken = again.claim_piece(sid, "r9", 2)
     assert taken.piece and taken.piece.number == 2 and taken.candidates == ["읽다 만 장면"]
@@ -273,7 +273,7 @@ def test_separate_runtimes_share_one_workspace(tmp_path: Path, sample: Path) -> 
     """에이전트마다 서버를 따로 띄워도(런타임이 여럿이어도) 같은 작업 폴더에서 조각이 겹치지 않는다."""
     rt, sid = split(tmp_path, sample)
     others = [
-        Runtime(tmp_path / "ws", fetchers=[FileFetcher()], piece_tokens=1) for _ in range(PIECES)
+        Runtime(tmp_path / "ws", fetchers=[LocalFetcher()], piece_tokens=1) for _ in range(PIECES)
     ]
     got = together([lambda r=r: r.claim_piece(sid) for r in others])
     assert sorted(c.piece.number for c in got if c.piece) == [1, 2, 3, 4, 5, 6]
