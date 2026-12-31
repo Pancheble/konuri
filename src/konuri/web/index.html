@@ -176,6 +176,48 @@
   .cu span:last-child { min-width: 0; overflow-wrap: anywhere; }
   .cu.on { background: var(--hover); color: var(--ink); font-weight: 600; }
 
+  /* candidate의 화면. 영상(#player)은 source의 화면과 하나를 옮겨 쓴다 */
+  .one header { border-color: transparent; }
+  .one :is(.crumb:not(#onecrumb), .take, #tabs) { display: none; }
+  #onecrumb { align-items: center; gap: 8px; font-size: 14px; color: var(--dim); }
+  #tosource { min-width: 0; min-height: 32px; text-align: left; color: var(--dim); }
+  #tosource:hover { color: var(--ink); }
+  #onecrumb b { flex: none; color: var(--ink); font-weight: 400; font-variant-numeric: tabular-nums; }
+  #prev svg { transform: rotate(180deg); }
+  #doc { flex: 1; min-width: 0; overflow: auto; }
+  #doc > article { max-width: 780px; margin: 0 auto; padding: 16px 32px 100px; }
+  #doc h1 { margin: 0; font-size: 28px; line-height: 1.3; font-weight: 600; letter-spacing: -.5px; overflow-wrap: anywhere; }
+  #doc h1:focus { outline: none; }
+  #doc h1 span { color: var(--dim); font-weight: 400; font-variant-numeric: tabular-nums; }
+  .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 12px 0 16px; color: var(--dim); font-variant-numeric: tabular-nums; }
+  #state { display: flex; align-items: center; gap: 4px; height: 32px; padding: 0 12px; border-radius: 999px; background: var(--hover); color: var(--ink); font-weight: 600; }
+  #state:hover { background: var(--line); }
+  .maybe { padding: 0 8px; border: 1px dashed var(--strong); border-radius: 999px; font-size: 12px; color: var(--mid); }
+  .part { margin-top: 24px; }
+  .part h2, #info h2 { margin: 0 0 4px; color: var(--dim); font-size: 12px; font-weight: 400; }
+  .part p { margin: 0; font-size: 16px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+  #doc details { margin-top: 24px; }
+  #doc summary { color: var(--dim); font-size: 12px; cursor: pointer; }
+  #doc details .cu { width: calc(100% + 16px); margin: 0 -8px; }
+  #doc pre { margin: 8px 0 0; padding: 12px 16px; border-radius: 12px; background: var(--side); font: 13px/1.5 var(--mono); letter-spacing: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  #info { flex: none; width: 268px; overflow: auto; padding: 16px 16px 16px 0; }
+  #info section { padding-bottom: 12px; margin-bottom: 12px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+  #info section:last-child { border: 0; }
+  #info small { color: var(--dim); }
+  .ref { display: flex; gap: 4px; width: 100%; margin-top: 4px; border-radius: 8px; text-align: left; }
+  .ref:hover { background: var(--hover); }
+  .ref svg { margin-top: 2px; }
+  .mi span .st { margin-right: 8px; vertical-align: -3px; }
+  .ref b { color: var(--blue); font-weight: 400; font-variant-numeric: tabular-nums; }
+  #strip { display: none; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: -8px 0 16px; color: var(--mid); font-size: 12px; }
+  #strip > span { display: flex; align-items: center; gap: 4px; min-height: 44px; }
+  #strip .ref { display: inline-flex; width: auto; margin: 0; }
+  #strip .ref span { display: none; }
+  #whichgo { display: flex; align-items: baseline; gap: 0; flex: 1; min-width: 0; text-align: left; border-radius: 8px; }
+  #whichgo > svg { align-self: center; margin-left: auto; color: var(--dim); }
+  #whichgo:disabled { opacity: 1; }
+  #whichgo:disabled > svg { display: none; }
+
   .mn { position: fixed; inset: auto; margin: 0; padding: 4px; border: 0; border-radius: 12px; background: #fff; color: var(--ink); box-shadow: 0 0 0 1px rgba(0, 0, 0, .07), 0 12px 32px rgba(0, 0, 0, .12); overflow: auto; }
   .mi { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 4px 8px; border-radius: 8px; text-align: left; }
   .mi:focus-visible { outline-offset: -2px; }
@@ -232,6 +274,13 @@
     .fs { width: auto; border-left: 0; border-top: 1px solid var(--line); }
     .rw { flex-wrap: wrap; }
     .cb.val { min-width: 140px; }
+    #info { display: none; }
+    #strip { display: flex; }
+    #doc > article { padding: 8px 16px 100px; }
+    #doc h1 { font-size: 20px; }
+    #doc #screen { aspect-ratio: 16 / 9; height: auto; }
+    #tosource, #state, #strip .ref, #doc summary { min-height: 44px; align-items: center; }
+    #whichgo { min-height: 44px; padding: 10px 0; }
   }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
@@ -248,6 +297,7 @@
     <button class="ic" id="unfold" aria-label="목록 펴기" title="목록 펴기 (⌘\)"></button>
     <button class="ad" id="back" hidden>돌아가기</button>
     <div class="crumb"><span id="number"></span><h1 class="cut" id="title">konuri</h1><span id="length"></span></div>
+    <div class="crumb" id="onecrumb" hidden><button class="cut" id="tosource"></button>/<b id="onenumber"></b><button class="ic" id="prev" aria-label="앞 candidate" title="앞 candidate"></button><button class="ic" id="next" aria-label="다음 candidate" title="다음 candidate"></button></div>
     <div class="take"><button class="ad" id="copy" disabled>복사</button><button class="ad" id="write" hidden>파일로 저장</button></div>
   </div>
   <div id="tabs" role="group" aria-label="raw와 filter"></div>
@@ -277,13 +327,26 @@
     <div id="json"></div>
   </div>
   <aside aria-label="영상">
-    <div id="screen"><button id="play" aria-label="여기부터 재생"></button></div>
-    <p id="videonote" hidden></p>
-    <div id="spot"><span id="dot"></span></div>
-    <div class="times"><b id="at"></b><span id="total"></span></div>
-    <h2><span class="no" id="which"></span><span id="name"></span></h2>
+    <div id="player">
+      <div id="screen"><button id="play" aria-label="여기부터 재생"></button></div>
+      <p id="videonote" hidden></p>
+      <div id="spot"><span id="dot"></span></div>
+      <div class="times"><b id="at"></b><span id="total"></span></div>
+    </div>
+    <h2><button id="whichgo" disabled><span class="no" id="which"></span><span id="name"></span></button></h2>
     <div id="cues" role="group" aria-label="자막"></div>
   </aside>
+</main>
+<main id="one" hidden>
+  <div id="doc"><article>
+    <h1 tabindex="-1"></h1>
+    <div class="meta"><button id="state" aria-label="상태 바꾸기"></button><span class="maybe" id="maybe">망설였어요</span><span id="span"></span></div>
+    <p class="bad" id="oneerror" role="alert" hidden></p>
+    <div id="strip"></div>
+    <div id="slot"></div>
+    <div id="parts"></div>
+  </article></div>
+  <div id="info" role="complementary" aria-label="정보"></div>
 </main>
 </div>
 <div class="mn" id="panel" popover role="dialog" aria-label="filter 조건">
@@ -427,6 +490,7 @@ let src = null;    // {id, title, text, node, number, cands: [{name, number, tit
 let cols = [];     // 이 source의 열: {name, kind, values?}
 let tabs = [];     // 연 filter. 아래 "filter 탭"
 let at = null;     // 보고 있는 tab. null이면 raw
+// src.one은 열어 둔 candidate의 number(없으면 null). 주소는 #2(source)와 #2.3(candidate)이다
 
 // JSON 그리기. 편 것만 그린다.
 
@@ -487,7 +551,9 @@ function draw(node, info) {
   measure();
   const head = el(scene ? "div" : "button", { className: "jl" + (role === "candidate" ? " cand" : ""), style: `--d: ${d}` });
   const fold = scene ? el("button", { className: "fold", "aria-label": "접고 펴기" }, icon("right")) : head;
-  const go = scene ? el("button", { className: "go", onclick: () => toggle(spot) }) : el("span", { className: "go" });
+  // number가 붙은 candidate의 줄을 누르면 그 화면이 열리고, 아직 없으면 그 장면이 재생된다
+  const openable = () => role === "candidate" && src.number != null ? about(node)?.number : null;
+  const go = scene ? el("button", { className: "go", onclick: () => typeof openable() === "number" ? openCand(openable()) : toggle(spot) }) : el("span", { className: "go" });
   head.plays = scene;  // 안의 줄도 같은 spot을 물려받으니, 누르면 재생되는 줄인지 따로 적는다
   head.append(scene ? fold : icon("right"), go);
   head.spot = spot;
@@ -500,7 +566,7 @@ function draw(node, info) {
     const text = !open && one ? [el("span", { className: "say cut" }, one.title), ...(one.group ? [el("small", {}, String(one.group))] : [])]
       : [el("span", { className: "tx" }, ...(open ? segs([label + (node.arr ? "[" : "{")]) : segs([label], ...gist(node), [comma])))];
     go.replaceChildren(...(tag.length ? [el("span", { className: "no" }, ...tag)] : []), ...text,
-      ...(scene ? [playMark()] : open || !count ? [] : [el("small", {}, count)]));
+      ...(scene ? typeof openable() === "number" ? [] : [playMark()] : open || !count ? [] : [el("small", {}, count)]));
   };
   const paintInner = (shown) => fill(inner, shown, { ...info, spot }, limit, (node.arr ? "]" : "}") + (tail ? "," : ""),
     () => { limit += MORE; paintInner(shown); });
@@ -594,6 +660,7 @@ let video = null;   // <video>. 숲과 유튜브는 없다
 let cues = [];      // {start, text, row}
 let cue = null, seekTimer = null, retried = false;
 let played = null;  // 재생을 누른 자리. 그 JSON 줄이 파랗게 보인다
+let stopAt = null;  // candidate의 화면에서 재생을 멈출 시각
 const playing = () => video && !video.paused && !video.ended;
 const frame = () => $("screen").querySelector("iframe");
 
@@ -624,7 +691,16 @@ function look(spot) {
   if (video) seekTimer = setTimeout(() => { video.currentTime = spot.t; setControls(false); }, 180);
 }
 
+function stopPlay() {
+  if (frame()) { frame().remove(); $("play").hidden = false; }
+  else if (video) video.pause();
+  played = null;
+  paintPlayed();
+}
+
 function play(spot) {
+  const end = document.body.classList.contains("one") ? openOne()?.end : null;
+  stopAt = spot.t < end ? end : null;  // candidate의 화면에서는 구간 끝에서 한 번 멈춘다
   now = played = spot;
   paintSpot();
   clearTimeout(seekTimer);
@@ -675,6 +751,7 @@ async function loadVideo(s) {
   v.currentTime = now.t;
   v.ontimeupdate = () => {
     if (v !== video || !playing()) return;
+    if (stopAt !== null && v.currentTime >= stopAt) { stopAt = null; v.pause(); }
     const t = v.currentTime, same = src.cands.find((c) => c.name === now.name && c.start <= t && t <= c.end);
     now = { t, name: (same ?? sceneAt(t))?.name ?? "" };
     paintSpot();
@@ -701,6 +778,11 @@ function paintSpot() {
   if ($("name").textContent !== shown) $("name").textContent = shown;
   const which = c ? [src.number, c.number, c.used].join() : "";
   if ($("which").dataset.of !== which) { $("which").dataset.of = which; $("which").replaceChildren(...(c ? tagOf(c) : [])); }
+  $("whichgo").disabled = !(src?.number != null && typeof c?.number === "number");
+  $("whichgo").onclick = () => openCand(c.number);
+  const said = [...$("parts").querySelectorAll(".cu")];
+  const here = said.findLast((b) => b.start <= now.t + .01);
+  for (const b of said) b.classList.toggle("on", b === here);
   let lo = 0, hi = cues.length;  // start가 지금보다 늦지 않은 마지막 줄
   while (lo < hi) { const mid = (lo + hi) >> 1; if (cues[mid].start <= now.t + .01) lo = mid + 1; else hi = mid; }
   const i = Math.max(0, lo - 1), row = cues[i]?.row;
@@ -762,6 +844,7 @@ async function loadSources() {
   if (known) {  // 막 넣은 source는 number와 제목이 뒤에 온다
     src.number ??= known.number;
     src.title = titleOf(known);
+    writeUrl(false);
     paintTitle();
   }
   paintSide();
@@ -802,6 +885,8 @@ $("seek").oninput = paintSide;
 function goSource(s) {
   if (s.id !== src?.id) return openSource(s);
   if (narrow.matches) side(false);
+  src.one = null;
+  writeUrl(true);
   showNew(false);  // 이미 보던 것이면 펴 둔 줄을 그대로 두고 달라진 것만 읽는다
   if (s.raw) grow(src);
 }
@@ -829,11 +914,15 @@ function showNew(on) {  // source 넣는 화면과 보는 화면
   $("back").hidden = !on || !src;
   document.title = on ? "source 넣기 · konuri" : src ? `${src.title} · konuri` : "konuri";
   paintSide();
+  paintOne();
 }
 
-async function openSource(s) {
-  const mine = src = { ...s, find: s.find ?? null, title: titleOf(s), cands: [], total: lengthOf(s) };
+async function openSource(s, one = null, push = true) {
+  stopPlay();
+  const mine = src = { ...s, find: s.find ?? null, title: titleOf(s), cands: [], total: lengthOf(s), one };
+  writeUrl(push);
   if (narrow.matches && sideOpen()) side(false);
+  $("parts").replaceChildren();
   showNew(false);
   paintTitle();
   $("unnumbered").hidden = true;
@@ -1056,6 +1145,133 @@ async function seeFind(find) {
   if (s) openSource(s);
 }
 
+// candidate의 화면. 자료는 raw의 candidate 하나다.
+
+const stateOf = (used) => used === null ? "open" : used ? "used" : "dropped";
+const kidOf = (n) => child(src?.node, "candidates")?.kids.find((k) => plain(child(k, "number")) === n);
+const openOne = () => { const kid = src?.one != null && kidOf(src.one); return kid ? JSON.parse(kid.raw) : null; };
+
+function writeUrl(push) {
+  const hash = src?.number != null ? `#${src.number}${src.one != null ? `.${src.one}` : ""}` : "";
+  if (location.hash !== hash) history[push ? "pushState" : "replaceState"](null, "", hash || location.pathname + location.search);
+}
+
+function openCand(n) {
+  src.one = n;
+  writeUrl(true);
+  paintOne();
+  if (n !== null) $("doc").querySelector("h1").focus({ preventScroll: true });
+}
+
+function dot(used) {  // 상태의 그림. 색과 모양이 함께 다르다
+  const mark = icon(stateOf(used), "st " + stateOf(used));
+  mark.removeAttribute("aria-hidden");
+  mark.setAttribute("role", "img");
+  mark.setAttribute("aria-label", stateOf(used));
+  return mark;
+}
+
+let drawnOne = "";  // 그려 둔 candidate의 JSON
+let jsonTop = 0;    // source의 화면에서 보던 높이
+function paintOne() {
+  const c = openOne();
+  if (src?.one != null && src.node && !c) { src.one = null; writeUrl(false); }  // 없는 number는 source를 보인다
+  const on = !!c && $("new").hidden;
+  if (on !== document.body.classList.contains("one")) {
+    stopPlay();
+    if (on) { jsonTop = $("json").scrollTop; $("slot").append($("player")); $("panel").hidePopover(); }
+    else $("view").querySelector("aside").prepend($("player"));
+    document.body.classList.toggle("one", on);
+    $("one").hidden = $("onecrumb").hidden = !on;
+    $("view").hidden = on || !$("new").hidden;
+    if (!on) {
+      drawnOne = "";
+      $("json").scrollTop = jsonTop;
+      $("total").textContent = src?.total != null ? clock(src.total) : "";
+      if (src && $("new").hidden) paintTitle();
+    }
+  }
+  if (!on) return;
+  const title = c.title || c.name, number = `#${src.number}.${c.number}`;
+  document.title = `${number} ${title} · konuri`;
+  $("tosource").textContent = `#${src.number} ${src.title}`;
+  $("onenumber").textContent = number;
+  const all = src.cands.filter((x) => typeof x.number === "number"), i = all.findIndex((x) => x.number === c.number);
+  for (const [id, to] of [["prev", all[i - 1]], ["next", all[i + 1]]]) {
+    $(id).disabled = !to;
+    $(id).onclick = () => openCand(to.number);
+  }
+  // 이어지는 것은 이 candidate가 가리키는 것과 이 candidate를 가리키는 것이다
+  const others = child(src.node, "candidates").kids.map((k) => JSON.parse(k.raw));
+  const next = others.filter((x) => x.name !== c.name && typeof x.number === "number" && (c.candidate_links.includes(x.name) || x.candidate_links.includes(c.name)));
+  const ref = (x) => el("button", { className: "ref", onclick: () => openCand(x.number), title: x.title || x.name }, dot(x.used), el("b", {}, `#${src.number}.${x.number}`), el("span", {}, x.title || x.name));
+  const same = c.group ? others.filter((x) => x.group === c.group).length : 0;
+  const box = (head, ...kids) => el("section", {}, el("h2", {}, head), ...kids);
+  $("info").replaceChildren(
+    ...(c.group ? [box("group", c.group + " ", el("small", {}, `${same}개`))] : []),
+    ...(c.people.length ? [box("나오는 사람", c.people.join(", "))] : []),
+    ...(next.length ? [box("이어지는 candidate", ...next.map(ref))] : []));
+  $("strip").replaceChildren(...[c.group, c.people.join(", ")].filter(Boolean).map((t) => el("span", {}, t)),
+    ...(next.length ? [el("span", {}, "이어지는", ...next.map(ref))] : []));
+  const text = kidOf(c.number).raw;
+  if (text === drawnOne) return;
+  const was = drawnOne && JSON.parse(drawnOne).name === c.name ? [...$("parts").querySelectorAll("details")].map((d) => d.open) : null;
+  drawnOne = text;
+  $("total").textContent = c.end != null ? `${clock(c.end)}까지` : "";
+  if (!was) {
+    stopPlay();
+    $("doc").scrollTop = 0;
+    $("oneerror").hidden = true;
+    if (c.start != null) look({ t: c.start, name: c.name });
+  }
+  $("doc").querySelector("h1").replaceChildren(title + " ", el("span", {}, number));
+  $("state").replaceChildren(dot(c.used), stateOf(c.used), icon("down"));
+  $("maybe").hidden = c.highlight;
+  $("span").textContent = c.start != null ? `${clock(c.start)} ~ ${clock(c.end)}` : "";
+
+  const parts = Object.entries(c.sections).filter(([k, v]) => v && k !== "앞뒤")  // 앞뒤는 옆의 "이어지는 candidate"와 JSON에 있다
+    .map(([k, v]) => el("div", { className: "part" }, el("h2", {}, k), el("p", {}, v)));
+  const fold = (label, box, open) => el("details", { open }, el("summary", {}, label), box);
+  const said = el("div"), more = [];
+  if (c.transcript.length) {
+    const count = c.transcript.reduce((n, r) => n + r.last - r.first + 1, 0), s = src;
+    more.push(fold(`대사 ${count}줄`, said, was?.[0] ?? false));
+    get("/api/lines", { source: s.id, file: "transcript", ranges: c.transcript.map((r) => `${r.first}-${r.last}`).join(",") }).then((got) => {
+      said.replaceChildren(...JSON.parse(got).map(({ start, text }) => el("button", { className: "cu", start, onclick: () => play({ t: start, name: c.name }) }, el("span", {}, clock(start)), el("span", {}, text))));
+      paintSpot();
+    }).catch((e) => said.replaceChildren(el("p", { className: "bad" }, e.message)));
+  }
+  const indent = text.slice(text.lastIndexOf("\n") + 1).length - 1;  // 파일의 글자 그대로, 들여쓰기만 당긴다
+  more.push(fold("JSON", el("pre", {}, text.replace(new RegExp(`\n {${indent}}`, "g"), "\n")), was?.at(-1) ?? false));
+  $("parts").replaceChildren(...parts, ...more);
+}
+
+const stateMenu = menuOn($("state"), (menu) => menu.append(...[[null, "open"], [true, "used"], [false, "dropped"]].map(([used, name]) => {
+  const on = openOne()?.used === used;
+  return el("button", { className: "mi", role: "menuitemradio", "aria-checked": on, onclick: () => { menu.hidePopover(); if (!on) setUsed(used); } }, el("span", {}, dot(used), name), icon("tick"));
+})), 180);
+$("one").append(stateMenu);
+$("tosource").onclick = () => openCand(null);
+
+async function setUsed(used) {
+  const s = src, c = openOne();
+  $("oneerror").hidden = true;
+  try {
+    await post("/api/used", { source: s.id, name: c.name, used });
+    await grow(s);
+  } catch (e) { $("oneerror").hidden = false; $("oneerror").textContent = e.message; }
+}
+
+// 주소의 #2.3으로 바로 열고, 뒤로 가기가 된다
+function route(push = false) {
+  const [, s, n] = location.hash.match(/^#(\d+)(?:\.(\d+))?$/) ?? [];
+  const to = sources.find((x) => x.number === Number(s)) ?? sources[0], one = to.number === Number(s) && n ? Number(n) : null;
+  if (to.id !== src?.id) return openSource(to, one, push);
+  src.one = one;
+  showNew(false);
+}
+addEventListener("popstate", () => { if (sources.length) route(); });
+
 // source 넣기
 
 const cost = () => ["방송 하나에 Claude 사용량이 13~28달러어치쯤 들어요.", el("br"), "구독이면 한도에서 빠져요."];
@@ -1063,8 +1279,7 @@ let looked = null;    // 살펴본 것: /api/look이 준 것에 이미 넣은 so
 let looking = 0, starting = false, typing = null;
 
 function openNew() {
-  if (playing()) video.pause();
-  if (frame()) { frame().remove(); $("play").hidden = false; paintPlayed(); }
+  stopPlay();
   if (narrow.matches && sideOpen()) side(false);
   showNew(true);
   $("link").value = $("who").value = "";
@@ -1580,6 +1795,7 @@ $("fresh").onclick = () => { $("panel").hidePopover(); addTab(); };  // 저장�
 let shown = null;  // 지금 그려 둔 JSON
 let drawn = null;  // 그것을 그린 자리: {src, at, root}
 function paintAll() {
+  paintOne();
   paintTabs();
   $("bar").hidden = !at;
   $("write").hidden = !at;
@@ -1599,7 +1815,7 @@ function paintAll() {
   }
   $("json").scrollTop = 0;
   const first = child(view?.node, "candidates")?.kids[0], spot = first?.kids && spotOf(first);
-  if (spot) look(spot);
+  if (spot && src.one == null) look(spot);
   drawn = null;
   if (view) {
     drawn = { src, at, root: draw(view.node, { key: null, d: 0, tail: false, spot: null, role: "root" }) };
@@ -1655,7 +1871,8 @@ $("write").onclick = async () => {
   }
 };
 
-for (const [id, name] of [["shut", "side"], ["unfold", "side"], ["add", "plus"]]) $(id).append(icon(name));
+for (const [id, name] of [["shut", "side"], ["unfold", "side"], ["add", "plus"], ["prev", "right"], ["next", "right"]]) $(id).append(icon(name));
+$("whichgo").append(icon("right"));
 $("seek").before(icon("search"));
 $("play").append(icon("play", "solid"));
 side(!narrow.matches, false);
@@ -1663,7 +1880,7 @@ addEventListener("focus", () => loadSources().catch(() => {}));  // 그사이 Cl
 paintAll();
 loadSources().then(() => {
   if (!sources.length) return openNew();
-  openSource(sources[0]);
+  route();
   soon();
 }).catch((e) => $("json").replaceChildren(el("p", { className: "bad" }, e.message)));
 </script>

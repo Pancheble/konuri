@@ -310,6 +310,21 @@ def _run(rt: Runtime, q: dict[str, Any]) -> dict[str, Any]:
     return {"path": str(got.path), "candidates": got.candidates, "total": got.total}
 
 
+def _used(rt: Runtime, q: dict[str, Any]) -> dict[str, Any]:
+    """candidate 닫고 다시 열기: used(true 씀, false 뺌, null open)를 남기고 raw를 맞춘다."""
+    source, name, mark = q["source"], q["name"], q["used"]
+    if not (mark is None or isinstance(mark, bool)):
+        raise ValueError("used는 true, false, null 가운데 하나예요")
+    rt.mark_used(
+        source,
+        used=[name] if mark is True else None,
+        dropped=[name] if mark is False else None,
+        unmarked=[name] if mark is None else None,
+    )
+    rt.write_raw(source)
+    return {}
+
+
 ROUTES = {
     ("GET", "/api/sources"): _sources,
     ("GET", "/api/filters"): _filters,
@@ -317,6 +332,7 @@ ROUTES = {
     ("POST", "/api/filter"): _write_filter,
     ("POST", "/api/preview"): _preview,
     ("POST", "/api/run"): _run,
+    ("POST", "/api/used"): _used,
     ("GET", "/api/raw"): _raw,
     ("GET", "/api/lines"): _lines,
     ("GET", "/api/video"): _video,
