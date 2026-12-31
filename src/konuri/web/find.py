@@ -9,19 +9,14 @@
 """
 
 import contextlib
-import fcntl
 import json
 import os
 import re
 import shutil
-import signal
 import subprocess
-import sys
-import tempfile
 import threading
 import unicodedata
-from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any
 
@@ -38,48 +33,31 @@ from konuri.contract.workspace import (
 )
 from konuri.mcp import raw_prompt
 from konuri.runtime import Runtime
+from konuri.web.claude import (
+    Launched,
+    Refused,
+    hold,
+    konuri_only,
+    kill_group,
+    launch,
+    now,
+    out_of_limit,
+    program,
+    write_json,
+)
 
 TICK = 3.0
 """찾는 동안 candidate가 바뀌었는지 보고 raw를 다시 만드는 간격(초)."""
 STREAMER_LONGEST = 50
-ENV = {
-    *("HOME", "PATH", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG", "TZ"),
-    *("CLAUDE_CONFIG_DIR", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "HF_HOME"),
-    *("HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy"),
-    *("SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS"),
-}
-"""넘기는 환경 변수. 적은 것만 넘겨서, 로그인보다 먼저 쓰이는 API 키와 토큰이 자식에게 가지 않는다."""
 
 
-class Refused(ValueError):
-    """지금은 할 수 없다. code: busy(다른 찾기가 돈다), missing, logged_out(Claude Code), not_running."""
-
-    def __init__(self, code: str, message: str) -> None:
-        super().__init__(message)
-        self.code = code
-
-
-@dataclass
-class _Run:
+@dataclass(kw_only=True)
+class _Run(Launched):
     source: str
-    proc: subprocess.Popen[bytes]
-    lifeline: int
-    """guard와 이어진 파이프의 쓰는 쪽. 닫으면 찾기가 묶음째 꺼진다."""
-    lock: IO[str]
-    start: int = 0
+    start: int
     """이번 구간이 기록(jsonl)에서 시작하는 바이트. 앞 구간의 줄은 이 앞에 남는다."""
-    err_start: int = 0
+    err_start: int
     """이번 구간이 .err에서 시작하는 바이트."""
-    why: str | None = None
-    """멈추라고 한 까닭(user, closed)."""
-    thread: threading.Thread | None = None
-    cut: threading.Lock = field(default_factory=threading.Lock)
-
-    def end(self, why: str) -> None:
-        with self.cut:
-            if self.why is None:
-                self.why = why
-                os.close(self.lifeline)
 
 
 class Finder:
@@ -99,20 +77,6 @@ class Finder:
                 self._keep_title(json.loads(path.read_text(encoding="utf-8")))
 
     # 준비와 넣기
-
-    def ready(self) -> dict[str, Any]:
-        """Claude Code의 상태(토큰을 쓰지 않는다). state: missing, logged_out, ready."""
-        claude = shutil.which("claude")
-        version = _output([claude, "--version"]) if claude else None
-        if not claude or not version or version[0] != 0:
-            return {"state": "missing", "version": None}
-        code, text = _output([claude, "auth", "status"]) or (1, "")
-        try:
-            logged_in = json.loads(text)["loggedIn"] is True
-        except (ValueError, KeyError, TypeError):
-            logged_in = code == 0
-        state = "ready" if logged_in and code == 0 else "logged_out"
-        return {"state": state, "version": version[1].strip()}
 
     def look(self, location: str) -> dict[str, Any]:
         """넣은 것이 무엇인지. 아무것도 띄우거나 내려받지 않는다. 넣을 수 없으면 까닭을 담은 ValueError."""
@@ -228,12 +192,8 @@ class Finder:
             lock = self._hold()
             if self._run or lock is None:
                 raise Refused("busy", "이미 찾고 있어요. 한 번에 하나만 찾아요")
-            ends: list[int] = []
             try:
-                state = self.ready()["state"]
-                claude = shutil.which("claude")
-                if state != "ready" or claude is None:
-                    raise Refused(state, "Claude Code가 없거나 로그인이 안 됐어요")
+                claude = program()
                 if record["kind"] == "file":
                     # 파일 이름은 절차에 넣지 않는다. add_source가 링크를 따라가 원래 경로를 적으니 source id도 같다.
                     link = self.folder / source
@@ -246,40 +206,35 @@ class Finder:
                     "reason": None,
                     "error": None,
                     "resets_at": None,
-                    "started_at": _now(),
+                    "started_at": now(),
                     "ended_at": None,
                 }
                 self._write(record)  # 띄우기 전에 적는다. 띄운 뒤에 실패해서 혼자 도는 찾기가 없게.
                 log = self.folder / f"{source}.jsonl"
                 errlog = log.with_suffix(".err")
                 start, err_start = _append_from(log), _append_from(errlog)
-                ends.extend(os.pipe())  # 다른 자식에게 물려주지 않는다(파이썬의 기본)
-                with (
-                    tempfile.TemporaryFile() as prompt,
-                    open(log, "ab") as out,
-                    open(errlog, "ab") as err,
-                ):
-                    prompt.write(raw_prompt(place, record["streamer"] or "").encode())
-                    prompt.seek(0)
-                    guard = str(Path(__file__).with_name("guard.py"))
-                    proc = subprocess.Popen(
-                        [sys.executable, "-I", guard, str(ends[0]), *self._command(claude)],
-                        stdin=prompt,
-                        stdout=out,
-                        stderr=err,
-                        cwd=self.folder,
-                        env=_env(),
-                        # 잠금도 쥐여 준다. konuri web이 죽어도 찾기가 다 꺼져야 다음 찾기가 시작된다.
-                        pass_fds=(ends[0], lock.fileno()),
-                        start_new_session=True,
+                with open(log, "ab") as out, open(errlog, "ab") as err:
+                    proc, lifeline = launch(
+                        self._command(claude),
+                        raw_prompt(place, record["streamer"] or ""),
+                        lock,
+                        self.folder,
+                        out,
+                        err,
+                        # 안 그러면 10분 뒤에 나눠 읽던 agent를 끊는다
+                        CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS="0",
                     )
-                run = _Run(source, proc, ends.pop(), lock, start, err_start)
+                run = _Run(
+                    proc=proc,
+                    lifeline=lifeline,
+                    lock=lock,
+                    source=source,
+                    start=start,
+                    err_start=err_start,
+                )
             except BaseException:
                 lock.close()
                 raise
-            finally:
-                for fd in ends:
-                    os.close(fd)
             run.thread = threading.Thread(target=self._watch, args=(run, record), daemon=True)
             self._run = run
             run.thread.start()
@@ -287,21 +242,13 @@ class Finder:
 
     def _command(self, claude: str) -> list[str]:
         """띄우는 명령. 화면에서 온 값은 하나도 들어가지 않는다."""
-        konuri = {
-            "command": sys.executable,
-            "args": [
-                *("-P", "-c", "from konuri.mcp import main; main()"),
-                *("--workspace", str(self._runtime.workspace.root)),
-                *("--piece-tokens", str(self._runtime.piece_tokens)),
-            ],
-        }
         return [
             *(claude, "-p", "--model", "opus", "--output-format", "stream-json", "--verbose"),
             *("--setting-sources", "", "--tools", "Agent", "--permission-mode", "dontAsk"),
-            *(
-                "--strict-mcp-config",
-                "--mcp-config",
-                json.dumps({"mcpServers": {"konuri": konuri}}),
+            *konuri_only(
+                "from konuri.mcp import main; main()",
+                *("--workspace", str(self._runtime.workspace.root)),
+                *("--piece-tokens", str(self._runtime.piece_tokens)),
             ),
             *("--allowedTools", "mcp__konuri", "Agent"),
             "--no-session-persistence",  # 방송의 글이 든 대화를 작업 폴더 밖(~/.claude)에 남기지 않는다
@@ -315,7 +262,7 @@ class Finder:
                 break
             except subprocess.TimeoutExpired:
                 seen = self._grow(run.source, seen)
-        _kill_group(run.proc.pid)
+        kill_group(run.proc.pid)
         with contextlib.suppress(ValueError, OSError):  # source를 넣기도 전에 꺼졌다
             self._keep_title(record)
         self._grow(run.source, None)
@@ -325,7 +272,7 @@ class Finder:
             ended = {"state": "stopped", "reason": run.why or "failed", "error": str(e)}
         with self._lock:
             run.end("")  # 스스로 끝났으면 파이프를 여기서 닫는다
-            self._write({**record, **ended, "ended_at": _now()})
+            self._write({**record, **ended, "ended_at": now()})
             self._run = None
             run.lock.close()
 
@@ -355,10 +302,8 @@ class Finder:
             return {"state": "done"}
         if run.why:
             return {"state": "stopped", "reason": run.why}
-        # rate_limit_event는 공식 문서에 없는 줄이다. 없으면 result의 429로만 알고, 풀리는 때는 모른다.
-        full = limit.get("status") == "rejected"
-        if full or (not limit and result.get("api_error_status") == 429):
-            return {"state": "stopped", "reason": "limit", "resets_at": limit.get("resetsAt")}
+        if full := out_of_limit(result, limit):
+            return full
         said = result.get("result") if result.get("is_error") else None
         err = _read_from(self.folder / f"{run.source}.err", run.err_start)
         why = said or self._job(run.source).get("error") or err.strip()[-300:]
@@ -412,14 +357,7 @@ class Finder:
 
     def _hold(self) -> IO[str] | None:
         """이 작업 폴더의 찾기 잠금. 다른 konuri web이나 아직 꺼지는 중인 찾기가 쥐고 있으면 None."""
-        self.folder.mkdir(parents=True, exist_ok=True)
-        lock = open(self.folder / ".lock", "w")
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            lock.close()
-            return None
-        return lock
+        return hold(self.folder / ".lock")
 
     def _settle(self) -> None:
         """돌고 있다고 적혀 있는데 아무도 잠금을 쥐고 있지 않으면 konuri web이 죽은 것이다. 다시 시작하지 않는다."""
@@ -434,7 +372,7 @@ class Finder:
             if left and (lock := self._hold()):
                 with lock:
                     for r in left:
-                        ended = {"state": "stopped", "reason": "closed", "ended_at": _now()}
+                        ended = {"state": "stopped", "reason": "closed", "ended_at": now()}
                         self._write({**r, **ended})
 
     def _read(self, source: str) -> dict[str, Any] | None:
@@ -442,10 +380,7 @@ class Finder:
         return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
 
     def _write(self, record: dict[str, Any]) -> None:
-        path = self._runtime.workspace.find_path(record["source"])
-        part = path.with_suffix(".part")
-        part.write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        part.replace(path)
+        write_json(self._runtime.workspace.find_path(record["source"]), record)
 
 
 def _place(location: Any) -> tuple[str, str]:
@@ -477,34 +412,6 @@ def _streamer(name: Any) -> str:
 
 def _control(text: str) -> bool:
     return any(unicodedata.category(c) in ("Cc", "Zl", "Zp", "Cs") for c in text)
-
-
-def _env() -> dict[str, str]:
-    env = {k: v for k, v in os.environ.items() if k in ENV or k.startswith("LC_")}
-    # 안 그러면 10분 뒤에 나눠 읽던 agent를 끊는다
-    return {**env, "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS": "0"}
-
-
-def _output(command: list[str]) -> tuple[int, str] | None:
-    try:
-        got = subprocess.run(
-            command,
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            timeout=20,
-            env=_env(),
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    return got.returncode, got.stdout
-
-
-def _kill_group(pid: int) -> None:
-    try:
-        os.killpg(pid, signal.SIGKILL)
-    except OSError:  # 남은 것이 없다
-        pass
 
 
 def _append_from(path: Path) -> int:
@@ -542,7 +449,3 @@ def _read_log(path: Path, start: int) -> tuple[dict[str, Any], dict[str, Any]]:
             elif row.get("type") == "rate_limit_event":
                 limit = row.get("rate_limit_info") or {}
     return result, limit
-
-
-def _now() -> str:
-    return datetime.now(UTC).isoformat(timespec="seconds")

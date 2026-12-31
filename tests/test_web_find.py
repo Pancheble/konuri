@@ -73,6 +73,12 @@ class Fake:
         plan = {"end": end, "pieces": pieces, "login": login, "err": err}
         (self.folder / "plan.json").write_text(json.dumps(plan))
 
+    def answer(self, *chat: dict[str, Any], end: str = "done", slow: float = 0) -> None:
+        """채팅의 답. 차례대로 {"say": [글 조각]}, {"show": [source number, SQL]}."""
+        (self.folder / "seen.json").unlink(missing_ok=True)
+        plan = {"end": end, "login": True, "chat": chat, "slow": slow}
+        (self.folder / "plan.json").write_text(json.dumps(plan))
+
     def started(self) -> bool:
         return (self.folder / "seen.json").exists()
 

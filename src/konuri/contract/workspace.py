@@ -7,9 +7,11 @@
   templates/candidate.md  후보 템플릿
   filters/<이름>.sql      filter(SELECT 문 하나, ADR-0021)
   find/<원고 id>.json     웹에서 시킨 찾기의 상태(ADR-0023)
+  chats/<대화 id>.json    웹의 채팅에서 한 대화
 """
 
 import hashlib
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -46,6 +48,8 @@ FILTERED_DIR = "filtered"
 """원고 폴더 안의 filter 결과, filter마다 <이름>.json 하나. 런타임이 통째로 다시 쓴다."""
 FIND_DIR = "find"
 """작업 폴더 안의 웹에서 시킨 찾기(ADR-0023). 받는 쪽과의 약속이 아니다."""
+CHATS_DIR = "chats"
+"""작업 폴더 안의 웹 채팅, 대화마다 <대화 id>.json 하나. 받는 쪽과의 약속이 아니다."""
 CLAIMS_DIR = "claims"
 """원고 폴더 안의 맡은 조각, 조각마다 <조각 번호> 하나(안에 맡은 에이전트의 이름). 나눠 읽을 때만 생긴다."""
 COMMENTS_FILE = "comments.jsonl"
@@ -105,6 +109,11 @@ class Workspace:
 
     def find_path(self, source_id: str) -> Path:
         return self.root / FIND_DIR / f"{_safe_name(source_id)}.json"
+
+    def chat_path(self, chat_id: str) -> Path:
+        if not re.fullmatch(r"[0-9a-f]{32}", chat_id):
+            raise ValueError("없는 대화예요")
+        return self.root / CHATS_DIR / f"{chat_id}.json"
 
     def filtered_path(self, source_id: str, name: str) -> Path:
         return self.source_dir(source_id) / FILTERED_DIR / f"{_filter_name(name)}.json"
