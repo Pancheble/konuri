@@ -318,19 +318,23 @@ def test_editor_edits_and_deletes_are_not_overwritten(tmp_path: Path, sample: Pa
     with pytest.raises(ValueError, match="직접 고쳤어요"):
         rt.delete_memory(sid, STREAMER, "밥 하")
     assert "편집자가 더함" in rt.read_memory(sid, STREAMER, "밥 하").body  # 다시 읽으면
-    rt.write_memory(sid, STREAMER, term())  # 그 위에 쓸 수 있다
+    with pytest.raises(ValueError, match="빼거나 바꿀 수 없어서"):  # 편집자의 글은 뺄 수 없다(#232)
+        rt.write_memory(sid, STREAMER, term())
+    rt.write_memory(sid, STREAMER, rt.read_memory(sid, STREAMER, "밥 하"))
     path.unlink()
     with pytest.raises(ValueError, match="지웠어요"):
         rt.write_memory(sid, STREAMER, term())
     assert not path.exists()
     with pytest.raises(ValueError, match="없는 문서"):
-        rt.read_memory(sid, STREAMER, "밥 하")  # 지운 것을 확인했으니
-    rt.write_memory(sid, STREAMER, term())  # 다시 쓸 수 있다
+        rt.read_memory(sid, STREAMER, "밥 하")
+    with pytest.raises(ValueError, match="지웠어요"):  # 지운 것을 확인해도 다시 쓰지 못한다(#232)
+        rt.write_memory(sid, STREAMER, term())
     hand = path.with_name("손.md")
-    hand.write_text(path.read_text(encoding="utf-8").replace("밥 하", "손"), encoding="utf-8")
+    other = rt.write_memory(sid, STREAMER, term("국 하"))
+    hand.write_text(other.read_text(encoding="utf-8").replace("국 하", "손"), encoding="utf-8")
     with pytest.raises(ValueError, match="직접 고쳤어요"):  # 읽지 않은 손글은 덮지 않는다
         rt.write_memory(sid, STREAMER, term("손"))
-    assert [e.name for e in rt.read_memory_index(sid, STREAMER)] == ["밥 하", "손"]
+    assert [e.name for e in rt.read_memory_index(sid, STREAMER)] == ["국 하", "손"]
 
 
 def test_promote_keeps_link_to_source(tmp_path: Path, sample: Path) -> None:

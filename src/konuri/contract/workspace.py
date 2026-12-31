@@ -3,6 +3,7 @@
 <작업 폴더>/
   sources/<원고 id>/      원고마다 폴더 하나
   streamers/<플랫폼>-<채널 id>/memory/   스트리머 메모리
+  streamers/<플랫폼>-<채널 id>/about.md  스트리머를 소개하는 글(about)
   editor/                 편집자 메모리. 작업 폴더에 하나다(ADR-0028)
   templates/memory/       메모리 문서의 종류마다 템플릿 하나
   templates/candidate.md  후보 템플릿
@@ -41,6 +42,10 @@ MEMORY_DIR = "memory"
 """원고 폴더 안의 원고 메모리, 스트리머 폴더 안의 스트리머 메모리."""
 EDITOR_MEMORY_DIR = "editor"
 """작업 폴더 안의 편집자 메모리."""
+ABOUT_FILE = "about.md"
+"""스트리머 폴더 안의 소개하는 글(ADR-0028). 메모리 문서가 아니라서 목차와 raw에 나오지 않는다."""
+HISTORY_SUFFIX = ".history"
+"""메모리 문서와 about 옆의 바뀐 기록. 문서의 파일 이름 뒤에 붙는다. 편집자의 글이 어디까지인지도 여기에 있다."""
 CANDIDATES_DIR = "candidates"
 """원고 폴더 안의 후보, 후보마다 <이름>.md 하나."""
 FILTERS_DIR = "filters"
@@ -83,7 +88,11 @@ class Workspace:
         """채널 이름은 바뀌고 겹치기도 해서 플랫폼과 채널 id로 가른다(ADR-0027). id도 밖에서 온 글이라 파일 이름으로 바꿔 쓴다."""
         if not platform or not channel:
             raise ValueError("채널을 모르면 스트리머 폴더가 없어요")
-        return self.root / "streamers" / file_name(f"{platform}-{channel}")
+        return self.streamer_folder(file_name(f"{platform}-{channel}"))
+
+    def streamer_folder(self, key: str) -> Path:
+        """폴더 이름(`streamer_dir`의 끝)으로 찾는 스트리머 폴더. 웹이 streamer를 가리킬 때 쓴다."""
+        return self.root / "streamers" / _safe_name(key)
 
     def editor_memory_dir(self) -> Path:
         return self.root / EDITOR_MEMORY_DIR
