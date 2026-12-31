@@ -116,7 +116,11 @@ class Page:
             time.sleep(0.02)
 
     def click(self, selector: str, text: str | None = None) -> None:
-        """보이고 누를 수 있게 되면 그 가운데를 마우스로 누른다. text는 요소의 글(앞부분)."""
+        """보이고 누를 수 있고 자리가 멈추면 그 가운데를 마우스로 누른다. text는 요소의 글(앞부분).
+
+        움직이는 판(채팅, 200ms) 위의 단추는 두 번 연속 같은 자리일 때만 누른다.
+        """
+        self.js("window.__at = null")
         at = self.wait(
             f"""(() => {{
               const e = [...document.querySelectorAll({json.dumps(selector)})]
@@ -124,7 +128,9 @@ class Page:
               if (!e || e.disabled) return null;
               e.scrollIntoView({{ block: "nearest" }});
               const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
-              return r.width && e.contains(document.elementFromPoint(x, y)) ? [x, y] : null;
+              const now = [r.x, r.y, r.width, r.height].join(), still = window.__at === now;
+              window.__at = now;
+              return still && r.width && e.contains(document.elementFromPoint(x, y)) ? [x, y] : null;
             }})()"""
         )
         for kind in ("mousePressed", "mouseReleased"):
