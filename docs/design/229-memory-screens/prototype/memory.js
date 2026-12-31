@@ -148,10 +148,10 @@ function looked(link) {
 }
 function adding() {
   const a = S.add, x = looked(a.link), st = x && streamers.find(s => s.name === x.who), n = st ? alive(st.id).length : 0;
-  return `<div id="main"><article class="doc addp"><h1>source 넣기</h1><input class="field" id="link" value="${esc(a.link)}" placeholder="치지직이나 숲의 다시보기 링크" aria-label="방송 링크">${x?.err ? `<p class="bad" role="alert">${x.err}</p>` : ""}
+  return `<div id="main"><article class="doc memo"><h1>source 넣기</h1><input class="field" id="link" value="${esc(a.link)}" placeholder="치지직이나 숲의 다시보기 링크" aria-label="방송 링크">${x?.err ? `<p class="bad" role="alert">${x.err}</p>` : ""}
   ${x && !x.err ? `<div class="got"><div class="screen"></div><div><b>${esc(x.name)}</b><div class="dim">${esc(x.who)} · ${x.on} · ${x.length}</div></div></div>
   <div class="tellw"><label for="tellw">${esc(x.who)}에 대해 알려 줄 것 <span>비워도 돼요</span></label><textarea class="field" id="tellw" rows="3" placeholder="예: 두부 동생이고, 매운 것을 못 먹어요">${esc(a.say)}</textarea><p class="dim">${n ? `Claude가 이미 ${n}개를 알아요. <a class="link" href="#memo-${st.id}">보기</a>` : "처음 보는 streamer예요. 적어 주면 알고 찾기 시작해요."}</p></div>
-  <div class="gof"><button class="big" data-do="find">찾기</button><span class="dim">방송 하나에 Claude 사용량이 13~28달러어치쯤 들어요.<br>구독이면 한도에서 빠져요.</span></div>` : ""}</article></div>`;
+  <div class="gof"><span class="dim grow">방송 하나에 Claude 사용량이 13~28달러어치쯤 들어요. 구독이면 한도에서 빠져요.</span><button class="big" data-do="find">찾기</button></div>` : ""}</article></div>`;
 }
 
 /* 알림. 하나짜리는 8초, 묶은 것은 닫거나 볼 때까지 */
