@@ -1203,6 +1203,16 @@ class Runtime:
             raise ValueError("합칠 문서가 없어요. names에 into와 다른 이름을 넣어 주세요")
         folder = self._memory_dir(source_id, MemoryPlace.SOURCE)
         with _locked(folder):
+            marked = [self._memory_path(source_id, MemoryPlace.SOURCE, n) for n in gone]
+            target = self._memory_path(source_id, MemoryPlace.SOURCE, into)
+            # 전에 합치다 지우는 중에 꺼졌으면, 이미 지운 문서의 글은 into에 다 붙어 있다. 남은 것만 마저 한다(#188).
+            if target.exists() and any(map(_is_removing, marked)):
+                for q in marked:
+                    if not q.exists():
+                        _seen_path(q).unlink(missing_ok=True)
+                gone = [n for n, q in zip(gone, marked) if q.exists()]
+                if not gone:
+                    return target
             paths = [self._memory_path(source_id, MemoryPlace.SOURCE, n) for n in [into, *gone]]
             missing = [n for n, p in zip([into, *gone], paths) if not p.exists()]
             if missing:
@@ -1235,8 +1245,12 @@ class Runtime:
                 body = _joined(body, d.body)
             text = _render_memory(dataclasses.replace(docs[0], body=body))
             _write_seen(paths[0], text)
+            # 지우기 전에 다 표시하고, 표시는 문서를 다 지운 뒤에 지운다. 어디서 꺼져도 표시가 하나는 남는다.
+            for p in paths[1:]:
+                _mark_removing(p)
             for p in paths[1:]:
                 p.unlink()
+            for p in paths[1:]:
                 _seen_path(p).unlink(missing_ok=True)
         return paths[0]
 
@@ -1281,15 +1295,22 @@ class Runtime:
         here = self._memory_path(source_id, MemoryPlace.SOURCE, name)
         there = self._memory_path(source_id, MemoryPlace.STREAMER, name)
         with _locked(here.parent), _locked(there.parent):  # 원고 → 스트리머 순서로 잡는다
+            # 전에 올리다 꺼졌으면 원고 쪽에 지우는 중이라는 표시가 남아 있다(#188).
+            resumed = _is_removing(here) and there.exists()
             if not here.exists():
+                if resumed:
+                    _seen_path(here).unlink()
+                    return there
                 raise ValueError(f"원고 메모리에 없는 문서예요: {name}")
-            if there.exists():
+            doc = _parse_memory(here.read_text(encoding="utf-8"), here)
+            text = _render_memory(dataclasses.replace(doc, source=source_id))
+            # 올린 것이 그대로일 때만 마저 한다. 그 뒤에 누가 고쳤으면 덮지 않는다.
+            if there.exists() and not (resumed and there.read_text(encoding="utf-8") == text):
                 raise ValueError(
                     f"스트리머 메모리에 이미 '{name}'이 있어요. read_memory로 읽고 합쳐 쓴 뒤 "
                     "원고 메모리의 것은 delete_memory로 지워 주세요."
                 )
-            doc = _parse_memory(here.read_text(encoding="utf-8"), here)
-            text = _render_memory(dataclasses.replace(doc, source=source_id))
+            _mark_removing(here)
             _write_seen(there, text)
             here.unlink()
             _seen_path(here).unlink(missing_ok=True)
@@ -2426,6 +2447,22 @@ def _write_marked(path: Path, text: str, mark: Path) -> None:
     _write_text(mark, f"{_now_sha(path)}\n{new}")
     _write_text(path, text)
     _write_text(mark, new)
+
+
+def _mark_removing(path: Path) -> None:
+    """옮기고 지울 문서에 지우는 중이라고 적는다. 지운 뒤에 꺼져도 편집자가 지운 것으로 보지 않는다.
+
+    편집자가 고쳐서 읽지 않은 문서는 읽지 않은 채로 둔다.
+    """
+    mark = _seen_path(path)
+    seen = mark.read_text().split() if mark.exists() else [_GONE]
+    now = _now_sha(path)
+    _write_text(mark, f"{now if now in seen else seen[0]}\n{_GONE}")
+
+
+def _is_removing(path: Path) -> bool:
+    mark = _seen_path(path)
+    return mark.exists() and mark.read_text().split()[1:] == [_GONE]
 
 
 def _marks(path: Path) -> list[Path]:
