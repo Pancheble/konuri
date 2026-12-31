@@ -320,8 +320,27 @@ def _used(rt: Runtime, q: dict[str, Any]) -> dict[str, Any]:
         used=[name] if mark is True else None,
         dropped=[name] if mark is False else None,
         unmarked=[name] if mark is None else None,
+        by="editor",
     )
     rt.write_raw(source)
+    return {}
+
+
+def _comments(rt: Runtime, q: dict[str, Any]) -> list[dict[str, Any]]:
+    return rt.read_comments(q["source"])
+
+
+def _comment(rt: Runtime, q: dict[str, Any]) -> dict[str, Any]:
+    """editor가 화면에서 쓴 것. 누가 썼는지는 화면이 보낸 값을 받지 않는다."""
+    return rt.add_comment(q["source"], q.get("name"), q["md"], by="editor")
+
+
+def _edit_comment(rt: Runtime, q: dict[str, Any]) -> dict[str, Any]:
+    return rt.edit_comment(q["source"], q["id"], q["md"])
+
+
+def _delete_comment(rt: Runtime, q: dict[str, Any]) -> dict[str, Any]:
+    rt.delete_comment(q["source"], q["id"])
     return {}
 
 
@@ -333,6 +352,10 @@ ROUTES = {
     ("POST", "/api/preview"): _preview,
     ("POST", "/api/run"): _run,
     ("POST", "/api/used"): _used,
+    ("GET", "/api/comments"): _comments,
+    ("POST", "/api/comment"): _comment,
+    ("POST", "/api/comment/edit"): _edit_comment,
+    ("POST", "/api/comment/delete"): _delete_comment,
     ("GET", "/api/raw"): _raw,
     ("GET", "/api/lines"): _lines,
     ("GET", "/api/video"): _video,

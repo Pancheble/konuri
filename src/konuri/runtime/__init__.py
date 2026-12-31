@@ -14,6 +14,7 @@ import os
 import re
 import threading
 import time
+import uuid
 import wave
 from datetime import UTC, datetime
 from itertools import takewhile
@@ -67,6 +68,7 @@ from konuri.contract.workspace import (
     CAPTURES_DIR,
     CHAT_FILE,
     CLIPS_FILE,
+    COMMENTS_FILE,
     FILTERS_DIR,
     JOB_FILE,
     JOB_LOCK,
@@ -569,10 +571,11 @@ class Runtime:
         used: list[str] | None = None,
         dropped: list[str] | None = None,
         unmarked: list[str] | None = None,
+        by: str = "agent",
     ) -> None:
         """편집자의 판정 남기기: 최종 편집에 쓴 후보(used)와 뺀 후보(dropped)의 이름. unmarked는 표시를 지운다.
 
-        후보 파일에 남는다(raw에도 들어간다).
+        후보 파일에 남는다(raw에도 들어간다). 판정이 달라진 것은 누가(by) 바꿨는지와 함께 바뀐 기록에 남는다.
         까닭은 여기 적지 않는다. 편집자 메모리에 criteria 문서로 적는다.
         """
         marks = {
@@ -580,6 +583,7 @@ class Runtime:
             for names, mark in [(used, True), (dropped, False), (unmarked, None)]
             for name in names or []
         }
+        _check_by(by)
         with self._candidates_locked(source_id):
             found = {c.name: c for c in self._candidates(source_id)}
             missing = sorted(set(marks) - set(found))
@@ -589,6 +593,57 @@ class Runtime:
                 )
             for name, mark in marks.items():
                 self._save_candidate(source_id, dataclasses.replace(found[name], used=mark), False)
+            changed = [(n, m) for n, m in marks.items() if found[n].used is not m]
+            if changed:
+                with self._comments_locked(source_id) as entries:
+                    entries.extend(_entry(name, by, used=mark) for name, mark in changed)
+
+    def read_comments(self, source_id: str) -> list[dict[str, Any]]:
+        """source와 그 candidate들의 comment와 바뀐 기록 전부, 시간 순.
+
+        on은 candidate 이름이고 None이면 source에 단 것이다. comment에는 md(마크다운)가 있고 고쳤으면 edited가 있다.
+        바뀐 기록에는 md 대신 used(mark_used가 남긴 값)가 있다. by는 "editor"나 "agent"다.
+        """
+        self.read_source(source_id)
+        return _read_comments(self.workspace.source_dir(source_id) / COMMENTS_FILE)
+
+    def add_comment(
+        self, source_id: str, name: str | None, md: str, by: str = "agent"
+    ) -> dict[str, Any]:
+        """candidate(name)나 source(name이 None)에 comment 달기."""
+        _check_by(by)
+        _check_comment(md)
+        self.read_source(source_id)
+        if name is not None and not self.workspace.candidate_path(source_id, name).is_file():
+            raise ValueError(f"없는 후보예요: {name}")
+        with self._comments_locked(source_id) as entries:
+            entries.append(entry := _entry(name, by, md=md))
+        return entry
+
+    def edit_comment(self, source_id: str, comment_id: str, md: str) -> dict[str, Any]:
+        """comment의 글 고치기. 쓴 사람과 쓴 때는 그대로고 고친 때(edited)가 남는다."""
+        _check_comment(md)
+        self.read_source(source_id)
+        with self._comments_locked(source_id) as entries:
+            entry = _comment(entries, comment_id)
+            entry.update(md=md, edited=_now())
+        return entry
+
+    def delete_comment(self, source_id: str, comment_id: str) -> None:
+        """comment 지우기. 바뀐 기록은 지우지 못한다."""
+        self.read_source(source_id)
+        with self._comments_locked(source_id) as entries:
+            entries.remove(_comment(entries, comment_id))
+
+    @contextlib.contextmanager
+    def _comments_locked(self, source_id: str) -> Generator[list[dict[str, Any]]]:
+        """잠그고 읽은 목록을 준다. 안에서 고치면 나갈 때 통째로 다시 쓴다(candidate 잠금보다 뒤에 잡는다)."""
+        folder = self.workspace.source_dir(source_id)
+        with _locked(folder):
+            entries = _read_comments(folder / COMMENTS_FILE)
+            yield entries
+            text = "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in entries)
+            _write_text(folder / COMMENTS_FILE, text)
 
     def write_raw(self, source_id: str) -> RawFile:
         """raw 만들기: 원고 하나에서 찾은 것을 빠짐없이 JSON 파일 하나(원고 폴더의 raw.json)로 둔다(ADR-0018, ADR-0019).
@@ -2339,6 +2394,37 @@ def _locked(folder: Path) -> Generator[None]:
     with open(folder / WRITE_LOCK, "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         yield
+
+
+def _read_comments(path: Path) -> list[dict[str, Any]]:
+    text = path.read_text(encoding="utf-8") if path.exists() else ""
+    # 글 안의 U+2028에서 끊기지 않게 splitlines를 쓰지 않는다.
+    return [json.loads(line) for line in text.split("\n") if line]
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def _entry(on: str | None, by: str, **more: Any) -> dict[str, Any]:
+    return {"id": uuid.uuid4().hex[:12], "on": on, "by": by, "at": _now(), **more}
+
+
+def _comment(entries: list[dict[str, Any]], comment_id: str) -> dict[str, Any]:
+    for e in entries:
+        if e["id"] == comment_id and "md" in e:
+            return e
+    raise ValueError("없는 comment예요. 다른 데서 지웠을 수 있어요.")
+
+
+def _check_by(by: str) -> None:
+    if by not in ("editor", "agent"):
+        raise ValueError(f'by는 "editor"나 "agent"예요: {by!r}')
+
+
+def _check_comment(md: str) -> None:
+    if not md.strip():
+        raise ValueError("comment가 비어 있어요")
 
 
 def _text_or_none(path: Path) -> str | None:
