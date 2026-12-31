@@ -37,12 +37,14 @@ def test_workspace_layout(tmp_path: Path) -> None:
     sid = source_id("https://chzzk.naver.com/video/1")
     assert sid == source_id(" https://chzzk.naver.com/video/1 ")
     assert ws.source_dir(sid) == tmp_path / "sources" / sid
-    assert ws.streamer_dir("스트리머") == tmp_path / "streamers" / "스트리머"
-    for bad in ["..", ".", ""]:
+    assert ws.streamer_dir("chzzk", "0a1b") == tmp_path / "streamers" / "chzzk-0a1b"
+    assert ws.streamer_dir("chzzk", "same") != ws.streamer_dir("soop", "same")
+    assert ws.editor_memory_dir() == tmp_path / "editor"
+    for odd in ["..", ".", "../../x", "/etc", "a\\..\\b"]:  # 채널 id도 밖에서 온 글이다
+        assert ws.streamer_dir("soop", odd).resolve().parent == (tmp_path / "streamers").resolve()
+    for platform, channel in [("chzzk", ""), ("", "0a1b"), ("chzzk", "a\0b")]:
         with pytest.raises(ValueError):
-            ws.streamer_dir(bad)
-    assert ws.streamer_dir("a/b").parent == tmp_path / "streamers"  # /는 비슷한 글자로 바꿔 쓴다
-    assert ws.streamer_dir("a/b") != ws.streamer_dir("a_b")
+            ws.streamer_dir(platform, channel)
     for bad in ["../x", "a/b", "..", ""]:  # 원고 id와 마디 id는 그대로 막는다
         with pytest.raises(ValueError):
             ws.source_dir(bad)
