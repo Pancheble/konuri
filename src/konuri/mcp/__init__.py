@@ -148,11 +148,12 @@ PROCEDURE = f"""# konuri로 raw 만드는 절차
   step이 "소리 뽑기"를 지나 받아쓰기로 넘어가면(또는 끝나면) 아래 준비를 한다. 실패하면 이유를 편집자에게 그대로 전한다.
 - 그때 read_source로 스트리머를 본다(주소 원고는 채널에서 알아낸다). 파일 원고는 편집자가 말한 스트리머이고,
   말하지 않았으면 누구 방송인지 편집자에게 묻는다. 스트리머가 없다고 하면 원고 메모리만 쓴다.
-- read_memory_index로 메모리의 목차를 읽는다. 스트리머 메모리(place가 streamer)에 문서가 하나도 없으면
-  그 스트리머가 처음이니 지난 클립부터 읽는다. read_clips로 처음부터 끝까지 넘겨 가며 제목과 그 구간의 줄인 채팅을 읽고,
+- read_memory_index로 메모리의 목차를 읽는다. 스트리머 메모리(place가 streamer)에 문서가 있어도
+  그 스트리머의 지난 클립을 읽은 적이 없으면 지난 클립부터 읽는다(읽은 적이 있으면 read_clips가 알려 준다).
+  read_clips로 처음부터 끝까지 넘겨 가며 제목과 그 구간의 줄인 채팅을 읽고,
   이 채널에서 무엇이 클립이 되는지(criteria), 되풀이되는 말과 밈(term), 자주 나오는 사람(person)을
   write_memory로 스트리머 메모리에 적는다. 클립마다 문서를 만들지 말고 여러 클립에 되풀이되는 것만 적는다.
-  클립이 없다고 오면(채널이 없는 원고, 받지 못함) 건너뛴다.
+  클립이 없다고 오면(채널이 없는 원고, 받지 못함, 전에 읽음) 건너뛴다.
 - 목차에서 criteria 문서는 모두, 나머지는 필요한 것을 read_memory로 읽어 무엇을 눈여겨볼지 정한다.
 
 ## 2. 조각을 1번부터 끝까지 읽기
@@ -457,13 +458,13 @@ def main(argv: Sequence[str] | None = None) -> None:
         "--popular-clips",
         type=int,
         default=PAST_CLIPS[0],
-        help="스트리머 메모리가 비어 있을 때 받는 지난 클립 수(인기순)",
+        help="그 스트리머의 지난 클립을 읽은 적이 없을 때 받는 지난 클립 수(인기순)",
     )
     parser.add_argument(
         "--recent-clips",
         type=int,
         default=PAST_CLIPS[1],
-        help="스트리머 메모리가 비어 있을 때 받는 지난 클립 수(최근순)",
+        help="그 스트리머의 지난 클립을 읽은 적이 없을 때 받는 지난 클립 수(최근순)",
     )
     args = parser.parse_args(argv)
     runtime = Runtime(

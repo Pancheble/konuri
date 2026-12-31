@@ -78,6 +78,7 @@ from konuri.contract.workspace import (
     MEASURES_FILE,
     MEDIA_DIR,
     MEMORY_DIR,
+    PAST_CLIPS_FILE,
     RAW_FILE,
     SOURCE_FILE,
     TRANSCRIPT_FILE,
@@ -103,7 +104,7 @@ CAPTURE_LIMIT = 12
 QUERY_LIMIT = 200
 """재료에 묻는 SQL이 한 번에 돌려주는 줄 수의 기본값."""
 PAST_CLIPS = (50, 50)
-"""스트리머 메모리가 비어 있을 때 받는 지난 클립 수의 기본값: (인기순, 최근순)."""
+"""그 스트리머의 지난 클립을 읽은 적이 없을 때 받는 지난 클립 수의 기본값: (인기순, 최근순)."""
 READY_MARGIN = NEARBY
 """받아쓰는 동안 조각이 준비됐다고 치려면 받아쓰기가 조각 끝에서 이만큼(초) 더 가 있어야 한다.
 
@@ -159,7 +160,7 @@ class Runtime:
 
         hints: 스트리머 메모리의 고유명사(`term`, `person` 이름)를 받아쓰기 엔진에 힌트로 준다. 재 보니 없는 말을 지어내서 기본은 끈다(ADR-0008).
 
-        past_clips: 스트리머 메모리가 비어 있을 때 받는 지난 클립 수(인기순, 최근순).
+        past_clips: 그 스트리머의 지난 클립을 읽은 적이 없을 때 받는 지난 클립 수(인기순, 최근순).
         """
         Analysis([], [], signals)  # 없는 신호 이름은 여기서 알린다
         self.workspace = Workspace(workspace)
@@ -1927,8 +1928,13 @@ class Runtime:
         이 원고에서 나온 클립은 런타임이 빼고 준다. 채널이 없는 원고(파일, 어댑터가 없는 사이트)나 받지 못한 때는
         total이 0이고 note에 까닭이 있다. 그러면 이 단계를 건너뛴다.
         """
+        # 위의 글은 도구의 설명이라 그대로 둔다. 읽을지는 메모리가 비었나가 아니라 읽은 적이 있나로 정한다(#246).
         if first < 1 or count < 1:
             raise ValueError(f"first와 count는 1부터예요: {first}, {count}")
+        with self._clips_state(source_id) as state:
+            if state is not None and self._clips_read(source_id, state):
+                note = "이 스트리머의 지난 클립은 전에 읽었어요. 이 단계는 건너뛰어요."
+                return PastClips(0, [], note)
         running = self._clips.get(source_id)
         if running:
             running.join()  # 작업이 뒤에서 받는 중이면 같이 받지 않고 기다린다
@@ -1939,6 +1945,12 @@ class Runtime:
                 return PastClips(0, [], note)
         with open(path, encoding="utf-8") as f:
             rows = [json.loads(row) for row in f]
+        if not rows:
+            return PastClips(0, [], "이 채널에는 지난 클립이 없어요. 이 단계는 건너뛰어요.")
+        if first + count > len(rows):
+            with self._clips_state(source_id) as state:
+                if state is not None:
+                    state.update(source=source_id, read=True)
         clips = [
             PastClip(
                 n,
@@ -1951,6 +1963,41 @@ class Runtime:
             if first <= n < first + count
         ]
         return PastClips(len(rows), clips)
+
+    @contextlib.contextmanager
+    def _clips_state(self, source_id: str) -> Generator[dict[str, Any] | None]:
+        """그 스트리머의 지난 클립을 읽은 기록을 잠그고 준다. 안에서 고치면 나갈 때 쓴다. 채널이 없거나 아직 모르면 None."""
+        source = self.read_source(source_id)
+        if not (source.platform and source.channel and self._clip_source(source)):
+            yield None
+            return
+        path = self.workspace.streamer_dir(source.platform, source.channel) / PAST_CLIPS_FILE
+        with _locked(path.parent):
+            saved = _read_json(path) if path.exists() else None
+            state: dict[str, Any] = dict(saved or {"source": None, "read": False})
+            if saved is None:
+                # 이 기록이 없던 때에 찾은 채널이면 그때 읽었다. 그때는 조각을 읽기 전에 클립부터 읽었다.
+                for s in self.list_sources():
+                    if (s.platform, s.channel) == (source.platform, source.channel):
+                        if self._has_nodes(s.id):
+                            state = {"source": s.id, "read": True}
+                            break
+            yield state
+            if state != saved:
+                _write_json(path, state)
+
+    def _clips_read(self, source_id: str, state: dict[str, Any]) -> bool:
+        """이 원고에서 지난 클립을 읽지 않아도 되나. 끝까지 넘겨 보기만 하고 적기 전에 멈춘 것은 읽은 것으로 치지 않는다."""
+        by = state["source"]
+        if not state["read"] or by is None:
+            return False
+        if self._has_nodes(by):  # 준비를 마치고 조각을 읽었다
+            return True
+        docs = self._docs(self._memory_dir(source_id, MemoryPlace.STREAMER), MemoryPlace.STREAMER)
+        return by != source_id and any(d.source == by for _, d in docs)
+
+    def _has_nodes(self, source_id: str) -> bool:
+        return any(self.workspace.node_path(source_id, "_").parent.glob("*.json"))
 
     def _clip_source(self, source: Source) -> ClipSource | None:
         return next(
@@ -2082,17 +2129,30 @@ class Runtime:
         self._save_job(Job(job_id, job_id, JobState.DONE, done))
 
     def _start_clips(self, job_id: str) -> _ClipsFetch | None:
-        """스트리머의 원고를 처음 넣었으면 메모리를 채울 지난 클립을 뒤에서 받기 시작한다(ADR-0011)."""
-        folder = self.workspace.source_dir(job_id)
-        source = self.read_source(job_id)
-        if not (
-            MemoryPlace.STREAMER in self._places(job_id)
-            and self._clip_source(source)
-            and not (folder / CLIPS_FILE).exists()
-            and not self.read_memory_index(job_id, MemoryPlace.STREAMER)
-        ):
-            return None
-        fetch = _ClipsFetch(lambda: self._fetch_clips(job_id))
+        """그 스트리머의 지난 클립을 읽은 적이 없으면 뒤에서 받기 시작한다(ADR-0011, ADR-0028).
+
+        같은 스트리머의 다른 원고가 이미 받아 두었거나 받는 중이면 받지 않는다. 그쪽이 끝까지 읽지 않으면
+        이 원고를 찾을 때 read_clips가 받는다.
+        """
+        path = self.workspace.source_dir(job_id) / CLIPS_FILE
+        with self._clips_state(job_id) as state:
+            if state is None or path.exists() or self._clips_read(job_id, state):
+                return None
+            if state["source"] not in (None, job_id):
+                return None
+            state["source"] = job_id
+
+        def run() -> str:
+            note = self._fetch_clips(job_id)
+            if (
+                note or not path.stat().st_size
+            ):  # 읽을 것이 없으니 다음 원고가 다시 받아 보게 내놓는다
+                with self._clips_state(job_id) as state:
+                    if state and state["source"] == job_id:
+                        state["source"] = None
+            return note
+
+        fetch = _ClipsFetch(run)
         self._clips[job_id] = fetch
         fetch.start()
         return fetch

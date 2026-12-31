@@ -70,7 +70,7 @@ ORDER BY start
 |---|---|---|
 | `--workspace` | `~/konuri` | 작업 폴더. materials가 여기에 파일로 남아요(`docs/workspace.md`) |
 | `--piece-tokens` | `8000` | piece 하나에 넣는 transcript 토큰 수(글자 수로 어림) |
-| `--popular-clips`, `--recent-clips` | `50`, `50` | streamer memory가 비어 있을 때 받는 지난 clip 수(인기순, 최근순) |
+| `--popular-clips`, `--recent-clips` | `50`, `50` | 그 streamer의 지난 clip을 읽은 적이 없을 때 받는 지난 clip 수(인기순, 최근순) |
 | `--engine` | 기계에 맞춰 | transcript 엔진. 애플 실리콘 맥은 `mlx-whisper`, 그 밖은 `faster-whisper` |
 | `--model` | Whisper large-v3-turbo | transcript 모델 |
 | `--speakers` | 꺼짐 | 화자 분리(pyannote community-1). `konuri[speakers]`로 깔고 Hugging Face에서 약관에 동의한 뒤 로그인해야 해요. 모델을 못 받으면 화자 없이 받아쓰고 작업 상태에 알려 줘요 |
