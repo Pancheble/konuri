@@ -14,6 +14,7 @@ import threading
 import time
 import uuid
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import IO, Any, cast
 
 from konuri.contract.workspace import CHATS_DIR
@@ -26,7 +27,6 @@ from konuri.web.claude import (
     konuri_only,
     kill_group,
     launch,
-    now,
     out_of_limit,
     program,
     write_json,
@@ -162,8 +162,8 @@ class Chats:
                 raise
             chat.update(model=model, effort=effort)
             chat["messages"] += [
-                {"by": "editor", "text": text, "at": now()},
-                {"by": "agent", "text": "", "at": now(), "state": "running", "filters": []},
+                {"by": "editor", "text": text, "at": _now()},
+                {"by": "agent", "text": "", "at": _now(), "state": "running", "filters": []},
             ]
             run = _Run(proc=proc, lifeline=lifeline, lock=lock, chat=chat, err=err)
             self._runs[chat_id] = run
@@ -237,7 +237,7 @@ class Chats:
         with self._changed:
             run.end("")  # 스스로 끝났으면 파이프를 여기서 닫는다
             self._solidify(run, run.live)
-            run.answer.update(self._ended(run, code), at=now())
+            run.answer.update(self._ended(run, code), at=_now())
             try:
                 self._save(run)
             finally:
@@ -334,6 +334,11 @@ class Chats:
 
     def _now_at(self, chat_id: str) -> int:
         return self._versions.get(chat_id, self._start)
+
+
+def _now() -> str:
+    """찾기의 now()보다 잘게 적는다. 초까지만 적으면 같은 초에 끝난 대화들의 순서가 뒤섞인다."""
+    return datetime.now(UTC).isoformat(timespec="microseconds")
 
 
 def _text(value: Any, what: str) -> str:

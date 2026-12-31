@@ -4,6 +4,7 @@
 """
 
 import asyncio
+import itertools
 import json
 import os
 import signal
@@ -11,6 +12,7 @@ import subprocess
 import sys
 import threading
 from collections.abc import Iterator
+from datetime import datetime, tzinfo
 from pathlib import Path
 from typing import Any
 
@@ -202,6 +204,25 @@ def test_goes_on_after_restart(fake: Fake, ws: tuple[Runtime, str]) -> None:
     assert "editor: 노래만 보여 줘" in past and "너: 노래는 하나예요" in past and SQL in past
     assert now.startswith("\n아까 그거랑 비교해 줘\n") and "다른 대화" not in prompt
     shut(server)
+
+
+def test_same_second_keeps_the_order(
+    port: int, fake: Fake, ws: tuple[Runtime, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """같은 초에 한 대화들도 최근 것이 먼저다."""
+    ticks = itertools.count()
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> datetime:
+            return datetime(2026, 1, 1, microsecond=next(ticks), tzinfo=tz)
+
+    monkeypatch.setattr(chat_module, "datetime", Clock)
+    fake.answer({"say": ["답"]})
+    ids = [ended(port, ask(port, ws[1], f"말 {n}")["id"])["id"] for n in range(6)]
+    chats = call(port, "GET", f"/api/chats?source={ws[1]}")[1]["chats"]
+    assert {c["at"][:19] for c in chats} == {"2026-01-01T00:00:00"}
+    assert [c["id"] for c in chats] == ids[::-1]
 
 
 def test_long_past_is_cut_from_the_front(
