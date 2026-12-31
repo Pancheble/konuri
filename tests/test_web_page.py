@@ -15,6 +15,7 @@ import threading
 import time
 from collections.abc import Generator, Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -682,3 +683,21 @@ def test_candidate_page_closes_and_reopens(ws: tuple[Runtime, str], page: Page) 
     page.wait("!document.querySelector('#view').hidden")
     page.click(".jl.cand .go", "#1.2")
     page.has("#doc h1", "#1.2")
+
+
+def test_long_title_does_not_split_the_number(ws: tuple[Runtime, str], page: Page) -> None:
+    """옆 칸의 이어지는 candidate는 제목이 길어도 number가 한 줄이다."""
+    rt, sid = ws
+    rt.title_candidates(sid, {"a 벌칙": "아주 긴 가짜 제목 " * 8})
+    body = "## 무슨 일\n일\n## 왜 재미있나\n웃김\n## 근거\n채팅\n## 앞뒤\n[[a 벌칙]]"
+    rt.write_candidate(sid, replace(cand("c 게임", 5, 5), body=body))
+    rt.write_node(sid, SummaryNode("p1", "가짜", LineRange(1, 10)))
+    rt.write_raw(sid)
+    page.js("window.old = true")
+    page.send("Page.reload")
+    wait_raw(page)
+    page.click(".jl.cand .go", "#1.3")
+    page.has("#info", "아주 긴 가짜 제목")
+    # b는 flex의 칸이라 높이는 옆 제목만큼 늘어난다. 글이 몇 줄인지는 글의 상자로 센다
+    lines = "const r = document.createRange(); r.selectNodeContents(document.querySelector('#info .ref b')); r.getClientRects().length"
+    assert page.js(lines) == 1
