@@ -23,6 +23,10 @@
 
 ![설정](settings.jpg)
 
+## streamer를 소개하는 글 (묻는 중)
+
+2026-12-31에 @Pancheble이 streamer를 위키처럼 읽고, 밖의 위키 글을 붙여 넣어 처음 보는 streamer의 옛날 일을 채우고 싶다고 했다. 시안에 넣었고 아직 정하지 않았다.
+
 ## streamer memory와 editor memory
 
 - 두 화면은 모양이 같다. 위에 적는 칸, 아래에 종류(`person`, `term`, `criteria`, `thread`)마다 모은 줄이 있다. 종류의 이름은 문서에 든 그대로 보인다.

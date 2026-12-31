@@ -46,7 +46,7 @@ const go = h => { location.hash = h.replace(/\//g, "-"); };
 /* 글: number와 `코드`, **굵게** */
 const sref = s => `<a class="ref" href="#s-${s.n}"><b>#${s.n}</b> ${esc(s.name)} <small>${s.finding ? s.finding : `${s.cands.length}개 중 ${shut(s)}개 closed`}</small></a>`;
 const cref = (c, short) => `<a class="ref" href="#c-${c.s}-${c.n}" title="${esc(c.title)}">${dot(st(c))} <b>#${key(c)}</b>${short ? "" : ` ${esc(c.title)}`}</a>`;
-const text = (md, short) => md.split(/(`[^`]*`)/).map(t => t[0] === "`" && t.length > 1 ? `<code>${esc(t.slice(1, -1))}</code>` : esc(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\[\[(.+?)\]\]/g, (_, n) => memName(n)).replace(/(^|[^\w&#])#(\d+)(?:\.(\d+))?/g, (all, pre, a, b) => { const x = b ? cand(+a, +b) : src(+a); return x ? pre + (b ? cref(x, short) : sref(x)) : all; })).join("");
+const text = (md, short) => md.split(/(`[^`]*`)/).map(t => t[0] === "`" && t.length > 1 ? `<code>${esc(t.slice(1, -1))}</code>` : esc(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\[\[(.+?)\]\]([가-힣]*[.,]?)/g, (_, n, tail) => tail ? `<span class="nb">${memName(n)}${tail}</span>` : memName(n)).replace(/(^|[^\w&#])#(\d+)(?:\.(\d+))?/g, (all, pre, a, b) => { const x = b ? cand(+a, +b) : src(+a); return x ? pre + (b ? cref(x, short) : sref(x)) : all; })).join("");
 
 /* 왼쪽 목록 */
 const more3 = (v, name) => `<button class="ic" data-do="itemmenu" data-v="${v}" aria-label="${esc(name)} 메뉴" title="더 보기">${ic("more")}</button>`;
@@ -225,7 +225,7 @@ function render() {
 const fit = t => { t.style.height = "auto"; t.style.height = t.scrollHeight + "px"; };
 function only(at) {
   const b = (n, d, v, on) => `<button class="${on ? "on" : ""}" data-do="${d}" data-v="${v}">${n}</button>`;
-  $("#only").innerHTML = `시안에서만 보여요<span>보러 가기</span>${b("설정", "jump", "memo")}${b("candidate", "jump", "c/2/3")}${b("흐름", "dflow", "")}<span>알림</span>${b("묶음", "dbundle", "")}${b("하나", "done", "")}<span>source 넣기</span>${b("처음 보는 streamer", "dlink", "first")}${b("아는 streamer", "dlink", "known")}${b("유튜브", "dlink", "tube")}<span>때</span>${b("고치는 사이 바뀜", "dclash", "")}${b("Claude Code 없음", "dcc", "", S.nocc)}<span>창</span>${b("넓게", "phone", "", !S.phone)}${b("좁게", "phone", "1", S.phone)}`;
+  $("#only").innerHTML = `시안에서만 보여요<span>보러 가기</span>${b("설정", "jump", "memo")}${b("두부", "jump", "memo/1")}${b("글이 없을 때", "jump", "memo/3")}${b("candidate", "jump", "c/2/3")}${b("흐름", "dflow", "")}<span>알림</span>${b("묶음", "dbundle", "")}${b("하나", "done", "")}<span>source 넣기</span>${b("위키 글", "dwiki", "")}${b("처음 보는 streamer", "dlink", "first")}${b("아는 streamer", "dlink", "known")}${b("유튜브", "dlink", "tube")}<span>때</span>${b("고치는 사이 바뀜", "dclash", "")}${b("Claude Code 없음", "dcc", "", S.nocc)}<span>창</span>${b("넓게", "phone", "", !S.phone)}${b("좁게", "phone", "1", S.phone)}`;
 }
 
 /* 떠 있는 메뉴 */
@@ -406,7 +406,7 @@ document.addEventListener("drop", e => { if (!drag) return; e.preventDefault(); 
 document.addEventListener("dragend", () => { drag = spot = null; unmark(); document.querySelector(".lift")?.classList.remove("lift"); });
 document.addEventListener("input", e => {
   const t = e.target; if (t.dataset.md) { const [id, k] = t.dataset.md.split("/"), m = S.md[id]; k in m ? m[k] = t.value : m.f[k] = t.value; return fit(t); }
-  if (t.id === "mw") { S.mw[here().a] = t.value; return; } if (t.id === "tellw") { S.add.say = t.value; return; } if (t.id === "link" || t.id === "mq") { if (t.id === "link") S.add.link = t.value; else S.mq = t.value; if (!e.isComposing) render(); return; }
+  if (t.id === "mw") { S.mw[here().a] = t.value; return; } if (t.id === "tellw") { S.add.say = t.value; return; } if (t.id === "wk") { S.wk.t = t.value; return; } if (t.id === "link" || t.id === "mq") { if (t.id === "link") S.add.link = t.value; else S.mq = t.value; if (!e.isComposing) render(); return; }
   if (t.id === "pfind") { S.pq = t.value; $("#past").innerHTML = past(here()); return; } if (t.id === "find") { S.q = t.value; $("#list").innerHTML = lists(here()); return; } if (t.matches(".name")) { here().p.title = t.value; $("#list .si.on .cut").textContent = t.value || "제목 없음"; return; }
   if (t.matches("textarea.bl")) { here().p.body[t.dataset.i] = t.value; fit(t); } if (t.id === "ask") conv(here()).draft = t.value; if (t.matches(".hash")) hash(t);
 });
@@ -430,5 +430,5 @@ document.addEventListener("keydown", e => {
   else if (e.key === "ArrowUp" && i && !b[i - 1].startsWith("|")) { e.preventDefault(); S.edit--; S.caret = -1; render(); }
   else if (e.key === "ArrowDown" && i < b.length - 1 && !b[i + 1].startsWith("|")) { e.preventDefault(); S.edit++; S.caret = -1; render(); }
 });
-addEventListener("hashchange", () => { last(location.hash.slice(1)); S.edit = null; S.memo = null; S.mq = ""; S.just = []; if (S.ft?.on) { S.ft.on = false; clearInterval(S.timer); } if (here().k === "memo" && here().a === "new") news.forEach(n => n.seen = true), S.notes = S.notes.filter(n => n.one); shutMenu(); if (S.phone || innerWidth < 900) S.side = false; if (S.play && here().k !== "s") act.play(S.play, { dataset: {} }); render(); });
+addEventListener("hashchange", () => { last(location.hash.slice(1)); S.edit = null; S.memo = null; S.mq = ""; S.just = []; S.wk = null; if (S.ft?.on) { S.ft.on = false; clearInterval(S.timer); } if (here().k === "memo" && here().a === "new") news.forEach(n => n.seen = true), S.notes = S.notes.filter(n => n.one); shutMenu(); if (S.phone || innerWidth < 900) S.side = false; if (S.play && here().k !== "s") act.play(S.play, { dataset: {} }); render(); });
 S.caret = null; bundle(); render();
