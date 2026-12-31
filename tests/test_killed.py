@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 from test_candidates import cand
-from test_memory import SOURCE, STREAMER, person, source
+from test_memory import SOURCE, person, source
 from test_runtime import FakeEngine, runtime
 
 import konuri.runtime
