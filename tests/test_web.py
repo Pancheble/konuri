@@ -325,3 +325,16 @@ def test_konuri_web_command(monkeypatch: pytest.MonkeyPatch) -> None:
 
     main(["web", "--workspace", "/tmp/ws"])
     assert seen == [["--workspace", "/tmp/ws"]]
+
+
+def test_closes_and_reopens_a_candidate(web: tuple[Runtime, str, int]) -> None:
+    rt, sid, port = web
+    rt.write_raw(sid)
+    for mark in (True, False, None):
+        body = {"source": sid, "name": "c 게임", "used": mark}
+        assert call(port, "POST", "/api/used", body, {"Content-Type": "application/json"})[0] == 200
+        status, raw = call(port, "GET", f"/api/raw?source={sid}")
+        [got] = [c for c in raw["candidates"] if c["name"] == "c 게임"]
+        assert status == 200 and got["used"] is mark
+    assert call(port, "POST", "/api/used", {"source": sid, "name": "c 게임", "used": 0})[0] == 400
+    assert call(port, "POST", "/api/used", {"source": sid, "name": "없음", "used": True})[0] == 400

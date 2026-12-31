@@ -15,6 +15,7 @@ import threading
 import time
 from collections.abc import Generator, Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -626,3 +627,77 @@ def test_filters_while_it_grows(empty: Page, fake: Fake, video: str, tmp_path: P
     assert page.js("document.querySelector('#sql').value") == "SELECT name FROM candidates"
     assert rt.read_filter("씀") == "SELECT quote FROM candidates\n"
     assert rt.list_filters() == ["씀"]
+
+
+def test_candidate_page_closes_and_reopens(ws: tuple[Runtime, str], page: Page) -> None:
+    """title을 누르면 candidate의 화면이 열리고, 주소와 뒤로 가기가 통하고, 닫기와 다시 열기가 used에 남는다."""
+    rt, sid = ws
+    rt.write_node(sid, SummaryNode("p1", "가짜", LineRange(1, 10)))
+    rt.group_candidates(sid, {"벌칙 받기": ["a 벌칙"]})
+    rt.write_raw(sid)
+    page.js("window.old = true")
+    page.send("Page.reload")
+    wait_raw(page)
+    page.has("#json", "#1.4")
+
+    def used_of(name: str) -> bool | None:
+        return next(c.used for c in rt.list_candidates(sid) if c.name == name)
+
+    def choose(state: str) -> None:
+        page.click("#state")
+        page.click(".mn:popover-open .mi", state)
+        page.has("#state", state)
+
+    page.click(".jl.cand .go", "#1.3")  # c 게임, 판정 없음
+    page.has("#doc h1", "#1.3")
+    assert page.js("location.hash") == "#1.3"
+    page.has("#parts", "일 c 게임")
+    page.has("#parts", "웃김")
+    page.has("#parts", "대사 1줄")
+    assert page.js("document.querySelector('#view').hidden")
+    assert page.js("!!document.querySelector('#one #screen')")  # 영상이 옮겨 온다
+    page.has("#state", "open")
+    for state, value in (("used", True), ("dropped", False), ("open", None)):
+        choose(state)
+        assert used_of("c 게임") is value
+        assert page.js("document.querySelector('#state .st').getAttribute('aria-label')") == state
+    page.click("#parts summary", "JSON")
+    page.has("#parts pre", '"used": null')
+
+    page.click("#prev")
+    page.has("#doc h1", "#1.2")
+    page.has("#info", "벌칙 받기")
+    page.js("history.back()")
+    page.has("#doc h1", "#1.3")
+    page.js("history.back()")
+    page.wait("!document.querySelector('#view').hidden && location.hash === '#1'")
+    assert page.js("!!document.querySelector('#view aside #screen')")
+    page.js("history.forward()")
+    page.has("#doc h1", "#1.3")
+
+    page.js("window.old = true")  # 주소로 바로 열린다
+    page.send("Page.reload")
+    wait_raw(page)
+    page.has("#doc h1", "#1.3")
+    page.click("#tosource")
+    page.wait("!document.querySelector('#view').hidden")
+    page.click(".jl.cand .go", "#1.2")
+    page.has("#doc h1", "#1.2")
+
+
+def test_long_title_does_not_split_the_number(ws: tuple[Runtime, str], page: Page) -> None:
+    """옆 칸의 이어지는 candidate는 제목이 길어도 number가 한 줄이다."""
+    rt, sid = ws
+    rt.title_candidates(sid, {"a 벌칙": "아주 긴 가짜 제목 " * 8})
+    body = "## 무슨 일\n일\n## 왜 재미있나\n웃김\n## 근거\n채팅\n## 앞뒤\n[[a 벌칙]]"
+    rt.write_candidate(sid, replace(cand("c 게임", 5, 5), body=body))
+    rt.write_node(sid, SummaryNode("p1", "가짜", LineRange(1, 10)))
+    rt.write_raw(sid)
+    page.js("window.old = true")
+    page.send("Page.reload")
+    wait_raw(page)
+    page.click(".jl.cand .go", "#1.3")
+    page.has("#info", "아주 긴 가짜 제목")
+    # b는 flex의 칸이라 높이는 옆 제목만큼 늘어난다. 글이 몇 줄인지는 글의 상자로 센다
+    lines = "const r = document.createRange(); r.selectNodeContents(document.querySelector('#info .ref b')); r.getClientRects().length"
+    assert page.js(lines) == 1
