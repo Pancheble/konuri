@@ -1,6 +1,15 @@
 # memory, 흐름, 알림의 화면 (#229)
 
-아직 정하는 중이다. @Pancheble이 확정하면 나머지를 채운다.
+아직 정하는 중이다. 아래 표에서 확정이라고 적힌 것만 정해졌다.
+
+| 화면 | 상태 |
+|---|---|
+| 설정과 streamer memory 화면 | 확정 (2026-12-31 @Pancheble) |
+| 이름표(`editor memory`나 `유저 메모리`) | 묻는 중 |
+| 이름을 누르면 뜨는 작은 창 | 정하기 전 |
+| 흐름 탭 | 정하기 전 |
+| 알림 | 정하기 전 |
+| source 넣기의 적는 칸 | 정하기 전 |
 
 - 눌러 보는 시안: [konuri 시안: memory, 흐름, 알림](https://claude.ai/artifact/JtwABcuLDnPzZiUFjYPZb9). 원본은 `prototype/`이고 `prototype/index.html`을 브라우저로 바로 열어도 뜬다. 제품에 옮겨 쓰는 코드가 아니다.
 - 바탕은 [#206의 화면](../206-issue-screens/README.md)이다. 여기에 없는 것은 그대로 둔다. 자료는 모두 지어낸 것이다.
