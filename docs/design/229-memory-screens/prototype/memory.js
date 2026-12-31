@@ -218,7 +218,7 @@ const isLong = t => t.length > 200;
 function cut(t) {
   const parts = [part("", "")], docs = [], clean = t.replace(/\[편집\]|\[\d+\]/g, "").split("\n").map(x => x.trim()).filter(Boolean); if (clean[0].length < 30 && !/[.다요]$/.test(clean[0])) clean.shift();
   for (const l of clean) { const h = l.match(/^(?:(?:\d+\.)+\s*|#+\s*|=+\s*)(.{1,40}?)\s*=*$/); if (h) parts.push(part(h[1], "")); else { const x = parts.at(-1); if (x.ai.length < 300) x.ai += (x.ai ? " " : "") + l; } }
-  const l = parts.filter(x => x.ai); if (l[0]?.h && /개요|소개/.test(l[0].h)) l[0].h = "";
+  for (const x of parts) if (x.ai.length > 400) x.ai = x.ai.slice(0, 400).replace(/[^.]*$/, "") || x.ai.slice(0, 400); const l = parts.filter(x => x.ai); if (l[0]?.h && /개요|소개/.test(l[0].h)) l[0].h = "";
   for (const m of t.matchAll(/['"‘“]([^'"’”\n]{2,12})['"’”]/g)) if (docs.length < 4 && !docs.some(d => d[1] === m[1])) { const s = t.slice(0, m.index).split(/[.\n]/).pop().trim() + t.slice(m.index).split(/[.\n]/)[0]; docs.push(["term", m[1], s, [s, "", "", ""]]); }
   for (const [, n] of docs) { const x = l.find(x => x.ai.includes(n)); if (x) x.ai = x.ai.replace(new RegExp(`['"‘“]${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}['"’”]`), `[[${n}]]`); }
   return { parts: l.slice(0, 6), docs };
@@ -227,9 +227,9 @@ function split(w) {
   const { parts, docs: l } = w.text.trim() === SAMPLE.text ? SAMPLE : cut(w.text), old = wikis[w.place], p = w.place, name = streamers.find(s => s.id === p).name;
   wikis[p] = { from: old?.from?.includes("방송") ? `붙여 넣은 글과 ${old.from.replace("붙여 넣은 글과 ", "")}` : "붙여 넣은 글을 보고", when: "방금", rev: 0, parts: [...(old?.parts || []), ...structuredClone(parts)], pasted: [old?.pasted, w.text].filter(Boolean).join("\n\n") };
   const made = l.filter(([, n]) => !byName(p, n) || byName(p, n).gone).map(([k, n, d, v]) => doc(p, k, n, d, v, null, "방금")); S.just.unshift(...made.map(d => d.id));
-  const said = `소개하는 글과 작은 memory ${made.length}개로 나눠 담았어요`;
+  const said = made.length ? `소개하는 글과 작은 memory ${made.length}개로 나눠 담았어요` : "소개하는 글에 담았어요";
   if (here().k === "memo" && here().a === p) { $("#main").scrollTop = 0; tell(said, undoable(() => { wikis[p] = old; made.forEach(d => docs.splice(docs.indexOf(d), 1)); })); }
-  else notify({ id: `w${p}`, to: `memo/${p}`, text: `붙여 넣은 글을 보고 ${name}에 대해 ${made.length}개를 알았어요` });
+  else notify({ id: `w${p}`, to: `memo/${p}`, text: `붙여 넣은 글을 보고 ${jo(name, "을", "를")} 소개하는 글을 적었어요` });
 }
 
 /* 적은 글을 칸에 나눠 담는 시늉 */
