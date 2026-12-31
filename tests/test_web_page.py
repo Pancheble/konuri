@@ -701,3 +701,120 @@ def test_long_title_does_not_split_the_number(ws: tuple[Runtime, str], page: Pag
     # b는 flex의 칸이라 높이는 옆 제목만큼 늘어난다. 글이 몇 줄인지는 글의 상자로 센다
     lines = "const r = document.createRange(); r.selectNodeContents(document.querySelector('#info .ref b')); r.getClientRects().length"
     assert page.js(lines) == 1
+
+
+HOSTILE = """**굵게** `#2`는 그대로 [좋은 곳](https://example.com/a)
+
+<img src=x onerror="window.pwned=1"><script>window.pwned=2</script>
+[나쁜 곳](javascript:window.pwned=3) [데이터](data:text/html,x) ![그림](https://example.com/x.png)
+
+- 하나
+- 둘
+
+> 인용
+"""
+NO_SIDEWAYS = """[document.documentElement, ...document.querySelectorAll('#doc, #talk, .cm, .md')]
+  .every((e) => !e.offsetParent && e !== document.documentElement || e.scrollWidth <= e.clientWidth + 1)"""
+
+
+def narrow(page: Page, width: int) -> None:
+    page.send(
+        "Emulation.setDeviceMetricsOverride",
+        width=width,
+        height=800,
+        deviceScaleFactor=1,
+        mobile=False,
+    )
+
+
+def hover(page: Page, selector: str) -> None:
+    """comment의 고치기와 지우기는 마우스를 올려야 보인다."""
+    x, y = page.js(
+        f"""(() => {{ const e = document.querySelector({selector!r}); e.scrollIntoView({{ block: "center" }});
+        const r = e.getBoundingClientRect(); return [r.x + 8, r.y + 8]; }})()"""
+    )
+    page.send("Input.dispatchMouseEvent", type="mouseMoved", x=x, y=y)
+
+
+def test_comments_on_candidate_and_source(ws: tuple[Runtime, str], page: Page) -> None:
+    """comment를 달고 고치고 지우고, 까닭과 함께 닫고 연다. 마크다운의 스크립트와 위험한 링크는 돌지 않는다."""
+    rt, sid = ws
+
+    def said() -> list[tuple[str | None, str | None, str | None]]:
+        return [(e["on"], e["by"], e.get("md")) for e in rt.read_comments(sid)[2:]]
+
+    rt.write_node(sid, SummaryNode("p1", "가짜", LineRange(1, 10)))  # 다 읽어야 number가 붙는다
+    rt.write_raw(sid)
+    page.js("window.old = true")
+    page.send("Page.reload")
+    wait_raw(page)
+    page.click(".jl.cand .go", "#1.3")
+    page.has("#doc h1", "#1.3")
+    page.wait("!!document.querySelector('#onelog .acts .big')?.disabled")  # 빈 글은 못 남긴다
+    page.type("#onelog textarea", HOSTILE + "긴글" * 300 + " " + "x" * 600)
+    page.click("#onelog .big", "남기기")
+    page.has("#onelog .md strong", "굵게")
+    assert said()[0][:2] == ("c 게임", "editor")
+    assert page.js("[...document.querySelectorAll('#onelog .md a')].map((a) => a.href)") == [
+        "https://example.com/a",
+        "https://example.com/x.png",
+    ]
+    assert page.js("!document.querySelector('#onelog .md :is(img, script)') && !window.pwned")
+    page.has("#onelog .md", '<img src=x onerror="window.pwned=1">')  # 글자로 보인다
+    page.has("#onelog .md code", "#2")
+    page.has("#onelog .md ul", "둘")
+    page.has("#onelog .md blockquote", "인용")
+    page.has("#onelog .cm", "editor")
+    for width in (1400, 390):
+        narrow(page, width)
+        assert page.js(NO_SIDEWAYS), width
+    narrow(page, 1400)
+
+    hover(page, "#onelog .cm")
+    page.click("#onelog .cm .ad", "고치기")
+    page.type('#onelog [aria-label="comment 고치기"]', "고친 글")
+    page.click("#onelog .big", "저장")
+    page.has("#onelog .cm", "고침")
+    page.has("#onelog .md", "고친 글")
+
+    page.type("#onelog .field", "너무 길어서 뺌")  # 까닭을 적고 닫으면 comment로 남는다
+    page.click("#onelog .out", "dropped")
+    page.has("#state", "dropped")
+    page.has("#onelog .ev", "editor dropped로 닫았어요")
+    assert said()[1:] == [("c 게임", "editor", "너무 길어서 뺌"), ("c 게임", "editor", None)]
+    page.click("#onelog .out", "다시 열기")
+    page.has("#state", "open")
+    page.has("#onelog", "다시 열었어요")
+    page.click("#state")  # 위의 상태로 닫아도 남는다
+    page.click(".mn:popover-open .mi", "used")
+    page.has("#onelog", "used로 닫았어요")
+
+    page.js("window.confirm = () => true")
+    hover(page, "#onelog .cm")
+    page.click("#onelog .cm .ad", "지우기")
+    page.wait("document.querySelectorAll('#onelog .cm').length === 1")
+
+    page.type("#onelog .field", "적다 만 글")  # 다른 candidate의 칸에 섞이지 않는다
+    page.click("#prev")
+    page.has("#doc h1", "#1.2")
+    assert page.js("document.querySelector('#onelog .field').value") == ""
+    page.click("#next")
+    assert page.js("document.querySelector('#onelog .field').value") == "적다 만 글"
+
+    page.click("#tosource")
+    page.click("#commenttab button")
+    page.type("#talk .field", "방송 전체 " + "y" * 600)
+    page.click("#talk .big", "남기기")
+    page.has("#commenttab", "1")
+    assert said()[-1][:2] == (None, "editor")
+    assert page.js(
+        "!document.querySelector('#talk .out') && document.querySelector('#json').offsetParent === null"
+    )
+    for width in (1400, 390):
+        narrow(page, width)
+        assert page.js(NO_SIDEWAYS), width
+    narrow(page, 1400)
+    page.click("#tabs .tab button", "raw")
+    page.wait(
+        "document.querySelector('#talk').hidden && !!document.querySelector('#json').offsetParent"
+    )
