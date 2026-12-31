@@ -7,8 +7,8 @@
 | 설정과 streamer memory 화면 | 확정 (2026-12-31 @Pancheble) |
 | 이름표는 `editor memory` | 확정 (2026-12-31 @Pancheble). 용어집과 같다 |
 | 이름을 누르면 뜨는 작은 창 | 확정 (2026-12-31 @Pancheble) |
-| 흐름 탭 | 묻는 중 |
-| 알림 | 정하기 전 |
+| 흐름 탭 | 확정 (2026-12-31 @Pancheble) |
+| 알림 | 묻는 중 |
 | source 넣기의 적는 칸 | 정하기 전 |
 
 - 눌러 보는 시안: [konuri 시안: memory, 흐름, 알림](https://claude.ai/artifact/JtwABcuLDnPzZiUFjYPZb9). 원본은 `prototype/`이고 `prototype/index.html`을 브라우저로 바로 열어도 뜬다. 제품에 옮겨 쓰는 코드가 아니다.
