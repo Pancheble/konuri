@@ -26,6 +26,8 @@ runtime은 editor 컴퓨터에서 돌고 materials, candidate, memory, raw, filt
       filtered/           filter 결과, filter마다 <filter 이름>.json 하나(runtime이 run_filter로 raw와 함께 통째로 다시 만든다. 모양은 docs/filter.md)
       memory/             source memory, 문서마다 <이름>.md 하나
       candidates/         candidate, candidate마다 <이름>.md 하나(옆에 <이름>.md.seen, 나눠 읽으면 <이름>.md.seen.<reader>도)
+      comments.jsonl      comment와 바뀐 기록, 한 줄에 하나(시간 순). `id`, `on`(candidate 이름, source에 단 것은 null), `by`(editor, agent), `at`, comment면 `md`(고쳤으면 `edited`), 닫기와 다시 열기면 `used`. raw에 넣지 않고 받는 쪽과의 약속이 아니다
+      .lock               comments.jsonl을 고치는 동안 잡는 잠금
       last_number         마지막으로 준 candidate number. 다 찾은 source에만 있다
       claims/             맡은 piece, piece마다 <piece 번호> 하나(안에 맡은 agent의 이름. 여러 agent가 나눠 읽을 때만 생긴다)
   streamers/
