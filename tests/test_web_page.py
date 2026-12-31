@@ -818,3 +818,110 @@ def test_comments_on_candidate_and_source(ws: tuple[Runtime, str], page: Page) -
     page.wait(
         "document.querySelector('#talk').hidden && !!document.querySelector('#json').offsetParent"
     )
+
+
+def test_chat_answers_and_opens_a_filter(ws: tuple[Runtime, str], fake: Fake, page: Page) -> None:
+    """물어보면 답이 흘러나오고, 거르라고 하면 filter 탭이 열리고, 답의 number를 누르면 candidate가 열린다."""
+    rt, sid = ws
+    rt.write_node(sid, SummaryNode("p1", "가짜", LineRange(1, 10)))
+    page.js("window.old = true; location.reload()")
+    wait_raw(page)
+    page.click("#fab")
+    page.has("#said .hint", "이렇게 말해 보세요")
+    page.wait("document.activeElement.id === 'ask' && $('send').disabled")
+    page.has("#model", "Sonnet 5.6 중간")
+
+    page.click("#model")
+    page.click(".mi", "노력")
+    page.click(".mi", "높음")
+    page.click("#model")
+    page.click(".mi", "Haiku 5.5")
+    page.has("#model", "Haiku 5.5 높음")
+
+    sql = "SELECT * FROM candidates WHERE name LIKE '%노래%' ORDER BY start"
+    fake.answer(
+        {"show": [1, sql]}, {"say": ["하나예요: **#1.4**. ", "#1.99와 `#1.4`는 글자 그대로"]}
+    )
+    page.type("#ask", "노래만 보여 줘 #1.4")
+    page.send("Input.dispatchKeyEvent", type="keyDown", key="Enter", windowsVirtualKeyCode=13)
+    page.has("#said .mine", "노래만 보여 줘")
+    page.has("#said .md", "글자 그대로")
+    args = fake.seen()["args"]
+    assert args[args.index("--model") + 1 : args.index("--model") + 4] == [
+        *("claude-haiku-5-5", "--effort", "high")
+    ]
+    page.wait("at?.good?.kept === '1' && !at.edited && $('ask').value === ''")
+    page.has(".tab.on", "name: 노래")
+    assert [p.stem for p in (rt.workspace.root / "filters").glob("*.sql")] == ["name: 노래"]
+    assert page.js("[...document.querySelectorAll('#said .md a')].map((a) => a.textContent)") == [
+        "#1.4"
+    ]
+    page.click("#said .md a")
+    page.has("#one h1", "b 노래")
+    page.has("#said .md", "글자 그대로")  # 채팅은 그대로 열려 있다
+    page.click("#said .shows .link")  # 눌러도 같은 탭이 다시 열린다
+    page.wait("src.one === null && tabs.length === 1 && at === tabs[0]")
+
+    # 새 대화를 열었다가 전의 대화로 돌아온다. 화면을 새로 열어도 하던 대화가 있다
+    page.click("#newchat")
+    page.wait("!document.querySelector('#said .mine')")
+    page.click("#chatname")
+    page.click(".mi", "노래만 보여 줘")
+    page.has("#said .mine", "노래만 보여 줘")
+    page.js("window.old = true; location.reload()")
+    wait_raw(page)
+    page.click("#fab")
+    page.has("#said .mine", "노래만 보여 줘")
+    page.has("#model", "Haiku 5.5 높음")
+    assert page.js("tabs.length") == 0  # 지난 답의 filter는 저절로 열지 않는다
+
+
+def test_chat_stops_and_says_why(ws: tuple[Runtime, str], fake: Fake, page: Page) -> None:
+    long = "가" * 600
+    page.js("$('ask').scrollIntoView()")  # 숨은 채팅 쪽으로 화면이 밀리지 않는다
+    assert page.js("document.scrollingElement.scrollLeft + document.body.scrollLeft") == 0
+    page.click("#fab")
+    fake.answer({"say": [f"{long}\n\n- {long}\n\n```\n{long}\n```"]}, end="hang")
+    page.type("#ask", long)
+    page.click("#send")
+    page.has("#said .md", long)
+    page.type("#ask", "다음에 물을 말")
+    assert page.js("$('send').disabled")  # 답이 나오는 동안에는 못 보내고, 적을 수는 있다
+    sideways = NO_SIDEWAYS.replace("'#doc,", "'#drawer, #msgs, #said, #doc,")
+    for width in (1400, 390):
+        narrow(page, width)
+        page.wait(f"innerWidth === {width}")
+        assert page.js(sideways), width
+        assert page.js("$('drawer').getBoundingClientRect().right <= innerWidth")
+    page.wait("$('mid').inert")  # 좁은 창에서는 뒤의 것을 못 누른다
+    page.click("#stopchat")
+    page.has("#said .why", "멈췄어요")
+    fake.gone(fake.seen()["pids"])
+    assert page.js("$('ask').value") == "다음에 물을 말"
+
+    fake.plan(login=False)
+    page.click("#send")
+    page.has("#chatneed", "claude auth login")
+    assert page.js("$('ask').value") == "다음에 물을 말"  # 거절되면 적은 것이 남는다
+    fake.answer({"say": ["조금"]}, end="limit")
+    page.click("#chatneed .link")
+    page.wait("!$('chatneed').hasChildNodes()")
+    page.click("#send")
+    page.wait("document.querySelectorAll('#said .why').length === 2")
+    assert page.js("$('ask').value") == ""
+    page.has("#said > :last-child .why", "사용 한도가 다")
+    page.send("Input.dispatchKeyEvent", type="keyDown", key="Escape", windowsVirtualKeyCode=27)
+    page.wait("!document.body.classList.contains('chatting') && !$('mid').inert")
+
+
+def test_chat_fills_the_open_filter(ws: tuple[Runtime, str], fake: Fake, page: Page) -> None:
+    page.click("#plus")
+    page.click("#askfilter")
+    page.wait("document.body.classList.contains('chatting')")
+    assert page.js("$('ask').value") == "이런 것만 보여 주는 filter: "
+    assert not fake.started()  # 저절로 보내지 않는다
+    fake.answer({"show": [1, "SELECT * FROM candidates WHERE start > 5"]}, {"say": ["됐어요"]})
+    page.type("#ask", "이런 것만 보여 주는 filter: 뒤의 것")
+    page.click("#send")
+    page.wait("tabs.length === 1 && at.good?.kept === '2' && at.tree.where.items.length === 1")
+    page.has(".tab.on", "start > 5")

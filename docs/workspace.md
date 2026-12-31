@@ -45,6 +45,9 @@ runtime은 editor 컴퓨터에서 돌고 materials, candidate, memory, raw, filt
     <source id>.err       그때의 표준 오류
     <source id>           파일 source면 그 영상을 가리키는 심볼릭 링크
     .lock                 찾기가 도는 동안 잡는 잠금(한 번에 하나만)
+  chats/                  웹의 채팅. 받는 쪽과의 약속이 아니다
+    <대화 id>.json        대화 하나(docs/web-chat.md). 방송의 글이 섞여 있으니 밖으로 내보내지 않는다
+    <대화 id>.lock        답이 나오는 동안 잡는 잠금
 ```
 
 - source id는 주소나 파일 경로에서 만든다(`source_id`). 같은 source를 다시 넣으면 같은 폴더를 쓰고, 이미 뽑은 materials를 다시 쓴다.
@@ -66,6 +69,7 @@ runtime은 editor 컴퓨터에서 돌고 materials, candidate, memory, raw, filt
 - runtime은 파일을 `<이름>.<프로세스>.<스레드>.part`에 다 쓴 뒤 바꿔 끼운다. 쓰다 죽으면 `.part` 파일이 남을 수 있고, 지워도 된다.
 - filter는 파일 하나라 복사해서 남에게 건넨다. 받은 것을 `filters/`에 넣으면 그대로 돈다. 1·2단계에서 만든 작업 폴더에는 `filters/`와 `filtered/`가 없고, 처음 저장하거나 돌릴 때 생긴다.
 - `find/`는 웹에서 찾기를 시켰을 때만 생긴다. 도는 중이 아니면 지워도 찾은 것은 그대로고, 멈춘 까닭과 제목만 잃는다.
+- `chats/`는 웹에서 채팅을 했을 때만 생긴다. 답이 나오는 중이 아니면 지워도 되고, 그 대화만 잃는다.
 - source id와 summary tree 마디 id는 파일 이름이 되므로 `/`, `\`, `..`를 받지 않는다. filter 이름도 그렇다. streamer 이름과 memory 문서 이름은 `/`를 `∕`(U+2215)로, `\`를 `＼`(U+FF3C)로 바꿔 파일 이름에 쓴다(`..`와 빈 이름은 받지 않는다).
 
 ## chat의 열

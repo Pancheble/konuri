@@ -29,6 +29,51 @@ def limit(status: str) -> None:
     say({"type": "rate_limit_event", "rate_limit_info": info})
 
 
+def talk(plan: dict[str, Any]) -> int:
+    """채팅의 답 하나. plan["chat"]의 차례대로 말하고 도구를 부른다."""
+    for i, step in enumerate(plan["chat"]):
+        if "say" in step:
+            for part in step["say"]:
+                delta = {"type": "text_delta", "text": part}
+                say(
+                    {
+                        "type": "stream_event",
+                        "event": {"type": "content_block_delta", "delta": delta},
+                    }
+                )
+                time.sleep(plan.get("slow", 0))
+            if step.get("cut"):  # 말하던 도중
+                break
+            block: dict[str, Any] = {"type": "text", "text": "".join(step["say"])}
+            say({"type": "assistant", "message": {"model": "fake", "content": [block]}})
+        if "show" in step:
+            source, sql = step["show"]
+            block = {
+                "type": "tool_use",
+                "id": f"t{i}",
+                "name": "mcp__konuri__show_filter",
+                "input": {"source": source, "sql": sql},
+            }
+            say({"type": "assistant", "message": {"model": "fake", "content": [block]}})
+            back = {"type": "tool_result", "tool_use_id": f"t{i}", "is_error": "bad" in step}
+            say({"type": "user", "message": {"content": [back]}})
+    if plan["end"] == "hang":
+        time.sleep(600)
+    if plan["end"] == "limit":
+        limit("rejected")
+        block = {"type": "text", "text": "가짜 한도의 글"}
+        say({"type": "assistant", "message": {"model": "<synthetic>", "content": [block]}})
+        say({"type": "result", "is_error": True, "api_error_status": 429, "result": "가짜 한도"})
+        return 1
+    if plan["end"] == "fail":
+        say({"type": "result", "is_error": True, "result": "가짜 실패"})
+        return 1
+    if plan["end"] == "die":
+        return 3
+    say({"type": "result", "is_error": False, "result": "됐어요"})
+    return 0
+
+
 def main(here: Path) -> int:
     plan = json.loads((here / "plan.json").read_text())
     args = sys.argv[1:]
@@ -38,13 +83,6 @@ def main(here: Path) -> int:
     if args == ["auth", "status"]:
         print(json.dumps({"loggedIn": plan["login"], "email": "fake@example.com"}))
         return 0 if plan["login"] else 1
-
-    from test_raw import cand
-    from test_runtime import FakeEngine, wait_done
-
-    from konuri.contract import LineRange, SummaryNode
-    from konuri.materials import FileFetcher
-    from konuri.runtime import Runtime
 
     if plan.get("err"):  # 까닭의 글(.err)로 남는 것
         print(plan["err"], file=sys.stderr, flush=True)
@@ -64,6 +102,8 @@ def main(here: Path) -> int:
 
     say({"type": "system", "subtype": "init"})
     limit("allowed")
+    if "--system-prompt" in args:
+        return talk(plan)
     if plan["end"] == "early":
         say({"type": "result", "is_error": False, "result": "됐어요"})
         return 0
@@ -73,6 +113,13 @@ def main(here: Path) -> int:
     if plan["end"] == "429":
         say({"type": "result", "is_error": True, "api_error_status": 429, "result": "x"})
         return 1
+
+    from test_raw import cand
+    from test_runtime import FakeEngine, wait_done
+
+    from konuri.contract import LineRange, SummaryNode
+    from konuri.materials import FileFetcher
+    from konuri.runtime import Runtime
 
     rt = Runtime(
         Path(config[config.index("--workspace") + 1]),

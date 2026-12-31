@@ -2,7 +2,7 @@
 
 파이썬에 든 서버와 정적 페이지 하나(index.html)다. 127.0.0.1에만 묶고, 요청의 Host와 Origin이 이 서버가
 아니면 거절한다(다른 사이트가 브라우저를 시켜 filter를 저장하거나 찾기를 시키지 못하게). 화면에 주는 주소는
-약속이 아니다. Claude Code를 띄우는 찾기는 find.py에 있다(ADR-0023).
+약속이 아니다. Claude Code를 띄우는 찾기는 find.py에, 채팅은 chat.py에 있다(ADR-0023).
 """
 
 import argparse
@@ -23,8 +23,10 @@ from konuri.contract.workspace import CHAT_FILE, RAW_FILE, TRANSCRIPT_FILE, TRAN
 from konuri.materials import FileFetcher
 from konuri.materials.url import ChzzkFetcher, SoopFetcher, UrlFetcher
 from konuri.runtime import Runtime
+from konuri.web.chat import Chats
+from konuri.web.claude import Refused, ready
 from konuri.web.conditions import columns, from_sql, to_sql
-from konuri.web.find import Finder, Refused
+from konuri.web.find import Finder
 from konuri_platforms.soop import video_no as soop_no
 
 PORT = 8130
@@ -41,18 +43,22 @@ class Conflict(ValueError):
 
 class Server(ThreadingHTTPServer):
     finder: Finder | None = None  # 포트를 못 잡으면 없는 채로 닫힌다
+    chats: Chats | None = None
 
     def server_close(self) -> None:
         if self.finder:
             self.finder.close()  # 서버가 꺼지면 찾기도 끈다. 강제로 죽었을 때는 guard.py가 한다.
+        if self.chats:
+            self.chats.close()
         super().server_close()
 
 
 def make_server(runtime: Runtime, port: int = PORT) -> Server:
     """127.0.0.1:<port>에 묶은 서버. port가 0이면 빈 자리를 고른다. serve_forever로 돌리고 server_close로 닫는다."""
     finder = Finder(runtime)
+    chats = Chats(runtime)
     finds: dict[tuple[str, str], Callable[[dict[str, Any]], Any]] = {
-        ("POST", "/api/ready"): lambda _: finder.ready(),  # 프로그램을 띄우니 GET으로 받지 않는다
+        ("POST", "/api/ready"): lambda _: ready(),  # 프로그램을 띄우니 GET으로 받지 않는다
         ("POST", "/api/look"): lambda q: finder.look(q["location"]),
         ("POST", "/api/pick"): lambda _: finder.pick(),
         ("GET", "/api/finds"): lambda _: finder.finds(),
@@ -61,6 +67,10 @@ def make_server(runtime: Runtime, port: int = PORT) -> Server:
         ("POST", "/api/find/resume"): lambda q: finder.resume(q["source"]),
         ("POST", "/api/find/stop"): lambda q: finder.stop(q["source"]),
         ("POST", "/api/number"): lambda q: finder.number(q["source"]),
+        ("GET", "/api/chats"): lambda q: chats.listing(q["source"]),
+        ("GET", "/api/chat"): lambda q: chats.read(q["id"], q.get("v", "")),
+        ("POST", "/api/chat/send"): lambda q: chats.send(q),
+        ("POST", "/api/chat/stop"): lambda q: chats.stop(q["id"]),
     }
     lock = threading.Lock()  # ponytail: 요청 하나씩 runtime을 부른다. 혼자 쓰는 화면이라 충분하다.
 
@@ -166,6 +176,7 @@ def make_server(runtime: Runtime, port: int = PORT) -> Server:
 
     server = Server(("127.0.0.1", port), Handler)
     server.finder = finder
+    server.chats = chats
 
     def port_now() -> int:
         return server.server_address[1]
