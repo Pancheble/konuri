@@ -55,8 +55,7 @@ const news = [
 
 /* 말 */
 const jo = (w, a, b) => { const c = (w.charCodeAt(w.length - 1) - 44032) % 28; return w + (c > 0 ? a : b); };
-const meName = () => S.me || "editor memory";
-const placeName = p => p === "me" ? meName() : p[0] === "s" ? "source memory" : `${streamers.find(s => s.id === p).name} memory`;
+const placeName = p => p === "me" ? "editor memory" : p[0] === "s" ? "source memory" : `${streamers.find(s => s.id === p).name} memory`;
 const alive = p => docs.filter(d => d.place === p && !d.gone);
 const byId = id => docs.find(d => d.id === id);
 /* 그 화면에서 보이는 자리들. source의 streamer, editor, source의 차례 */
@@ -88,18 +87,18 @@ function mrow(d, it) {
 
 /* 설정 */
 const unseen = () => news.filter(n => !n.seen);
-const newsTitle = n => `${n.who === "me" ? meName() + "에" : streamers.find(s => s.id === n.who).name + "에 대해"} 새로 ${n.items.length}개`;
+const newsTitle = n => `${n.who === "me" ? "editor memory" + "에" : streamers.find(s => s.id === n.who).name + "에 대해"} 새로 ${n.items.length}개`;
 function memo(at) {
   const wrap = x => `<div id="main"><article class="doc memo">${x}</article></div>`, p = at.a;
   if (!p) {
     const row = (href, icon, name, sub, n) => `<a class="mgo" href="#${href}">${ic(icon)}<span class="grow"><b>${name}</b><small>${sub}</small></span><span class="dim">${n}</span>${ic("fold", 14)}</a>`;
-    return wrap(`<h1>설정</h1><h2>memory</h2><p class="lead">Claude가 scene을 찾을 때 읽는 것이에요.</p>${row("memo-me", "pen", meName(), "내 취향. 모든 streamer에 같이 써요", `${alive("me").length}개`)}${row("memo-new", "ai", "새로 적은 것", unseen().length ? newsTitle(unseen()[0]) : "다 봤어요", unseen().length ? `<i class="dotn"></i>` : "")}
+    return wrap(`<h1>설정</h1><h2>memory</h2><p class="lead">Claude가 scene을 찾을 때 읽는 것이에요.</p>${row("memo-me", "pen", "editor memory", "내 취향. 모든 streamer에 같이 써요", `${alive("me").length}개`)}${row("memo-new", "ai", "새로 적은 것", unseen().length ? newsTitle(unseen()[0]) : "다 봤어요", unseen().length ? `<i class="dotn"></i>` : "")}
     <h2>streamer</h2>${streamers.map(s => row(`memo-${s.id}`, "user", s.name, s.on, `${alive(s.id).length}개`)).join("")}`);
   }
   if (p === "new") return wrap(`<h1>새로 적은 것</h1>${news.map((n, i) => `<section class="nw"><h2>${newsTitle(n)}<small>${n.src ? `<a class="link" href="#s-${n.src}">${esc(src(n.src).name)}</a>` : ""}${n.why} · ${n.when}</small></h2>${n.items.map((it, j) => { it.key = `${i}/${j}`; return mrow(it.d, it); }).join("")}</section>`).join("")}`);
   const all = alive(p), q = (S.mq || "").trim(), just = S.just.filter(id => all.some(d => d.id === id)), hit = d => !q || (d.name + d.desc + d.f.map(joined).join()).includes(q), gone = docs.filter(d => d.place === p && d.gone), st = streamers.find(s => s.id === p);
   const groups = Object.keys(FIELDS).map(k => [k, all.filter(d => d.kind === k && !just.includes(d.id) && hit(d))]).filter(([, l]) => l.length);
-  return wrap(`<h1>${p === "me" ? meName() : `${esc(st.name)}<small>${st.on}</small>`}</h1>
+  return wrap(`<h1>${p === "me" ? "editor memory" : `${esc(st.name)}<small>${st.on}</small>`}</h1>
   ${p === "me" ? `<p class="lead">내가 무엇을 쓰고 무엇을 빼는지예요. 모든 streamer에 같이 써요.</p>` : ""}
   <div class="mw"><textarea class="field" id="mw" rows="2" aria-label="아는 것 적기" placeholder="${p === "me" ? "예: 먹방은 웬만하면 빼 줘, 소리가 커서" : `${esc(st.name)}에 대해 아는 것을 편하게 적어요`}">${esc(S.mw[p] || "")}</textarea><div class="acts"><button class="big" data-do="mwrite" data-v="${p}">적기</button></div></div>
   ${S.wait.filter(w => w.place === p).map(w => `<div class="wt"><p>${esc(w.text)}</p>${w.stuck ? `<div class="mfoot"><span class="grow dim">적어 뒀어요. 지금은 Claude Code를 쓸 수 없어서, 될 때 칸을 채워요.</span><button class="ad" data-do="mretry" data-v="${w.id}">다시 해 보기</button><button class="ad" data-do="mdrop" data-v="${w.id}">지우기</button></div>` : `<div class="run" role="status"><span>칸을 채우는 중</span><i style="--w:${w.w}%"></i></div>`}</div>`).join("")}
@@ -119,7 +118,8 @@ function memoCard() {
 }
 function fitMemo() {
   document.querySelectorAll(".slim").forEach(fit); const e = $("#memo"); if (!e) return; const m = S.memo, w = app.clientWidth, h = app.clientHeight;
-  e.style.left = Math.max(8, Math.min(m.x, w - e.offsetWidth - 8)) + "px"; e.style.top = Math.max(8, m.y + e.offsetHeight + 8 > h ? (m.top - e.offsetHeight - 8 > 8 ? m.top - e.offsetHeight - 8 : h - e.offsetHeight - 8) : m.y) + "px";
+  e.style.left = Math.max(8, Math.min(m.x, w - e.offsetWidth - 8)) + "px"; const under = h - m.y - 8, over = m.top - 12, up = e.offsetHeight > under && over > under;
+  e.style.maxHeight = Math.min(480, Math.max(200, up ? over : under)) + "px"; e.style.top = Math.max(8, up ? m.top - 4 - e.offsetHeight : Math.min(m.y, h - e.offsetHeight - 8)) + "px";
 }
 const shutMemo = back => { const n = S.memo?.name; S.memo = null; $("#memo")?.remove(); if (back) document.querySelector(`[data-do=memo][data-v="${n}"]`)?.focus(); };
 
@@ -190,5 +190,5 @@ const memAct = {
   /* 시안에서만 */
   dbundle() { bundle(); }, done() { const d = byName("me", "먹방은 짧게 쓴다") || doc("me", "criteria", "먹방은 짧게 쓴다", "먹는 것만 나오면 뺀다", ["먹는 모습만 이어지면 뺀다.", "말이 없으면 세 번 다 dropped로 닫았다.", "#3.3"], 3, "방금"); d.gone = false; notify({ id: "one", one: d.id, text: `취향을 하나 적었어요: ${d.name}` }); },
   dclash() { const d = byName("1", "콩자반"); d.gone = false; S.mo.add(d.id); memAct.medit(d.id); if (!d.f[2].ai.includes("튀김")) d.f[2].ai += " 이제 튀김까지 달라고 한다."; d.rev++; go("memo/1"); setTimeout(() => $(`#mf-${d.id}-2`)?.scrollIntoView({ block: "center" }), 80); },
-  dlink(v) { S.add.link = LINKS[v]; go("add"); }, dname(v) { S.me = v; }, dcc() { S.nocc = !S.nocc; },
+  dlink(v) { S.add.link = LINKS[v]; go("add"); }, dcc() { S.nocc = !S.nocc; },
 };

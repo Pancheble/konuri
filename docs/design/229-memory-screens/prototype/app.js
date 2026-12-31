@@ -70,7 +70,7 @@ function topbar(at) {
   if (at.k === "s") crumb = `<b class="cut" style="font-size:16px"><span class="dim" style="font-weight:400">#${at.s}</span> ${esc(src(at.s).name)}</b><span class="dim wide">${hms(src(at.s).length)}</span>`;
   else if (at.k === "c") { const l = shown(at.s), i = l.indexOf(at.c), b = (d, n, t) => `<button class="ic" ${l[i + d] ? `data-go="c/${at.s}/${l[i + d].n}"` : "disabled"} aria-label="${t}" title="${t}">${ic(n)}</button>`; crumb = `<a class="cut" href="#s-${at.s}">#${at.s} ${esc(src(at.s).name)}</a><span class="dim">/</span><span>#${key(at.c)}</span><span style="display:flex">${b(-1, "prev", "앞 candidate")}${b(1, "fold", "다음 candidate")}</span>`; }
   else if (at.k === "add") crumb = "<span>source 넣기</span>";
-  else if (at.k === "memo") crumb = at.a ? `<a href="#memo">설정</a><span class="dim">/</span><span class="cut">${at.a === "new" ? "새로 적은 것" : at.a === "me" ? meName() : esc(streamers.find(s => s.id === at.a)?.name)}</span>` : "<span>설정</span>";
+  else if (at.k === "memo") crumb = at.a ? `<a href="#memo">설정</a><span class="dim">/</span><span class="cut">${at.a === "new" ? "새로 적은 것" : at.a === "me" ? "editor memory" : esc(streamers.find(s => s.id === at.a)?.name)}</span>` : "<span>설정</span>";
   else { const up = []; for (let p = at.p; p.up; ) { p = pg(p.up); up.unshift(`<a class="cut" href="#p-${p.id}">${esc(p.title || "제목 없음")}</a><span class="dim">/</span>`); } crumb = up.join("") + `<span class="cut">${esc(at.p.title || "제목 없음")}</span>`; }
   return `<header id="top"><button class="ic tg" data-do="side" aria-label="목록 펴기" title="목록 펴기 (⌘\\)">${ic("side")}</button><div class="crumb">${crumb}</div>${"sp".includes(at.k) ? `<button class="ad" data-do="copy">복사</button>${at.k === "s" && flt(at.s).some(x => x.id === tabOf(at.s)) ? `<button class="ad" data-do="write">파일로 저장</button>` : ""}` : ""}${at.k === "p" ? more3(`p/${at.p.id}`, at.p.title) : ""}</header>`;
 }
@@ -224,7 +224,7 @@ function render() {
 const fit = t => { t.style.height = "auto"; t.style.height = t.scrollHeight + "px"; };
 function only(at) {
   const b = (n, d, v, on) => `<button class="${on ? "on" : ""}" data-do="${d}" data-v="${v}">${n}</button>`;
-  $("#only").innerHTML = `시안에서만 보여요<span>보러 가기</span>${b("설정", "jump", "memo")}${b("candidate", "jump", "c/2/3")}${b("흐름", "dflow", "")}<span>알림</span>${b("묶음", "dbundle", "")}${b("하나", "done", "")}<span>source 넣기</span>${b("처음 보는 streamer", "dlink", "first")}${b("아는 streamer", "dlink", "known")}${b("유튜브", "dlink", "tube")}<span>때</span>${b("고치는 사이 바뀜", "dclash", "")}${b("Claude Code 없음", "dcc", "", S.nocc)}<span>이름</span>${b("editor memory", "dname", "editor memory", meName() === "editor memory")}${b("유저 메모리", "dname", "유저 메모리", meName() === "유저 메모리")}<span>창</span>${b("넓게", "phone", "", !S.phone)}${b("좁게", "phone", "1", S.phone)}`;
+  $("#only").innerHTML = `시안에서만 보여요<span>보러 가기</span>${b("설정", "jump", "memo")}${b("candidate", "jump", "c/2/3")}${b("흐름", "dflow", "")}<span>알림</span>${b("묶음", "dbundle", "")}${b("하나", "done", "")}<span>source 넣기</span>${b("처음 보는 streamer", "dlink", "first")}${b("아는 streamer", "dlink", "known")}${b("유튜브", "dlink", "tube")}<span>때</span>${b("고치는 사이 바뀜", "dclash", "")}${b("Claude Code 없음", "dcc", "", S.nocc)}<span>창</span>${b("넓게", "phone", "", !S.phone)}${b("좁게", "phone", "1", S.phone)}`;
 }
 
 /* 떠 있는 메뉴 */
