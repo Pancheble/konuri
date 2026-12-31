@@ -225,7 +225,7 @@ function render() {
 const fit = t => { t.style.height = "auto"; t.style.height = t.scrollHeight + "px"; };
 function only(at) {
   const b = (n, d, v, on) => `<button class="${on ? "on" : ""}" data-do="${d}" data-v="${v}">${n}</button>`;
-  $("#only").innerHTML = `시안에서만 보여요<span>보러 가기</span>${b("설정", "jump", "memo")}${b("두부", "jump", "memo/1")}${b("글이 없을 때", "jump", "memo/3")}${b("candidate", "jump", "c/2/3")}${b("흐름", "dflow", "")}<span>알림</span>${b("묶음", "dbundle", "")}${b("하나", "done", "")}<span>source 넣기</span>${b("위키 글", "dwiki", "")}${b("처음 보는 streamer", "dlink", "first")}${b("아는 streamer", "dlink", "known")}${b("유튜브", "dlink", "tube")}<span>때</span>${b("고치는 사이 바뀜", "dclash", "")}${b("Claude Code 없음", "dcc", "", S.nocc)}<span>창</span>${b("넓게", "phone", "", !S.phone)}${b("좁게", "phone", "1", S.phone)}`;
+  $("#only").innerHTML = `시안에서만 보여요<span>보러 가기</span>${b("설정", "jump", "memo")}${b("두부", "jump", "memo/1")}${b("글이 없을 때", "jump", "memo/3")}${b("candidate", "jump", "c/2/3")}${b("흐름", "dflow", "")}<span>알림</span>${b("묶음", "dbundle", "")}${b("하나", "done", "")}<span>source 넣기</span>${b("위키 글", "dwiki", "")}${b("처음 보는 streamer", "dlink", "first")}${b("합방에서 본 streamer", "dlater", "")}${b("아는 streamer", "dlink", "known")}${b("유튜브", "dlink", "tube")}<span>때</span>${b("고치는 사이 바뀜", "dclash", "")}${b("Claude Code 없음", "dcc", "", S.nocc)}<span>창</span>${b("넓게", "phone", "", !S.phone)}${b("좁게", "phone", "1", S.phone)}`;
 }
 
 /* 떠 있는 메뉴 */

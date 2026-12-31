@@ -8,7 +8,8 @@ const FIELDS = {
 const streamers = [{ id: "1", name: "두부", on: "치지직" }, { id: "2", name: "콩자반", on: "숲" }, { id: "3", name: "무말랭이", on: "치지직" }];
 /* 자리: streamer의 id, me(editor memory), s2(source memory). 칸의 글은 [내가 쓴 것, Claude가 쓴 것] */
 const docs = [];
-const doc = (place, kind, name, desc, vals, from, when = "어제") => { const d = { id: `d${docs.length + 1}`, place, kind, name, desc, rev: 0, from, when, f: FIELDS[kind].map((_, i) => { const v = vals[i] || ""; return Array.isArray(v) ? { me: v[0], ai: v[1] || "" } : { me: "", ai: v }; }) }; docs.push(d); return d; };
+let did = 0;
+const doc = (place, kind, name, desc, vals, from, when = "어제") => { const d = { id: `d${++did}`, place, kind, name, desc, rev: 0, from, when, f: FIELDS[kind].map((_, i) => { const v = vals[i] || ""; return Array.isArray(v) ? { me: v[0], ai: v[1] || "" } : { me: "", ai: v }; }) }; docs.push(d); return d; };
 doc("1", "person", "두부", "방송하는 사람. 웃기다가 갑자기 진지해진다", ["방송하는 사람. 노래와 요리 게임을 자주 한다.", "본인", "화가 날수록 존댓말이 공손해진다.", "두브"], 1, "지난주");
 doc("1", "person", "콩자반", "두부의 사촌. 들어오자마자 떡볶이 빚부터 찾는다", ["자주 오는 손님", ["두부의 사촌"], ["둘이 내기하면 거의 두부가 진다.", "인사보다 [[떡볶이 빚]] 얘기가 먼저 나온다. 두부가 말을 못 끝낸다."], "콩자만, 콩잡안"], 2, "오늘");
 doc("1", "person", "무말랭이", "편의점에서 일했던 손님. 본인만 모르는 실수를 한다", ["새벽 편의점에서 일했던 손님", "[[콩자반]]이 데려왔다.", "방송을 켜 둔 채 들어와 메아리가 친다. 본인만 모른다.", ""], 2, "오늘");
@@ -69,6 +70,10 @@ const SAMPLE = { text: `단무지(스트리머)
     ["person", "두부", "동네 친구. 내기하면 거의 진다", ["방송하는 사람", "동네 친구", "내기하면 거의 두부가 진다.", ""]],
     ["term", "우비단", "옥상에서 방송하던 때부터 본 사람들", ["옥상에서 방송하던 때부터 본 시청자", "비가 오면 방송이 끝나던 때", "", ""]],
     ["thread", "튀김값", "튀김 삼백 개의 값을 아직 안 갚았다", ["주문서를 잘못 읽고 튀김 삼백 개를 튀겼다.", "사장이 값을 아직 못 받았다고 한다.", ""]]] };
+/* 등록하기 전에 다른 streamer의 방송에서 알게 된 것. 앞은 두부의 memory, 뒤는 단무지를 넣은 뒤 단무지 쪽에서 다시 쓴 것 */
+const BEFORE = [["person", "단무지", "분식집에서 일하는 동네 친구", ["분식집에서 일하는 사람", "두부의 동네 친구", "순대 외상 이야기만 나오면 두부가 존댓말을 쓴다.", "단무디"]], ["thread", "순대 외상", "두부가 단무지네 가게에서 외상으로 먹은 순대", ["[[단무지]]가 일하는 가게에서 순대를 외상으로 먹었다.", "세 접시까지 늘었다.", "아직 안 갚았다."]]];
+const AFTER = [["person", "두부", "동네 친구. 순대를 외상으로 먹는다", ["방송하는 사람", "단무지의 동네 친구", "순대 외상 이야기만 나오면 존댓말을 쓴다.", ""]], ["thread", "순대 외상", "두부에게 받을 순대 세 접시 값", ["[[두부]]가 순대를 외상으로 먹었다.", "세 접시까지 늘었다.", "아직 못 받았다."]]];
+const elsewhere = n => docs.filter(d => d.kind === "person" && d.name === n && /^\d/.test(d.place) && !d.gone && !d.apart);
 /* scene의 글에서 memory를 가리키는 자리. 소화기 담당은 아직 memory에 없다 */
 for (const s of sources) for (const c of s.cands) for (const k of ["what", "why"]) for (const n of ["콩자반", "무말랭이", "떡볶이 빚", "소화기 담당", "회의"]) c[k] = c[k].replace(n, `[[${n}]]`);
 
@@ -203,10 +208,10 @@ function looked(link) {
   return { err: /^https?:\/\/\S+\.\S+/.test(link) ? "치지직과 숲의 다시보기 링크만 넣을 수 있어요. 다른 곳에서는 chat과 후원을 가져올 수 없어요." : "방송 링크가 아니에요. 주소를 통째로 붙여 넣어 주세요." };
 }
 function adding() {
-  const a = S.add, x = looked(a.link), st = x && streamers.find(s => s.name === x.who), n = st ? alive(st.id).length : 0;
+  const a = S.add, x = looked(a.link), was = x && !x.err ? elsewhere(x.who)[0] : null, st = x && streamers.find(s => s.name === x.who), n = st ? alive(st.id).length : 0;
   return `<div id="main"><article class="doc memo"><h1>source 넣기</h1><input class="field" id="link" value="${esc(a.link)}" placeholder="치지직이나 숲의 다시보기 링크" aria-label="방송 링크">${x?.err ? `<p class="bad" role="alert">${x.err}</p>` : ""}
   ${x && !x.err ? `<div class="got"><div class="screen"></div><div><b>${esc(x.name)}</b><div class="dim">${esc(x.who)} · ${x.on} · ${x.length}</div></div></div>
-  <div class="tellw"><label for="tellw">${esc(x.who)}에 대해 알려 줄 것 <span>비워도 돼요</span></label><textarea class="field" id="tellw" rows="3" placeholder="아는 것을 편하게 적거나, 위키 글을 통째로 붙여 넣어요">${esc(a.say)}</textarea><p class="dim">${n ? `Claude가 이미 ${n}개를 알아요. <a class="link" href="#memo-${st.id}">보기</a>` : "처음 보는 streamer예요. 위키 글을 붙여 넣으면 옛날 일까지 알고 찾기 시작해요."}</p></div>
+  <div class="tellw"><label for="tellw">${esc(x.who)}에 대해 알려 줄 것 <span>비워도 돼요</span></label><textarea class="field" id="tellw" rows="3" placeholder="아는 것을 편하게 적거나, 위키 글을 통째로 붙여 넣어요">${esc(a.say)}</textarea><p class="dim">${n ? `Claude가 이미 ${n}개를 알아요. <a class="link" href="#memo-${st.id}">보기</a>` : was ? `${streamers.find(s => s.id === was.place).name}의 방송에서 본 적이 있어요. 그때 안 것도 알고 찾기 시작해요. <button class="link" data-do="mall" data-v="${was.id}">보기</button>` : "처음 보는 streamer예요. 위키 글을 붙여 넣으면 옛날 일까지 알고 찾기 시작해요."}</p></div>
   <div class="gof"><span class="dim grow">방송 하나에 Claude 사용량이 13~28달러어치쯤 들어요. 구독이면 한도에서 빠져요.</span><button class="big" data-do="find">찾기</button></div>` : ""}</article></div>`;
 }
 
@@ -263,11 +268,14 @@ const memAct = {
     wikis[p] = { ...old, when: "방금", parts: l.map(x => old.parts.find(y => y.h === x.h && joined(y) === x.b) || part(x.h, "", x.b)) }; S.wk = null; tell("고쳤어요", undoable(() => wikis[p] = old)); },
   ffold(v) { S.fo.has(v) ? S.fo.delete(v) : S.fo.add(v); },
   fplay(v) { const [s, at] = v.split("/").map(Number); clearInterval(S.timer); S.play = null; const same = S.ft?.s === s; S.ft = { s, at: at ?? (same ? S.ft.at : 0), on: at !== undefined || !(same && S.ft.on) }; S.seek = 1; if (S.ft.on) S.timer = setInterval(() => { S.ft.at++; render(); }, 1000); },
-  find() { const x = looked(S.add.link), t = S.add.say.trim(); let s = streamers.find(s => s.name === x.who); if (!s) streamers.push(s = { id: String(streamers.length + 1), name: x.who, on: x.on }); if (t) write1(s.id, isLong(t) || t.startsWith(x.who) ? t : `${jo(x.who, "은", "는")} ${t}`); const n = sources.length + 1; sources.push({ n, who: x.who, name: x.name, length: sec(x.length), finding: "영상 받기", notes: [], cands: [] }); S.add = { link: "", say: "" }; go(`s/${n}`); },
+  find() { const x = looked(S.add.link), t = S.add.say.trim(); let s = streamers.find(s => s.name === x.who); if (!s) { const was = elsewhere(x.who)[0]; streamers.push(s = { id: String(streamers.length + 1), name: x.who, on: x.on });
+      if (was) setTimeout(() => { const made = AFTER.filter(a => !byName(s.id, a[1])).map(a => doc(s.id, ...a, null, "방금")); S.just.unshift(...made.map(d => d.id)); notify({ id: `c${s.id}`, to: `memo/${s.id}`, text: `${streamers.find(x => x.id === was.place).name}의 방송에서 안 것 ${made.length}개를 ${x.who}의 memory에도 적었어요` }); render(); }, 1200); } if (t) write1(s.id, isLong(t) || t.startsWith(x.who) ? t : `${jo(x.who, "은", "는")} ${t}`); const n = sources.length + 1; sources.push({ n, who: x.who, name: x.name, length: sec(x.length), finding: "영상 받기", notes: [], cands: [] }); S.add = { link: "", say: "" }; go(`s/${n}`); },
   nsee(v) { const n = S.notes.find(n => n.id === v); S.notes = S.notes.filter(x => x !== n); if (n.to) go(n.to); else if (n.one) { S.mo.add(n.one); go("memo/me"); } else go("memo/new"); }, nshut(v) { S.notes = S.notes.filter(n => n.id !== v); }, nundo(v) { const n = S.notes.find(n => n.id === v); byId(n.one).gone = true; S.notes = S.notes.filter(x => x !== n); tell("되돌렸어요"); },
   nback(v) { const [i, j] = v.split("/"), it = news[i].items[j], d = it.d; if (!it.off) { it.kept = shot(d); it.was ? Object.assign(d, structuredClone(it.was)) : d.gone = true; } else { d.gone = false; Object.assign(d, it.kept); } d.rev++; it.off = !it.off; },
   /* 시안에서만 */
   dbundle() { bundle(); }, done() { const d = byName("me", "먹방은 짧게 쓴다") || doc("me", "criteria", "먹방은 짧게 쓴다", "먹는 것만 나오면 뺀다", ["먹는 모습만 이어지면 뺀다.", "말이 없으면 세 번 다 dropped로 닫았다.", "#3.3"], 3, "방금"); d.gone = false; notify({ id: "one", one: d.id, text: `취향을 하나 적었어요: ${d.name}` }); },
   dclash() { const d = byName("1", "콩자반"); d.gone = false; S.mo.add(d.id); memAct.medit(d.id); if (!d.f[2].ai.includes("튀김")) d.f[2].ai += " 이제 튀김까지 달라고 한다."; d.rev++; go("memo/1"); setTimeout(() => $(`#mf-${d.id}-2`)?.scrollIntoView({ block: "center" }), 80); },
+  dlater() { const i = streamers.findIndex(s => s.name === "단무지"); if (i >= 0) { docs.filter(d => d.place === streamers[i].id).forEach(d => docs.splice(docs.indexOf(d), 1)); delete wikis[streamers[i].id]; streamers.splice(i, 1); for (let j = sources.length; j--;) if (sources[j].who === "단무지") sources.splice(j, 1); }
+    if (!byName("1", "단무지")) BEFORE.forEach(a => doc("1", ...a)); S.add = { link: LINKS.first, say: "" }; go("add"); },
   dlink(v) { S.add.link = LINKS[v]; go("add"); }, dwiki() { S.add = { link: LINKS.first, say: SAMPLE.text }; go("add"); }, dcc() { S.nocc = !S.nocc; },
 };
