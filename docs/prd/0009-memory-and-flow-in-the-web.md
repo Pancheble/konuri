@@ -140,8 +140,10 @@ agent가 하는 일
 | #233 | 설정에서 streamer memory와 editor memory를 보고 고치기 | size:l | #229, #232 | 화면을 본다 |
 | #234 | source 화면에 흐름 탭 넣기 | size:m | #229 | 화면을 본다 |
 | #235 | scene을 보다가 memory를 작은 창으로 열기 | size:m | #233, #234, #208 | 화면을 본다 |
-| #236 | 편하게 적으면 agent가 memory의 칸 채우기 | size:l | #233, #212 | 화면을 본다. 진짜 Claude Code를 돌리기 전에 묻는다 |
+| #236 | 편하게 적으면 agent가 memory의 칸 채우기 | size:l | #233, #212, #246 | 화면을 본다. 진짜 Claude Code를 돌리기 전에 묻는다 |
 | #237 | 새로 적힌 memory를 알림으로 알리기 | size:m | #233 | 화면을 본다 |
 | #238 | 채팅에서 말로 memory 고치기 | size:m | #237, #213 | 화면을 본다. 진짜 Claude Code를 돌리기 전에 묻는다 |
 | #239 | 닫은 것을 보고 취향을 저절로 배우기 | size:l | #237, #238, #209 | 화면을 본다. 진짜 Claude Code를 돌리기 전에 묻는다 |
 | #240 | 체험판에 memory와 흐름 넣기 | size:m | #235, #217 | 화면을 본다 |
+| #246 | 위키 글을 먼저 넣어도 지난 clip 읽기 | size:m | #231 | `ready-for-agent` |
+| #247 | 찾기가 끝나면 streamer를 소개하는 글 고치기 | size:m | #236 | 진짜 Claude Code를 돌리기 전에 묻는다 |

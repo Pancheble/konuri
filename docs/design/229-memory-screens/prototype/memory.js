@@ -20,7 +20,7 @@ doc("1", "thread", "떡볶이 빚", "두부가 콩자반에게 진 떡볶이 내
 doc("1", "thread", "다음 합방의 볶음밥", "셋이 진짜로 볶음밥을 만들기로 했다", ["게임에서 태운 볶음밥을 진짜로 만들기로 했다.", "소화기 담당만 정했다.", "언제 하는지, 불은 누가 끄는지"], 2, "오늘");
 doc("2", "person", "두부", "떡볶이를 사야 하는 사람", ["자주 전화를 받는 방송인", "[[콩자반]]의 사촌", "콩자반의 전화를 받자마자 끊는다.", ""], 3);
 doc("2", "person", "콩자반", "방송하는 사람. 받을 빚은 잊지 않는다", ["방송하는 사람", "본인", "사 준다는 떡볶이 말고는 안 먹는다.", ""], 3);
-doc("2", "thread", "떡볶이 빚", "두부에게 받을 떡볶이", ["가위바위보 한 판에 떡볶이를 걸었고 콩자반이 이겼다.", "두부가 전화를 끊는다.", "아직 못 받았다."], 3);
+doc("2", "thread", "떡볶이 빚", "두부에게 받을 떡볶이", ["가위바위보 한 판에 떡볶이를 걸었고 콩자반이 이겼다.", "기다리다 못해 이자라며 두부 집에 양말 서른 켤레를 보냈다. #2.14", "떡볶이는 아직 못 받았다."], 3, "오늘");
 doc("3", "term", "점장님", "새벽마다 오던 손님의 정체", ["새벽 손님이 사실 점장이었던 이야기", "편의점에서 일하던 때", "", ""], 2);
 doc("me", "criteria", "소리가 없는 scene은 뺀다", "자막만으로 웃겨야 하면 안 쓴다", ["소리가 없거나 거의 안 들리는 것은 뺀다.", "자막만으로는 심심하다.", "#2.1"], 2, "오늘");
 doc("me", "criteria", "첫마디에서 바로 시작한다", "손님 소개나 인사는 잘라 낸다", [["소개와 인사를 빼고 첫 웃긴 말에서 시작한다.", "콩자반이 나오는 scene에서 세 번 그렇게 했다."], ["보는 사람이 기다리지 않게"], "#2.3"], 2);
@@ -37,9 +37,9 @@ const wikis = {
     part("노래만 하던 2년", "처음 2년은 노래 방송만 했다. 가사를 자주 잊어서 생각나는 음식 이름으로 채워 불렀고, 그 버릇이 지금의 [[장보기 송]]이 됐다. #1.1 마이크가 꺼진 줄 모르고 한 시간을 부른 날도 있다. 오래 본 사람들은 그날을 무성 콘서트라고 부른다."),
     part("사촌과 내기", "사촌 [[콩자반]]이 가장 자주 온다. 어릴 때부터 무엇이든 내기로 정했고 거의 두부가 졌다. 석 달 전에 진 [[떡볶이 빚]]은 아직 남아 있다. [[무말랭이]]는 콩자반이 데려온 뒤로 같이 나온다.", ""),
     part("요즘", "벌칙으로 존댓말만 쓰다가 [[두부 부장님]]이라는 별명이 붙었다. #2.7 셋이 약속한 [[다음 합방의 볶음밥]]은 소화기 담당만 정했고 날짜는 없다.")] },
-  2: { when: "어제", rev: 0, parts: [
+  2: { when: "오늘", rev: 0, parts: [
     part("", "콩자반은 숲에서 방송하는 사람이고 [[두부]]의 사촌이다. 받을 빚은 절대 잊지 않는다."),
-    part("떡볶이를 받으러 다니는 중", "가위바위보 한 판으로 딴 [[떡볶이 빚]]을 아직 못 받았다. 두부에게 전화를 걸면 바로 끊긴다. #3.1")] },
+    part("떡볶이를 받으러 다니는 중", "가위바위보 한 판으로 딴 [[떡볶이 빚]]을 아직 못 받았다. 두부에게 전화를 걸면 바로 끊긴다. #3.1 기다리다 못해 이자라며 두부 집에 양말 서른 켤레를 보냈다. #2.14")] },
 };
 /* 지어낸 위키 글과, Claude가 그것을 나눠 담은 모양 */
 const SAMPLE = { text: `단무지(스트리머)
@@ -91,8 +91,9 @@ const byName = (place, name) => docs.find(d => d.place === place && d.name === n
 const shot = d => structuredClone({ name: d.name, desc: d.desc, f: d.f, when: d.when });
 const news = [
   { id: "n1", who: "1", src: 2, why: "을 찾으며", when: "오늘 14:02", seen: false, items: [["콩자반", "덧붙임"], ["무말랭이", "새로"], ["두부 부장님", "새로"], ["떡볶이 빚", "바뀜"], ["다음 합방의 볶음밥", "새로"], ["뒤늦게 이어지는 이야기", "새로"]].map(([n, how]) => ({ d: byName("1", n), how })) },
+  { id: "n1b", who: "2", src: 2, why: "에 나온 것을 보고", when: "오늘 14:02", seen: false, items: [{ d: byName("2", "떡볶이 빚"), how: "바뀜" }] },
   { id: "n2", who: "me", why: "dropped로 닫은 것을 보고", when: "어제 21:10", seen: true, items: [{ d: byName("me", "예고로 끝나는 것은 뺀다"), how: "새로" }] }];
-{ const was = (i, f) => { const it = news[0].items[i]; it.was = shot(it.d); f(it.was); }; was(0, w => w.f[2].ai = ""); was(3, w => { w.f[1].ai = "두부가 전화를 끊는다."; }); }
+{ const was = (i, f) => { const it = news[0].items[i]; it.was = shot(it.d); f(it.was); }; was(0, w => w.f[2].ai = ""); was(3, w => { w.f[1].ai = "두부가 전화를 끊는다."; }); const x = news[1].items[0]; x.was = shot(x.d); x.was.f[1].ai = "두부가 전화를 끊는다."; x.was.when = "어제"; }
 
 /* 말 */
 const jo = (w, a, b) => { const c = (w.charCodeAt(w.length - 1) - 44032) % 28; return w + (c > 0 ? a : b); };
@@ -108,10 +109,12 @@ const scenesOf = d => d.kind === "criteria" ? [] : sources.flatMap(s => s.cands)
 /* memory 하나: 펴면 칸이 보이고 그 자리에서 고친다 */
 const fieldsOf = d => d.f.map((v, i) => `<div class="mf"><h4>${FIELDS[d.kind][i]}</h4>${v.me ? `<p>${text(v.me, 1)}</p>` : ""}${v.ai ? (v.me ? `<div class="plus"><small>Claude가 덧붙였어요</small><p>${text(v.ai, 1)}</p></div>` : `<p>${text(v.ai, 1)}</p>`) : ""}${v.me || v.ai ? "" : `<p class="dim">모름</p>`}</div>`).join("");
 const byline = d => { const me = d.f.some(v => v.me), ai = d.f.some(v => v.ai); return `${me ? (ai ? "나와 Claude가 적었어요" : "내가 적었어요") : "Claude가 적었어요"} · ${d.when}`; };
+/* 다른 streamer와 같은 사람이면 합방에서 안 것이 그 streamer의 memory에도 간다 */
+const sameAs = d => d.kind === "person" && !d.apart && /^\d/.test(d.place) && streamers.find(s => s.name === d.name && s.id !== d.place);
 function docBody(d, tail = "") {
   if (S.md[d.id]) return docForm(d);
-  const sc = scenesOf(d);
-  return `${fieldsOf(d)}${sc.length ? `<div class="mf"><h4>나온 scene</h4><p class="scs">${sc.slice(0, 8).map(c => cref(c, 1)).join("")}${sc.length > 8 ? `<span class="dim">외 ${sc.length - 8}개</span>` : ""}</p></div>` : ""}
+  const sc = scenesOf(d), who = sameAs(d);
+  return `${fieldsOf(d)}${who ? `<div class="mf"><h4>같은 사람</h4><p>${who.on}에서 방송하는 <a class="link" href="#memo-${who.id}">${esc(who.name)}</a></p><button class="link apart" data-do="mapart" data-v="${d.id}">다른 사람이에요</button></div>` : ""}${sc.length ? `<div class="mf"><h4>나온 scene</h4><p class="scs">${sc.slice(0, 8).map(c => cref(c, 1)).join("")}${sc.length > 8 ? `<span class="dim">외 ${sc.length - 8}개</span>` : ""}</p></div>` : ""}
   <div class="mfoot"><span class="grow dim">${byline(d)}${d.was ? ` · <button class="link" data-do="mback" data-v="${d.id}">고친 것 되돌리기</button>` : ""}</span>${tail}<button class="ad" data-do="medit" data-v="${d.id}">고치기</button><button class="ad" data-do="mdel" data-v="${d.id}">지우기</button></div>`;
 }
 function docForm(d) {
@@ -140,11 +143,12 @@ function wiki(p) {
 /* 설정 */
 const unseen = () => news.filter(n => !n.seen);
 const newsTitle = n => `${n.who === "me" ? "editor memory" + "에" : streamers.find(s => s.id === n.who).name + "에 대해"} 새로 ${n.items.length}개`;
+const newsSum = l => l.length > 1 ? `${l.map(n => n.who === "me" ? "editor memory" : streamers.find(s => s.id === n.who).name).reduce((a, b) => `${jo(a, "과", "와")} ${b}`)}에 대해 새로 ${l.reduce((k, n) => k + n.items.length, 0)}개` : newsTitle(l[0]);
 function memo(at) {
   const wrap = x => `<div id="main"><article class="doc memo">${x}</article></div>`, p = at.a;
   if (!p) {
     const row = (href, icon, name, sub, n) => `<a class="mgo" href="#${href}">${ic(icon)}<span class="grow"><b>${name}</b><small>${sub}</small></span><span class="dim">${n}</span>${ic("fold", 14)}</a>`;
-    return wrap(`<h1>설정</h1><h2>memory</h2><p class="lead">Claude가 scene을 찾을 때 읽는 것이에요.</p>${row("memo-me", "pen", "editor memory", "내 취향. 모든 streamer에 같이 써요", `${alive("me").length}개`)}${row("memo-new", "ai", "새로 적은 것", unseen().length ? newsTitle(unseen()[0]) : "다 봤어요", unseen().length ? `<i class="dotn"></i>` : "")}
+    return wrap(`<h1>설정</h1><h2>memory</h2><p class="lead">Claude가 scene을 찾을 때 읽는 것이에요.</p>${row("memo-me", "pen", "editor memory", "내 취향. 모든 streamer에 같이 써요", `${alive("me").length}개`)}${row("memo-new", "ai", "새로 적은 것", unseen().length ? newsSum(unseen()) : "다 봤어요", unseen().length ? `<i class="dotn"></i>` : "")}
     <h2>streamer</h2>${streamers.map(s => row(`memo-${s.id}`, "user", s.name, s.on, `${alive(s.id).length}개`)).join("")}`);
   }
   if (p === "new") return wrap(`<h1>새로 적은 것</h1>${news.map((n, i) => `<section class="nw"><h2>${newsTitle(n)}<small>${n.src ? `<a class="link" href="#s-${n.src}">${esc(src(n.src).name)}</a>` : ""}${n.why} · ${n.when}</small></h2>${n.items.map((it, j) => { it.key = `${i}/${j}`; return mrow(it.d, it); }).join("")}</section>`).join("")}`);
@@ -209,7 +213,7 @@ function adding() {
 /* 알림. 하나짜리는 8초, 묶은 것은 닫거나 볼 때까지 */
 const noteBox = () => `<div id="notes" role="status">${S.notes.map(n => `<div class="note"><span>${n.text}</span><button data-do="nsee" data-v="${n.id}">보기</button>${n.one ? `<button data-do="nundo" data-v="${n.id}">되돌리기</button>` : ""}<button class="nx" data-do="nshut" data-v="${n.id}" aria-label="닫기" title="닫기">${ic("x")}</button></div>`).join("")}</div>`;
 function notify(n) { S.notes = S.notes.filter(x => x.id !== n.id).concat(n); if (n.one) { const go = () => setTimeout(() => { if (!S.notes.includes(n)) return; if ($("#notes:hover, #notes:focus-within")) return go(); S.notes = S.notes.filter(x => x !== n); $("#notes").outerHTML = noteBox(); }, 8000); go(); } }
-const bundle = () => { news[0].seen = false; notify({ id: "n1", text: `${newsTitle(news[0])}를 알았어요` }); };
+const bundle = () => { const l = news.filter(n => n.src === 2); l.forEach(n => n.seen = false); notify({ id: "n1", text: `${newsSum(l)}를 알았어요` }); };
 
 /* 긴 글을 나눠 담는 시늉. 준비해 둔 글이 아니면 제목 줄로 자르고 따옴표 안의 말을 줍는다 */
 const isLong = t => t.length > 200;
@@ -248,6 +252,7 @@ const memAct = {
   medit(v) { const d = byId(v); S.md[v] = { rev: d.rev, name: d.name, desc: d.desc, f: d.f.map(joined) }; setTimeout(() => $(`#mf-${v}-desc`)?.focus()); }, mno(v) { delete S.md[v]; },
   msave(v) { const d = byId(v), e = S.md[v]; if (e.rev !== d.rev) { e.rev = d.rev; e.clash = d.f.map((x, i) => [FIELDS[d.kind][i], joined(x), e.f[i]]).filter(([, a, b]) => a !== b).map(([k, a]) => [k, a]); return; }
     const old = d.name; delete S.md[v]; const u = change(d, d => { d.name = e.name.trim() || d.name; d.desc = e.desc.trim(); d.f = d.f.map((x, i) => joined(x) === e.f[i].trim() ? x : { me: e.f[i].trim() === "모름" ? "" : e.f[i].trim(), ai: "" }); }); if (old !== d.name && S.memo) S.memo.name = d.name; tell("고쳤어요", u); },
+  mapart(v) { const d = byId(v); d.apart = true; tell("이제 다른 사람으로 봐요", undoable(() => d.apart = false)); },
   mdel(v) { const d = byId(v); d.gone = true; S.memo = null; S.mo.delete(v); tell(`${jo(d.name, "을", "를")} 지웠어요`, undoable(() => d.gone = false)); }, mlive(v) { byId(v).gone = false; tell("되돌렸어요"); }, mback(v) { putBack(byId(v)); tell("되돌렸어요"); },
   mwrite(v) { const t = $("#mw").value.trim(); if (!t) return 1; S.mw[v] = ""; $("#mw").value = ""; write1(v, t); }, mretry(v) { startFill(S.wait.find(w => w.id == v)); if (S.nocc) tell("아직 Claude Code를 쓸 수 없어요"); }, mdrop(v) { S.wait = S.wait.filter(w => w.id != v); },
   learn() { S.learn = !S.learn; },
