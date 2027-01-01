@@ -385,6 +385,9 @@
   .rw > .wipe { margin-left: auto; }
   .cb { display: flex; align-items: center; gap: 4px; flex: none; width: 116px; height: 32px; padding: 0 8px; border: 1px solid var(--strong); border-radius: 8px; background: #fff; color: inherit; font: inherit; text-align: left; }
   .cb .cut { flex: 1; }
+  .cb .cut:has(+ .more) { flex: 0 1 auto; }
+  .cb .more { flex: none; }
+  .cb .more ~ svg { margin-left: auto; }
   .cb.join { width: 72px; }
   .cb.val { flex: 1; width: auto; min-width: 0; }
   .cb.none { color: var(--dim); }
@@ -2577,16 +2580,24 @@ function valueCell(cond, id) {
     choices(m, values.map((v) => ({ label: String(v), on: cond.value === v, pick: () => edit(() => cond.value = v, id) })), { find: true }));
   if (kind === "bool") return one([true, false]);
   if ((kind === "list" || cond.op === "in") && known) {
-    const text = () => { const v = cond.value, all = v.join(", "); return all.length > 10 && v.length > 1 ? `${v[0]} 외 ${v.length - 1}` : all || "값 고르기"; };
-    const [b, m] = cell(id, text(), "val" + (cond.value.length ? "" : " none"), (menu) => {
+    const more = el("span", { className: "more" });
+    const show = () => {  // 여럿이면 "첫 값 외 N". 좁으면 첫 값만 줄고 "외 N"은 남는다
+      const v = cond.value;
+      b.firstChild.textContent = v[0] ?? "값 고르기";
+      more.textContent = `외 ${v.length - 1}`;
+      more.hidden = v.length < 2;
+      b.classList.toggle("none", !v.length);
+    };
+    const [b, m] = cell(id, "", "val", (menu) => {
       const all = [...new Set([...known, ...cond.value])];  // 이 source에 없는 값도 골라 둔 것이면 보인다
       choices(menu, all.map((v) => ({ label: v, on: cond.value.includes(v), pick: (on) => {
         cond.value = on ? [...cond.value, v] : cond.value.filter((x) => x !== v);
-        b.firstChild.textContent = text();
-        b.classList.toggle("none", !cond.value.length);
+        show();
         change(at, "tree");
       } })), { find: true, many: true });
     });
+    b.firstChild.after(more);
+    show();
     return [b, m];
   }
   if (kind === "state") return one(known ?? []);

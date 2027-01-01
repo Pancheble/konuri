@@ -461,6 +461,50 @@ def test_condition_panel(ws: tuple[Runtime, str], page: Page) -> None:
     page.wait("at === null")
 
 
+@pytest.mark.parametrize("width", [1440, 390])
+def test_count_of_picked_values_is_not_cut(ws: tuple[Runtime, str], page: Page, width: int) -> None:
+    rt, sid = ws
+    one = "아주아주 길게 지어낸 첫 번째 묶음의 이름이라 칸에 다 안 들어감"
+    two = "이것도 아주 길게 지어낸 두 번째 묶음의 이름"
+    rt.group_candidates(sid, {one: ["b 노래"], two: ["a 벌칙", "c 게임"]})
+    rt.write_raw(sid)
+    rt.write_filter("둘", f"SELECT * FROM candidates WHERE \"group\" IN ('{one}', '{two}')")
+    page.send(
+        "Emulation.setDeviceMetricsOverride",
+        width=width,
+        height=844,
+        deviceScaleFactor=1,
+        mobile=False,
+    )
+    page.js("location.reload(); window.old = 1")
+    wait_raw(page)
+
+    def shows_count() -> None:
+        # "외 1"은 제 글이 다 보이고 화살표 앞, 칸 안에 있다. 줄어드는 것은 첫 이름이다
+        page.wait("""(() => {
+            const b = document.querySelector('#panel [data-id="0v"]');
+            const [name, more, arrow] = b?.children ?? [];
+            if (!more || more.hidden || more.textContent !== "외 1") return false;
+            const box = b.getBoundingClientRect(), m = more.getBoundingClientRect();
+            return m.width > 0 && more.scrollWidth <= more.clientWidth && m.left >= box.left
+                && m.right <= arrow.getBoundingClientRect().left
+                && arrow.getBoundingClientRect().right <= box.right
+                && name.scrollWidth > name.clientWidth;
+        })()""")
+
+    open_saved(page, "둘")
+    page.click("#pill")
+    shows_count()  # 저장해 둔 것을 열었을 때
+    page.click('#panel [data-id="0v"]')
+    page.click(".mn:popover-open .mi", two)  # 끄면 "외 N"이 없다
+    page.wait("document.querySelector('#panel [data-id=\\\"0v\\\"] .more').hidden")
+    page.click(".mn:popover-open .mi", two)  # 목록에서 켠 채로
+    shows_count()
+    page.js("document.querySelector('#panel').hidePopover()")
+    page.click("#pill")  # 창을 다시 열었을 때
+    shows_count()
+
+
 @pytest.mark.parametrize(
     "sql",
     [
