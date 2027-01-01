@@ -114,16 +114,16 @@ def main(here: Path) -> int:
         say({"type": "result", "is_error": True, "api_error_status": 429, "result": "x"})
         return 1
 
+    from local import LinkFetcher
     from test_raw import cand
     from test_runtime import FakeEngine, wait_done
 
     from konuri.contract import LineRange, SummaryNode
-    from konuri.materials import FileFetcher
     from konuri.runtime import Runtime
 
     rt = Runtime(
         Path(config[config.index("--workspace") + 1]),
-        fetchers=[FileFetcher()],
+        fetchers=[LinkFetcher(here / "소리.wav")],
         extractor=FakeEngine(count=10),
         piece_tokens=int(config[config.index("--piece-tokens") + 1]),
     )

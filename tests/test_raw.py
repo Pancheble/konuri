@@ -89,7 +89,7 @@ def test_raw_holds_everything_found(tmp_path: Path, sample: Path) -> None:
     assert got["version"] == CONTRACT_VERSION
     assert got["made_at"].endswith("+00:00")
     assert got["source"]["id"] == sid and got["source"]["streamer"] == "곰"
-    assert got["source"]["kind"] == "file" and got["source"]["duration"] == 0.5  # 소리 파일 길이
+    assert got["source"]["kind"] == "url" and got["source"]["duration"] == 0.5  # 소리 파일 길이
     assert got["counts"] == {"candidates": 4, "highlights": 3, "unknown": 1}
     assert got["broken"] == ["깨진.md"]
 

@@ -12,10 +12,12 @@ from typing import Any
 
 import pytest
 from test_filter import make
+from test_materials_url import replay
 
 from konuri.contract import Source
 from konuri.contract.plugins import Fetched, LocatedVideo, SourceFetcher
-from konuri.runtime import Runtime
+from konuri.contract.workspace import source_id
+from konuri.runtime import NOT_A_REPLAY, Runtime
 from konuri.web.conditions import columns, to_sql
 from konuri.web.server import make_server
 
@@ -25,7 +27,8 @@ URL = "https://chzzk.naver.com/video/1"
 @pytest.fixture
 def web(tmp_path: Path, sample: Path) -> Iterator[tuple[Runtime, str, int]]:
     rt, sid = make(tmp_path, sample)
-    set_source(rt, sid, kind="url", location=URL)  # 시각 링크를 보려고 플랫폼 주소로 바꾼다
+    set_source(rt, sid, location=URL)  # 시각 링크를 보려고 플랫폼 주소로 바꾼다
+    rt.fetchers = [replay()]
     server = make_server(rt, 0)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield rt, sid, server.server_address[1]
@@ -77,7 +80,6 @@ def test_page_and_sources(web: tuple[Runtime, str, int]) -> None:
                 "title": None,
                 "streamer": rt.read_source(sid).streamer,
                 "location": URL,
-                "kind": "url",
                 "raw": False,  # raw가 아직 없다
                 "duration": None,
                 "candidates": None,
@@ -171,47 +173,38 @@ def test_lines_come_only_from_the_two_files(web: tuple[Runtime, str, int]) -> No
         assert call(port, "GET", f"/api/raw?source={bad}")[0] == 400
 
 
-def test_media_gives_only_the_source_file(web: tuple[Runtime, str, int], tmp_path: Path) -> None:
+def test_old_files_and_youtube_are_hidden_but_kept(
+    web: tuple[Runtime, str, int], tmp_path: Path
+) -> None:
+    """전에 넣은 영상 파일과 유튜브는 목록에만 안 나온다. 작업 폴더의 파일은 그대로다(ADR-0027)."""
     rt, sid, port = web
-    at = f"/api/media?source={sid}"
-    assert call(port, "GET", at)[0] == 400  # 주소 source
     video = tmp_path / "가짜.mp4"
-    video.write_bytes(bytes(range(100)))
-    set_source(rt, sid, kind="file", location=str(video))
-    assert call(port, "GET", f"/api/video?source={sid}") == (200, {"kind": "video", "url": at})
-    assert read(port, at) == (200, video.read_bytes())
-    for asked, status, part in [
-        ("bytes=10-19", 206, slice(10, 20)),
-        ("bytes=90-", 206, slice(90, 100)),
-        ("bytes=-5", 206, slice(95, 100)),
-        ("bytes=90-500", 206, slice(90, 100)),
-        ("bytes=100-", 416, slice(0, 0)),
-    ]:
-        got = read(port, at, headers={"Range": asked})
-        assert got == (status, video.read_bytes()[part]), asked
-    for bad in (
-        f"{at}&path=/etc/hosts",
-        f"/api/media?source={sid}/../{sid}",
-        "/api/media?source=..",
-    ):
-        got = read(port, bad)
-        assert got[0] == 400 or got[1] == video.read_bytes()
-    assert read(port, at, headers={"Origin": "https://evil.example"})[0] == 403
-    video.unlink()
-    assert call(port, "GET", f"/api/video?source={sid}")[1]["kind"] == "none"
+    video.write_bytes(b"x")
+    old = {"file": str(video), "url": "https://www.youtube.com/watch?v=abcdefghijk"}
+    for kind, location in old.items():
+        folder = rt.workspace.source_dir(source_id(location))
+        folder.mkdir(parents=True)
+        row = {"id": folder.name, "kind": kind, "location": location, "streamer": "가짜 곰"}
+        (folder / "source.json").write_text(json.dumps(row))
+        rt.workspace.find_path(folder.name).parent.mkdir(exist_ok=True)
+        find = {"source": folder.name, "state": "done", "title": "가짜", "started_at": "1"}
+        find |= {"kind": kind, "location": location}
+        rt.workspace.find_path(folder.name).write_text(json.dumps(find))
+    before = {p: p.read_bytes() for p in rt.workspace.root.rglob("*.json")}
+    assert [s["id"] for s in call(port, "GET", "/api/sources")[1]] == [sid]
+    assert call(port, "GET", "/api/finds") == (200, [])
+    for location in old.values():
+        body = {"source": source_id(location)}
+        status, got = call(port, "POST", "/api/find/resume", body)
+        assert (status, got["error"]) == (400, NOT_A_REPLAY)
+    assert {p: p.read_bytes() for p in rt.workspace.root.rglob("*.json")} == before
+    assert len(rt.list_sources()) == 3  # MCP로는 계속 읽는다
 
 
 @pytest.mark.parametrize(
     ("location", "expected"),
     [
-        (
-            "https://www.youtube.com/watch?v=abcdefghijk&t=3",
-            "https://www.youtube.com/embed/abcdefghijk?autoplay=1&start=",
-        ),
-        (
-            "https://youtu.be/abcdefghijk",
-            "https://www.youtube.com/embed/abcdefghijk?autoplay=1&start=",
-        ),
+        ("https://www.youtube.com/watch?v=abcdefghijk&t=3", None),  # 전에 넣은 것
         (
             "https://vod.sooplive.com/player/123",
             "https://vod.sooplive.com/player/123/embed?change_second=",

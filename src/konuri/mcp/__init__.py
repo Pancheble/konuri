@@ -12,9 +12,8 @@ from mcp.server.mcpserver import Image, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
 from konuri.contract import Job, JobState, LineRange
-from konuri.materials import FileFetcher
 from konuri.materials.asr import MODELS, SpeechEngine
-from konuri.materials.url import ChzzkFetcher, SoopFetcher, UrlFetcher
+from konuri.materials.url import ChzzkFetcher, SoopFetcher
 from konuri.runtime import CAPTURE_LIMIT, PAST_CLIPS, PIECE_TOKENS, Runtime
 
 STATUS_WAIT = 60.0
@@ -469,7 +468,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     args = parser.parse_args(argv)
     runtime = Runtime(
         args.workspace,
-        fetchers=[FileFetcher(), ChzzkFetcher(), SoopFetcher(), UrlFetcher()],
+        fetchers=[ChzzkFetcher(), SoopFetcher()],
         extractor=SpeechEngine(args.engine, args.model, args.speakers),
         hints=args.hints,
         piece_tokens=args.piece_tokens,

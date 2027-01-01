@@ -89,6 +89,10 @@ from konuri.materials.capture import montage, scene_changes, write_png
 from konuri.materials.signals import LAG, NEARBY, SIGNALS, Analysis, loudness, split_pieces
 from konuri.runtime.query import query
 
+NOT_A_REPLAY = (
+    "치지직과 숲의 다시보기 링크만 넣을 수 있어요. 다른 곳에서는 chat과 후원을 가져올 수 없어요."
+)
+"""받지 않는 것을 넣었을 때의 까닭(ADR-0027). 웹과 MCP가 같은 글을 보여 준다."""
 PIECE_TOKENS = 8000
 """조각 하나에 넣는 받아쓰기 토큰 수의 기본값."""
 CAPTURE_LIMIT = 12
@@ -175,10 +179,14 @@ class Runtime:
 
     # 원고와 작업
 
-    def look(self, location: str) -> Looked:
-        """넣기 전에 살펴보기: 제목과 길이. 작업 폴더에 아무것도 쓰지 않고 내려받지 않는다.
+    def accepts(self, location: str) -> bool:
+        """넣을 수 있는 source인지. 전에 넣은 영상 파일과 유튜브를 웹의 목록에서 뺄 때도 이것으로 가른다(ADR-0027)."""
+        return any(f.can_fetch(location) for f in self.fetchers)
 
-        넣을 수 없으면(없는 파일, 영상이 아닌 주소, 로그인해야 하는 영상) 까닭을 담은 ValueError.
+    def look(self, location: str) -> Looked:
+        """넣기 전에 살펴보기: 제목, 길이, 채널. 작업 폴더에 아무것도 쓰지 않고 내려받지 않는다.
+
+        넣을 수 없으면(다시보기 링크가 아닌 것, 없는 영상, 로그인해야 하는 영상) 까닭을 담은 ValueError.
         """
         for f in self.fetchers:
             if f.can_fetch(location) and isinstance(f, SourceLooker):
@@ -186,7 +194,7 @@ class Runtime:
                     return f.look(location)
                 except Exception as e:
                     raise ValueError(str(e)) from e
-        raise ValueError(f"가져올 수 없는 원고예요(파일이 없거나 받을 수 없는 주소): {location}")
+        raise ValueError(NOT_A_REPLAY)
 
     def add_source(
         self,
@@ -201,20 +209,17 @@ class Runtime:
         captions_as_transcript를 true로 주면 받아쓰기 엔진 대신 그 자막을 받아쓰기로 쓴다(기본은 끔).
         자막이 없으면 엔진을 돌리고 작업 상태에 적는다. 이미 받아쓴 원고는 다시 쓰지 않는다.
         """
-        path = Path(location).expanduser()
-        if path.is_file():
-            source = Source("", SourceKind.FILE, str(path.resolve()), streamer)
-        else:
-            source = Source("", SourceKind.URL, location.strip(), streamer)
-        source = dataclasses.replace(
-            source,
-            id=source_id(source.location),
+        # 위의 글은 찾는 agent가 읽는 도구의 설명이라, 파일과 captions를 받지 않게 된 뒤에도 그대로 둔다(ADR-0027).
+        location = location.strip()
+        if not self.accepts(location):
+            raise ValueError(NOT_A_REPLAY)
+        source = Source(
+            source_id(location),
+            SourceKind.URL,
+            location,
+            streamer,
             captions_as_transcript=bool(captions_as_transcript),
         )
-        if not any(f.can_fetch(source.location) for f in self.fetchers):
-            raise ValueError(
-                f"가져올 수 없는 원고예요(파일이 없거나 받을 수 없는 주소): {location}"
-            )
         folder = self.workspace.source_dir(source.id)
         folder.mkdir(parents=True, exist_ok=True)
         if (folder / SOURCE_FILE).exists():
@@ -477,13 +482,11 @@ class Runtime:
         return Capture(image, times)
 
     def locate_video(self, source_id: str, start: float) -> LocatedVideo:
-        """source의 start초가 든 영상의 자리(파일 경로나 서명된 주소). 내려받지 않는다.
+        """source의 start초가 든 영상의 자리(서명된 주소). 내려받지 않는다.
 
         주소는 하루쯤 뒤에 만료되니 적어 두지 않는다. 찾지 못하면 까닭을 담은 ValueError.
         """
         source = self.read_source(source_id)
-        if source.kind is SourceKind.FILE:
-            return LocatedVideo(source.location)
         locator = next(
             (
                 f
@@ -493,10 +496,7 @@ class Runtime:
             None,
         )
         if locator is None:
-            raise ValueError(
-                "이 주소는 영상을 찾을 수 없어서 화면 캡처가 없어요. "
-                "영상 파일을 직접 받아 파일로 넘기면 캡처를 볼 수 있어요."
-            )
+            raise ValueError("이 주소는 영상을 찾을 수 없어서 화면 캡처가 없어요.")
         try:
             return locator.locate_video(source, start)
         except Exception as e:
@@ -1743,7 +1743,7 @@ class Runtime:
         """지난 클립을 받아 원고 폴더에 둔다. 받지 못했으면 파일을 두지 않고 까닭을 돌려준다."""
         source = self.read_source(source_id)
         fetcher = self._clip_source(source)
-        if source.kind is SourceKind.FILE or fetcher is None:
+        if fetcher is None:
             return "채널이 없는 원고라 지난 클립이 없어요. 이 단계는 건너뛰어요."
         try:
             clips = fetcher.past_clips(source, *self.past_clips)
@@ -1780,16 +1780,13 @@ class Runtime:
         transcript = folder / TRANSCRIPT_FILE
         audio = folder / MEDIA_DIR / AUDIO_FILE
         if not transcript.exists():
-            if self.extractor is None and not source.captions_as_transcript:
+            if self.extractor is None:
                 raise RuntimeError("받아쓰기 엔진이 끼워져 있지 않아요")
             if not audio.exists():
                 self._save_job(Job(job_id, job_id, JobState.RUNNING, "소리 뽑기"))
                 fetcher = next((f for f in self.fetchers if f.can_fetch(source.location)), None)
                 if fetcher is None:
-                    raise RuntimeError(
-                        f"원고를 가져올 수 없어요(파일이 사라졌거나 받을 수 없는 주소): "
-                        f"{source.location}. 원고 파일이 그대로 있는지 확인하고 다시 넣어 주세요."
-                    )
+                    raise RuntimeError(NOT_A_REPLAY)
                 fetched = fetcher.fetch(source, folder / MEDIA_DIR)
                 # 채팅과 플랫폼 정보는 소리를 뽑기 전에 남긴다. 소리가 있으면 가져오기를 건너뛰기 때문이다.
                 if fetched.chat is not None:
@@ -1800,9 +1797,7 @@ class Runtime:
                             for m in fetched.chat
                         ),
                     )
-                if (
-                    fetched.platform
-                ):  # 파일 원고는 알아낼 것이 없다(add_source와 같은 파일을 안 건드린다)
+                if fetched.platform:
                     # 작업 도중 add_source가 스트리머를 바꿨을 수 있어서 지금 파일을 읽어 그 위에 더한다.
                     now = _read_json(folder / SOURCE_FILE)
                     now.update(
@@ -1817,75 +1812,38 @@ class Runtime:
                         now.get("streamer") or fetched.streamer or fetched.channel_name
                     )
                     self._write_source(job_id, now)
-                if fetched.captions:
-                    _write_text(
-                        folder / CAPTIONS_FILE,
-                        "".join(
-                            json.dumps(
-                                {"start": c.start, "end": c.end, "text": c.text}, ensure_ascii=False
-                            )
-                            + "\n"
-                            for c in fetched.captions
-                        ),
-                    )
-                    now = _read_json(folder / SOURCE_FILE)
-                    self._write_source(job_id, {**now, "captions": fetched.captions_kind})
                 extract_audio(fetched.media, audio)
 
             clips = self._start_clips(job_id)  # 받아쓰기와 겹쳐 받는다
-            captions = folder / CAPTIONS_FILE
-            per_minute = _captions_per_minute(captions, audio) if captions.exists() else None
-            use_captions = (
-                source.captions_as_transcript
-                and per_minute is not None
-                and per_minute >= CAPTIONS_MIN_PER_MINUTE
-            )
-            if not source.captions_as_transcript or use_captions:
-                fallback = ""
-            elif per_minute is None:
-                fallback = "자막이 없어 받아쓰기 엔진으로 했어요"
-            else:
-                fallback = f"자막이 드물어(분당 {per_minute:.1f}줄) 받아쓰기 엔진으로 했어요"
             last = ""
 
             def progress(done: float) -> None:
                 nonlocal last
-                step = f"받아쓰기 {done:.0%}" + (f"({fallback})" if fallback else "")
+                step = f"받아쓰기 {done:.0%}"
                 if clips and clips.is_alive():
                     step += ", 지난 클립 받기"
                 if step != last:
                     last = step
                     self._save_job(Job(job_id, job_id, JobState.RUNNING, step))
 
-            notes: list[str] = [fallback] if fallback else []
-            if use_captions:
-                kind = (
-                    "사람이 올린"
-                    if _read_json(folder / SOURCE_FILE).get("captions") == "manual"
-                    else "자동"
-                )
-                notes.append(f"{kind} 자막을 받아쓰기로 썼어요")
-                with open(captions, encoding="utf-8") as f:
-                    lines = [
-                        TranscriptLine(0, r["start"], r["end"], r["text"])
-                        for r in map(json.loads, f)
-                    ]
-            else:
-                if self.extractor is None:
-                    raise RuntimeError("받아쓰기 엔진이 끼워져 있지 않아요")
-                progress(0)
-                hints = self._hints(job_id)
-                # 굳은 줄은 받아쓰는 대로 남겨, 에이전트가 끝나기 전에 앞 조각부터 읽는다(#77).
-                with open(folder / TRANSCRIPT_PARTIAL, "w", encoding="utf-8") as out:
-                    count = 0
+            notes: list[str] = []
+            if (
+                source.captions_as_transcript
+            ):  # 도구의 설명대로 알린다. 다시보기에는 captions가 없다
+                notes.append("자막이 없어 받아쓰기 엔진으로 했어요")
+            progress(0)
+            hints = self._hints(job_id)
+            # 굳은 줄은 받아쓰는 대로 남겨, 에이전트가 끝나기 전에 앞 조각부터 읽는다(#77).
+            with open(folder / TRANSCRIPT_PARTIAL, "w", encoding="utf-8") as out:
+                count = 0
 
-                    def keep(found: list[TranscriptLine]) -> None:
-                        nonlocal count
-                        out.write(_rows(found, count + 1))
-                        out.flush()
-                        count += len(found)
+                def keep(found: list[TranscriptLine]) -> None:
+                    nonlocal count
+                    out.write(_rows(found, count + 1))
+                    out.flush()
+                    count += len(found)
 
-                    lines = self.extractor.transcribe(audio, hints, progress, notes.append, keep)
+                lines = self.extractor.transcribe(audio, hints, progress, notes.append, keep)
             _write_text(transcript, _rows(lines, 1))
             (folder / TRANSCRIPT_PARTIAL).unlink(missing_ok=True)
         else:
@@ -2581,8 +2539,6 @@ _TIME_PARAMS = {
 
 def _time_link(source: Source, start: float) -> str | None:
     """원고의 그 시각으로 가는 링크. 플랫폼 주소가 아니면 None."""
-    if source.kind is not SourceKind.URL:
-        return None
     url = urlsplit(source.location)
     param = _TIME_PARAMS.get(url.hostname or "")
     if param is None:
@@ -2615,22 +2571,6 @@ def _rows(lines: Sequence[TranscriptLine], first: int) -> str:
         json.dumps(dataclasses.asdict(dataclasses.replace(x, number=n)), ensure_ascii=False) + "\n"
         for n, x in enumerate(lines, first)
     )
-
-
-CAPTIONS_MIN_PER_MINUTE = (
-    2.0  # 자막 줄 수가 분당 이보다 적으면 드문 것으로 보고 엔진으로 받아쓴다(#106)
-)
-
-
-def _captions_per_minute(captions: Path, audio: Path) -> float:
-    """자막 줄 수를 원고 길이(분, 뽑은 소리의 길이)로 나눈다."""
-    with wave.open(str(audio), "rb") as w:
-        minutes = w.getnframes() / w.getframerate() / 60
-    with open(captions, encoding="utf-8") as f:
-        lines = sum(1 for _ in f)
-    return (
-        lines / minutes if minutes > 0 else math.inf
-    )  # ponytail: 길이를 모르면 자막을 그대로 쓴다
 
 
 def _write_text(path: Path, text: str) -> None:

@@ -8,7 +8,7 @@ runtime은 editor 컴퓨터에서 돌고 materials, candidate, memory, raw, filt
     last_number           마지막으로 준 source number. 다시 쓰지 않으려고 둔다
     .lock                 source number를 붙이는 동안 잡는 잠금
     <source id>/            source마다 폴더 하나
-      source.json         source 정보(`number`, 알면 방송 제목 `title`, 주소나 파일 경로, streamer, 플랫폼 주소면 플랫폼과 채널. 주소 source의 streamer는 말해 주지 않으면 채널 이름)
+      source.json         source 정보(`number`, 알면 방송 제목 `title`, 다시보기 링크, streamer, 플랫폼과 채널. streamer는 말해 주지 않으면 채널 이름)
       job.json            작업 상태
       job.lock            작업을 돌리는 프로세스가 잡는 잠금
       media/              가져온 영상과 소리
@@ -16,7 +16,7 @@ runtime은 editor 컴퓨터에서 돌고 materials, candidate, memory, raw, filt
         audio.wav.asr.jsonl  받아쓰는 동안 덩어리마다 받아쓴 단어(끊겼다 다시 돌면 여기서 잇는다. 다 쓰면 지운다)
       transcript.jsonl    transcript 줄, 한 줄에 하나
       transcript.partial.jsonl  받아쓰는 동안 굳은 줄(번호와 내용은 끝난 transcript.jsonl과 같다. 끝나면 지운다)
-      captions.jsonl      유튜브가 영상에 붙여 둔 한국어 captions, 한 줄에 하나(`start`, `end`, `text`). 유튜브 주소 source에 captions가 있을 때만 있고, 어느 쪽인지는 `source.json`의 `captions`(`manual` 사람이 올린 것, `auto` 자동)에 남는다. source를 넣을 때 `captions_as_transcript`를 켜면 `transcript.jsonl`을 이것으로 만든다(기본은 끔). captions가 분당 2줄 미만이면(드문 captions) 쓰지 않고 엔진으로 받아쓰며, 작업 상태에 그렇다고 남긴다. 이 파일은 그대로 둔다
+      captions.jsonl      전에 넣은 유튜브 source에만 있는 한국어 captions, 한 줄에 하나(`start`, `end`, `text`). 이제 새로 만들지 않는다(ADR-0027). 있던 파일은 지우지 않고 raw가 계속 가리킨다
       chat.jsonl          chat, 한 줄에 하나(source의 재생 시각이 붙는다. chat이 없는 source는 없다)
       measures.jsonl      runtime이 30초마다 잰 숫자, 한 줄에 하나(아래 "잰 숫자". `query` 도구가 있으면 `measures` 표로 올린다)
       summary/            summary tree 마디, 마디마다 <마디 id>.json
@@ -43,14 +43,14 @@ runtime은 editor 컴퓨터에서 돌고 materials, candidate, memory, raw, filt
     <source id>.json      찾기의 상태(docs/web-find.md)
     <source id>.jsonl     마지막으로 띄운 Claude Code의 기록(stream-json). transcript와 chat의 글이 들어 있으니 밖으로 내보내지 않는다
     <source id>.err       그때의 표준 오류
-    <source id>           파일 source면 그 영상을 가리키는 심볼릭 링크
+    <source id>           전에 영상 파일을 넣었을 때 생긴 심볼릭 링크. 이제 만들지 않는다
     .lock                 찾기가 도는 동안 잡는 잠금(한 번에 하나만)
   chats/                  웹의 채팅. 받는 쪽과의 약속이 아니다
     <대화 id>.json        대화 하나(docs/web-chat.md). 방송의 글이 섞여 있으니 밖으로 내보내지 않는다
     <대화 id>.lock        답이 나오는 동안 잡는 잠금
 ```
 
-- source id는 주소나 파일 경로에서 만든다(`source_id`). 같은 source를 다시 넣으면 같은 폴더를 쓰고, 이미 뽑은 materials를 다시 쓴다.
+- source id는 넣은 링크에서 만든다(`source_id`). 같은 source를 다시 넣으면 같은 폴더를 쓰고, 이미 뽑은 materials를 다시 쓴다.
 - candidate와 memory는 마크다운이라 editor가 직접 열어 고친다. raw는 runtime이 candidate에서 만든 것이라, 남길 것은 candidate 파일에서 고친다(raw를 직접 고쳐도 다음에 만들 때 덮어쓴다).
 - 받는 쪽(raw로 무언가를 만드는 사람, 웹)은 source 폴더를 통째로 받는다(ADR-0019). raw가 가리키는 파일(`transcript.jsonl`, `chat.jsonl`, `measures.jsonl`, `clips.jsonl`, `captions.jsonl`, `media/audio.wav`, `captures/`, `candidates/`)의 모양과 줄 순서는 받는 쪽과의 약속이라, 바꾸면 `CONTRACT_VERSION`을 올리고 docs/raw.md도 고친다. 나머지 파일은 약속이 아니다.
 - 1단계에서 만든 작업 폴더에는 정리 파일(`digest.md`, `digest.seen`)과 정리 템플릿(`templates/digest.md`)이 남아 있을 수 있다. runtime은 이것들을 지우지도 읽지도 않는다(#114).

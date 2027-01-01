@@ -13,7 +13,7 @@ from konuri.contract import ChatMessage, Source, TranscriptLine
 
 @dataclass(frozen=True)
 class Fetched:
-    """가져온 원고. 채팅이 없는 사이트나 파일은 chat이 None이다."""
+    """가져온 원고. 채팅이 없는 다시보기는 chat이 None이다."""
 
     media: Path
     chat: list[ChatMessage] | None = None
@@ -25,10 +25,6 @@ class Fetched:
     channel: str | None = None
     """플랫폼 채널 id. 스트리머 메모리가 이것으로 스트리머를 알아낸다."""
     channel_name: str | None = None
-    captions: list[TranscriptLine] | None = None
-    """유튜브가 영상에 붙여 둔 한국어 자막. 없거나 못 받았으면 None. 줄 번호는 런타임이 매긴다."""
-    captions_kind: str | None = None
-    """"manual"(사람이 올린 것)이나 "auto"(자동)."""
 
 
 class SourceFetcher(Protocol):
@@ -37,7 +33,7 @@ class SourceFetcher(Protocol):
     def can_fetch(self, location: str) -> bool: ...
 
     def fetch(self, source: Source, folder: Path) -> Fetched:
-        """원고를 folder(원고 폴더의 media/)에 받는다. 막히면 이유와 대안을 담은 오류를 낸다."""
+        """원고를 folder(원고 폴더의 media/)에 받는다. 막히면 이유를 담은 오류를 낸다."""
         ...
 
 
@@ -54,7 +50,7 @@ class VideoLocator(Protocol):
     """영상 찾기. 주소 원고는 소리만 받아 두니, 화면 캡처 때 영상의 주소를 찾아 그 구간만 읽는다."""
 
     def locate_video(self, source: Source, start: float) -> LocatedVideo:
-        """원고의 start초가 든 영상을 찾는다(내려받지 않는다). 막히면 이유와 대안을 담은 오류를 낸다."""
+        """원고의 start초가 든 영상을 찾는다(내려받지 않는다). 막히면 이유를 담은 오류를 낸다."""
         ...
 
 
@@ -63,11 +59,12 @@ class Looked:
     """넣기 전에 살펴본 source. 아무것도 내려받지 않고 안다."""
 
     title: str
-    """파일이면 파일 이름."""
     duration: float | None = None
     """길이(초). 사이트가 알려 주지 않으면 None."""
     streamer: str | None = None
-    """플랫폼 주소면 채널 이름."""
+    """채널 이름."""
+    platform: str | None = None
+    """"chzzk"나 "soop"."""
 
 
 @runtime_checkable

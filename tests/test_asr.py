@@ -7,11 +7,11 @@ from typing import Any
 
 import numpy as np
 import pytest
+from local import LocalFetcher
 from test_memory import person, term
 from test_runtime import wait_done
 
 from konuri.contract import MemoryPlace, TranscriptLine
-from konuri.materials import FileFetcher
 from konuri.materials.asr import RATE, Segment, SpeechEngine, default_engine
 from konuri.runtime import Runtime
 
@@ -256,7 +256,7 @@ class Recorder:
 def test_런타임은_힌트를_켜면_스트리머_메모리의_고유명사를_넘긴다(
     tmp_path: Path, sample: Path, on: bool, expected: list[str]
 ) -> None:
-    first = Runtime(tmp_path / "ws", fetchers=[FileFetcher()], extractor=Recorder())
+    first = Runtime(tmp_path / "ws", fetchers=[LocalFetcher()], extractor=Recorder())
     sid = wait_done(first, first.add_source(str(sample), "곰").id).source_id
     first.write_memory(sid, MemoryPlace.STREAMER, term())
     first.write_memory(sid, MemoryPlace.STREAMER, person("토끼구름"))
@@ -266,7 +266,7 @@ def test_런타임은_힌트를_켜면_스트리머_메모리의_고유명사를
     again = tmp_path / "다른 원고.wav"
     again.write_bytes(sample.read_bytes())
     recorder = Recorder()
-    rt = Runtime(tmp_path / "ws", fetchers=[FileFetcher()], extractor=recorder, hints=on)
+    rt = Runtime(tmp_path / "ws", fetchers=[LocalFetcher()], extractor=recorder, hints=on)
     job = wait_done(rt, rt.add_source(str(again), "곰").id)
     assert recorder.hints == [expected]
     assert job.step == "끝: 받아쓰기 0줄, 조각 0개. 화자 분리를 못 했어요"
@@ -277,6 +277,6 @@ def test_런타임은_메모리가_없으면_힌트_없이_돈다(
     tmp_path: Path, sample: Path, streamer: str | None
 ) -> None:
     recorder = Recorder()
-    rt = Runtime(tmp_path / "ws", fetchers=[FileFetcher()], extractor=recorder, hints=True)
+    rt = Runtime(tmp_path / "ws", fetchers=[LocalFetcher()], extractor=recorder, hints=True)
     wait_done(rt, rt.add_source(str(sample), streamer).id)
     assert recorder.hints == [[]]

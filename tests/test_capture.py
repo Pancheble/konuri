@@ -9,10 +9,10 @@ from mcp.types import ImageContent, TextContent
 
 from konuri.contract import LineRange
 from konuri.contract.plugins import Fetched, LocatedVideo
-from konuri.materials import FileFetcher
 from konuri.materials.capture import scene_changes
 from konuri.mcp import build_server
 from konuri.runtime import Runtime
+from local import LocalFetcher
 from test_runtime import FakeEngine, wait_done
 
 RED, GREEN, BLUE = (255, 0, 0), (0, 255, 0), (0, 0, 255)
@@ -70,7 +70,7 @@ def test_runtime_capture_returns_one_sheet_with_times(tmp_path: Path) -> None:
     video = make_video(tmp_path / "v.mkv", [RED, GREEN, BLUE])
     # FakeEngine 줄: i번째 줄은 i*2 ~ i*2+1.5초. 줄 4~6은 6~11.5초.
     rt = Runtime(
-        tmp_path / "ws", fetchers=[FileFetcher()], extractor=FakeEngine(8), capture_limit=2
+        tmp_path / "ws", fetchers=[LocalFetcher()], extractor=FakeEngine(8), capture_limit=2
     )
     sid = wait_done(rt, rt.add_source(str(video)).id).source_id
     got = rt.capture(sid, LineRange(4, 6))
@@ -120,13 +120,13 @@ def test_url_without_video_support_says_why(tmp_path: Path, sample: Path) -> Non
 
     rt = Runtime(tmp_path / "ws", fetchers=[Plain()], extractor=FakeEngine())
     sid = wait_done(rt, rt.add_source("https://example.com/v").id).source_id
-    with pytest.raises(ValueError, match="파일로 넘기면"):
+    with pytest.raises(ValueError, match="화면 캡처"):
         rt.capture(sid, LineRange(1, 2))
 
 
 def test_mcp_capture_returns_image_and_times(tmp_path: Path) -> None:
     video = make_video(tmp_path / "v.mkv", [RED, GREEN, BLUE])
-    rt = Runtime(tmp_path / "ws", fetchers=[FileFetcher()], extractor=FakeEngine(8))
+    rt = Runtime(tmp_path / "ws", fetchers=[LocalFetcher()], extractor=FakeEngine(8))
     sid = wait_done(rt, rt.add_source(str(video)).id).source_id
 
     async def go() -> None:
