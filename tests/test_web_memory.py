@@ -414,3 +414,31 @@ def test_notice_on_screen(ws: tuple[Runtime, str], page: Page) -> None:
     page.click('[aria-label="떡볶이 빚 다시 적기"]')
     page.has("#toast", "다시 적었어요")
     assert rt.see_memory(STREAMER, KEY, "떡볶이 빚")
+
+
+def test_notice_undo_keeps_what_the_editor_wrote(ws: tuple[Runtime, str], port: int) -> None:
+    rt, sid = ws  # agent가 적은 콩에 editor가 고치고 agent가 덧붙인다
+    first = rt.memory_changes(STREAMER, KEY)
+    first = next(c for c in first if c["name"] == "콩")
+    d = one(place(port), "콩")
+    mine = d["body"].replace("말싸움", "내가 고친 글")
+    body = {k: d[k] for k in ("stem", "name", "kind", "description")}
+    call(port, "POST", "/api/memory", {**body, "body": mine, "key": KEY, "was": d["version"]})
+    rt.read_memory(sid, STREAMER, "콩")
+    more = mine.replace("내가 고친 글", "내가 고친 글\n덧붙인 말")
+    rt.write_memory(sid, STREAMER, person("콩", more))
+
+    row = next(r for b in notices(port)["batches"] for r in b["rows"] if r["name"] == "콩")
+    assert row["state"] == "can" and row["kind"] == "덧붙임"
+    q = {"key": KEY, "stem": "콩", "change": row["change"], "since": row["since"]}
+    # 예전 것부터 되돌리라고 해도 editor의 글을 넘어가지 않는다
+    assert call(port, "POST", "/api/memory/undo", {**q, "since": first["id"]})[0] == 409
+    assert call(port, "POST", "/api/memory/undo", q)[0] == 200
+    seen = rt.see_memory(STREAMER, KEY, "콩")
+    assert "내가 고친 글" in seen["body"] and "덧붙인 말" not in seen["body"]
+    assert "내가 고친 글" in seen["mine"]["## 같이 나오면 뭐가 웃긴가"]
+    row = next(r for b in notices(port)["batches"] for r in b["rows"] if r["name"] == "콩")
+    assert row["state"] == "undone"
+    q = {"key": KEY, "stem": "콩", "change": row["redo"]}
+    assert call(port, "POST", "/api/memory/undo", q)[0] == 200
+    assert "덧붙인 말" in rt.see_memory(STREAMER, KEY, "콩")["body"]

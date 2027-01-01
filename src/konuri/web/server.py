@@ -597,7 +597,11 @@ def _batches(rt: Runtime, finds: list[dict[str, Any]]) -> list[dict[str, Any]]:
             docs: dict[str, list[dict[str, Any]]] = {}
             for c in group:
                 docs.setdefault(c["name"], []).append(c)
-            rows = [_row(mine, latest[stem]) for stem, mine in docs.items() if mine[-1]["after"]]
+            rows = [
+                _row(_since_editor(mine, changes), latest[stem])
+                for stem, mine in docs.items()
+                if mine[-1]["after"]
+            ]
             if not rows:  # 합치면서 지운 것만 있다
                 continue
             start = _when(group[0]["at"])
@@ -620,6 +624,16 @@ def _batches(rt: Runtime, finds: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 }
             )
     return sorted(out, key=lambda b: _when(b["at"]), reverse=True)
+
+
+def _since_editor(
+    mine: list[dict[str, Any]], changes: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """그 문서를 editor가 마지막으로 고친 뒤의 것만. 되돌리기가 editor의 글을 넘어가지 않는다."""
+    log = [c for c in changes if c["name"] == mine[-1]["name"]]
+    last = log.index(mine[-1])
+    edited = max((i for i in range(last) if log[i]["by"] == "editor"), default=-1)
+    return [c for c in mine if log.index(c) > edited]
 
 
 def _row(changes: list[dict[str, Any]], latest: dict[str, Any]) -> dict[str, Any]:

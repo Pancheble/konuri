@@ -1598,7 +1598,8 @@ class Runtime:
         """바뀐 것 하나를 되돌린다(change는 기록의 id). 되돌린 것도 기록이라 다시 되돌릴 수 있다.
 
         그 뒤에 또 바뀌었으면 덮어쓰지 않고 MemoryChanged로 알린다. 이름을 고친 것이면 옛 이름으로 돌아간다.
-        since를 주면 그 기록부터 change까지를 한꺼번에 되돌린다(찾기 하나가 여러 번 고친 문서).
+        since를 주면 그 기록부터 change까지를 한꺼번에 되돌린다(찾기 하나가 여러 번 고친 문서). 그 사이에
+        editor의 기록이 있으면 MemoryChanged로 알린다.
         """
         _undo(self._spot(place, key) / f"{file_name(name)}.md", change, since)
 
@@ -2993,7 +2994,14 @@ def _undo(path: Path, change: str, since: str | None = None) -> None:
             with _recorded(path, None, "editor", {}, undo=change, to=old.stem):
                 path.unlink()
             return
-        at = next((i for i, e in enumerate(log) if e["id"] == since), len(log) - 1)
+        at = len(log) - 1
+        if since is not None:
+            at = next((i for i, e in enumerate(log) if e["id"] == since), -1)
+            if at < 0:
+                raise ValueError("없는 기록이에요")
+            # editor의 글을 넘어서는 한꺼번에 되돌리지 않는다
+            if any(e["by"] == "editor" for e in log[at:]):
+                raise MemoryChanged
         text: str | None = log[at - 1]["text"] if at else None
         with _recorded(path, text, "editor", _mine(log[:at]), undo=change):
             if text is None:
