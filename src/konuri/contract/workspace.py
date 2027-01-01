@@ -10,6 +10,7 @@
   filters/<이름>.sql      filter(SELECT 문 하나, ADR-0021)
   find/<원고 id>.json     웹에서 시킨 찾기의 상태(ADR-0023)
   chats/<대화 id>.json    웹의 채팅에서 한 대화
+  pages/<이름>.md         editor가 쓰는 page. 아래 page는 pages/<이름>/<아래 이름>.md
 """
 
 import hashlib
@@ -58,6 +59,10 @@ FIND_DIR = "find"
 """작업 폴더 안의 웹에서 시킨 찾기(ADR-0023). 받는 쪽과의 약속이 아니다."""
 CHATS_DIR = "chats"
 """작업 폴더 안의 웹 채팅, 대화마다 <대화 id>.json 하나. 받는 쪽과의 약속이 아니다."""
+PAGES_DIR = "pages"
+"""작업 폴더 안의 page, page마다 <이름>.md 하나. 아래 page는 같은 이름의 폴더에 있다. 받는 쪽과의 약속이 아니다."""
+TRASH_DIR = ".trash"
+"""pages/ 안의 지운 page. 되돌리려고 둔다."""
 CLAIMS_DIR = "claims"
 """원고 폴더 안의 맡은 조각, 조각마다 <조각 번호> 하나(안에 맡은 에이전트의 이름). 나눠 읽을 때만 생긴다."""
 COMMENTS_FILE = "comments.jsonl"
@@ -122,6 +127,16 @@ class Workspace:
             raise ValueError("없는 대화예요")
         return self.root / CHATS_DIR / f"{chat_id}.json"
 
+    def page_path(self, page: str) -> Path:
+        """page의 파일. page는 이름들을 위에서부터 /로 이은 자리다("영상 하나/자막")."""
+        folder = self.root / PAGES_DIR
+        path = folder.joinpath(*map(_page_name, page.split("/")))
+        path = path.with_name(f"{path.name}.md")
+        # pages/ 폴더 자체는 다른 곳을 가리켜도 되지만, 그 안의 심볼릭 링크로 밖에 닿지는 못한다
+        if path.resolve() != folder.resolve() / path.relative_to(folder):
+            raise ValueError(f"작업 폴더 밖을 가리키는 page예요: {page!r}")
+        return path
+
     def filtered_path(self, source_id: str, name: str) -> Path:
         return self.source_dir(source_id) / FILTERED_DIR / f"{_filter_name(name)}.json"
 
@@ -130,6 +145,13 @@ def _filter_name(name: str) -> str:
     # filter 이름은 파일 이름이 된다. 남이 준 filter도 받으니 바꿔 쓰지 않고 막는다.
     if any(x in name for x in ("/", "\\", "..")):
         raise ValueError(f"filter 이름에 /, \\, ..는 쓸 수 없어요: {name!r}")
+    return _safe_name(name)
+
+
+def _page_name(name: str) -> str:
+    # 점으로 시작하는 것은 잠금과 지운 page의 자리다.
+    if name.startswith(".") or any(c < " " or c == "\x7f" for c in name):
+        raise ValueError(f"page 이름으로 쓸 수 없어요: {name!r}")
     return _safe_name(name)
 
 

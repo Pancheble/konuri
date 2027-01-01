@@ -78,11 +78,13 @@ from konuri.contract.workspace import (
     MEASURES_FILE,
     MEDIA_DIR,
     MEMORY_DIR,
+    PAGES_DIR,
     PAST_CLIPS_FILE,
     RAW_FILE,
     SOURCE_FILE,
     TRANSCRIPT_FILE,
     TRANSCRIPT_PARTIAL,
+    TRASH_DIR,
     WRITE_LOCK,
     Workspace,
     file_name,
@@ -113,6 +115,18 @@ READY_MARGIN = NEARBY
 """
 PIECE_WAIT = 300.0
 """read_piece가 준비되지 않은 조각을 기다리는 가장 긴 시간(초). 넘으면 다시 부르라고 알려 준다."""
+
+
+class PageChanged(ValueError):
+    """화면이 마지막으로 본 뒤에 page가 다른 곳에서 바뀌었다. 덮어쓰지 않는다. md는 지금의 글이고, 없어졌으면 None이다."""
+
+    def __init__(self, md: str | None, v: str) -> None:
+        super().__init__(
+            "이 page가 다른 곳에서 바뀌었어요"
+            if md is not None
+            else "이 page가 다른 곳에서 없어졌어요"
+        )
+        self.md, self.v = md, v
 
 
 class _ClipsFetch(threading.Thread):
@@ -1006,6 +1020,124 @@ class Runtime:
         """작업 폴더의 source 전부(id순)."""
         paths = sorted(self.workspace.sources_dir().glob(f"*/{SOURCE_FILE}"))
         return [_source(_read_json(p)) for p in paths]
+
+    # page(ADR-0026): editor가 쓰는 마크다운. agent가 받는 도구에는 없다. page는 "위 page/아래 page"처럼 적은 자리다.
+
+    def list_pages(self) -> list[str]:
+        """page 전부의 자리. 위 page 바로 뒤에 그 아래 page가 온다(가나다순)."""
+        root = self.workspace.root / PAGES_DIR
+        found: set[tuple[str, ...]] = set()
+        for folder, dirs, names in os.walk(root):
+            dirs[:] = [d for d in dirs if not d.startswith(".")]
+            above = Path(folder).relative_to(root).parts
+            for name in names:
+                if name.startswith(".") or not name.endswith(".md"):
+                    continue
+                parts = (*above, name.removesuffix(".md"))
+                with contextlib.suppress(
+                    ValueError
+                ):  # 손으로 넣은 파일의 이름이 page 이름이 못 되면 뺀다
+                    self.workspace.page_path("/".join(parts))
+                    # 위 page의 파일이 없어도(손으로 지웠다) 아래 page에 닿게 한다
+                    found.update(parts[:i] for i in range(1, len(parts) + 1))
+        return ["/".join(p) for p in sorted(found)]
+
+    def read_page(self, page: str) -> tuple[str, str]:
+        """page의 글과, 그 글을 알아보는 표시(write_page의 seen)."""
+        path = self.workspace.page_path(page)
+        if (data := _bytes_or_none(path)) is not None:
+            return data.decode(), _page_mark(data)
+        if not path.with_suffix("").is_dir():
+            raise ValueError(f"없는 page예요: {page}")
+        return "", _page_mark(None)  # 아래 page만 남았다
+
+    def write_page(self, page: str, md: str, seen: str) -> str:
+        """page의 글을 통째로 쓴다. 파일이 seen(마지막으로 본 표시)과 다르면 쓰지 않고 PageChanged를 낸다."""
+        path = self.workspace.page_path(page)
+        with self._pages_locked():
+            data = _bytes_or_none(path)
+            if _page_mark(data) != seen:
+                raise PageChanged(None if data is None else data.decode(), _page_mark(data))
+            path.parent.mkdir(parents=True, exist_ok=True)
+            _write_text(path, md)
+        return _page_mark(md.encode())
+
+    def add_page(self, under: str | None = None) -> str:
+        """빈 page를 만든다. under를 주면 그 아래에 둔다. 이름은 "제목 없음"이고 있으면 뒤에 숫자가 붙는다."""
+        with self._pages_locked():
+            if under is not None:
+                self._check_page(under)
+            page = self._free_page(under, "제목 없음")
+            path = self.workspace.page_path(page)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            _write_text(path, "")
+        return page
+
+    def rename_page(self, page: str, name: str) -> str:
+        """page의 이름을 바꾼다. 아래 page도 따라간다. 같은 자리에 그 이름이 있으면 바꾸지 않는다."""
+        with self._pages_locked():
+            path = self._check_page(page)
+            name = name.strip().removesuffix(
+                ".md"
+            )  # "가.md"의 폴더와 "가"의 파일은 이름이 같아진다
+            if (
+                len(name.encode()) > 200
+            ):  # 쓰는 동안 뒤에 붙는 글자(.part)까지 파일 이름에 들어가야 한다
+                raise ValueError("page 이름이 너무 길어요")
+            new = "/".join([*page.split("/")[:-1], file_name(name)])
+            to = self.workspace.page_path(new)
+            for a, b in ((path, to), (path.with_suffix(""), to.with_suffix(""))):
+                if b.exists() and not (a.exists() and b.samefile(a)):  # 대소문자만 바꾸는 것은 된다
+                    raise ValueError(f"이미 있는 page 이름이에요: {name}")
+            _move_page(path, to)
+        return new
+
+    def delete_page(self, page: str) -> str:
+        """page와 그 아래 page를 pages/.trash/로 옮긴다. 돌려주는 것을 restore_page에 주면 되돌린다."""
+        with self._pages_locked():
+            path = self._check_page(page)
+            gone = uuid.uuid4().hex
+            folder = self.workspace.root / PAGES_DIR / TRASH_DIR / gone
+            folder.mkdir(parents=True)
+            _write_text(folder / "where", page)
+            _move_page(path, folder / "page.md")
+            with contextlib.suppress(OSError):  # 비었을 때만 지워진다
+                path.parent.rmdir()
+        return gone
+
+    def restore_page(self, gone: str) -> str:
+        """지운 page를 있던 자리로 되돌린다. 그사이 같은 이름이 생겼으면 뒤에 숫자를 붙이고, 위 page가 없어졌으면 맨 위에 둔다."""
+        if not re.fullmatch(r"[0-9a-f]{32}", gone):
+            raise ValueError("되돌릴 page가 없어요")
+        folder = self.workspace.root / PAGES_DIR / TRASH_DIR / gone
+        with self._pages_locked():
+            if not (folder / "where").is_file():
+                raise ValueError("되돌릴 page가 없어요")
+            above, _, name = (folder / "where").read_text(encoding="utf-8").rpartition("/")
+            page = self._free_page(above if above in self.list_pages() else None, name)
+            path = self.workspace.page_path(page)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            _move_page(folder / "page.md", path)
+            (folder / "where").unlink()
+            folder.rmdir()
+        return page
+
+    def _check_page(self, page: str) -> Path:
+        path = self.workspace.page_path(page)
+        if page not in self.list_pages():
+            raise ValueError(f"없는 page예요: {page}")
+        return path
+
+    def _free_page(self, under: str | None, name: str) -> str:
+        for i in range(1, 10_000):
+            page = "/".join([*([under] if under else []), name if i == 1 else f"{name} {i}"])
+            path = self.workspace.page_path(page)
+            if not path.exists() and not path.with_suffix("").exists():
+                return page
+        raise ValueError(f"같은 이름의 page가 너무 많아요: {name}")
+
+    def _pages_locked(self) -> contextlib.AbstractContextManager[None]:
+        return _locked(self.workspace.root / PAGES_DIR)
 
     # number(ADR-0026)와 방송 제목. agent가 받는 도구와 타입에는 나오지 않는다. 파일과 raw, filter에만 있다.
 
@@ -2875,6 +3007,21 @@ def _read_comments(path: Path) -> list[dict[str, Any]]:
     text = path.read_text(encoding="utf-8") if path.exists() else ""
     # 글 안의 U+2028에서 끊기지 않게 splitlines를 쓰지 않는다.
     return [json.loads(line) for line in text.split("\n") if line]
+
+
+def _bytes_or_none(path: Path) -> bytes | None:
+    return path.read_bytes() if path.is_file() else None
+
+
+def _page_mark(data: bytes | None) -> str:
+    return "" if data is None else hashlib.sha256(data).hexdigest()
+
+
+def _move_page(path: Path, to: Path) -> None:
+    """page의 파일과 아래 page의 폴더를 함께 옮긴다. 사이에 꺼져도 둘 다 어딘가에 남는다."""
+    for a, b in ((path.with_suffix(""), to.with_suffix("")), (path, to)):
+        if a.exists():
+            a.rename(b)
 
 
 def _now() -> str:
