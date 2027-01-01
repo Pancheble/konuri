@@ -7,6 +7,7 @@
 
 import argparse
 import json
+import re
 import threading
 import webbrowser
 from collections.abc import Callable, Sequence
@@ -16,9 +17,18 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
-from konuri.contract.workspace import CHAT_FILE, RAW_FILE, TRANSCRIPT_FILE, TRANSCRIPT_PARTIAL
+from konuri.contract import MemoryDoc, MemoryKind, MemoryPlace, Source
+from konuri.contract.workspace import (
+    ABOUT_FILE,
+    CHAT_FILE,
+    MEMORY_DIR,
+    RAW_FILE,
+    TRANSCRIPT_FILE,
+    TRANSCRIPT_PARTIAL,
+    file_name,
+)
 from konuri.materials.url import ChzzkFetcher, SoopFetcher
-from konuri.runtime import PageChanged, Runtime
+from konuri.runtime import MemoryChanged, PageChanged, Runtime
 from konuri.web.chat import Chats
 from konuri.web.claude import Refused, ready
 from konuri.web.conditions import columns, from_sql, to_sql
@@ -109,6 +119,8 @@ def make_server(runtime: Runtime, port: int = PORT) -> Server:
                 self._send(409, {"error": str(e), "sql": e.sql})
             except PageChanged as e:
                 self._send(409, {"error": str(e), "md": e.md, "v": e.v})
+            except MemoryChanged as e:
+                self._send(409, {"error": str(e), "code": "memory_changed"})
             except Refused as e:
                 self._send(409, {"error": str(e), "code": e.code})
             except ConnectionError:  # 받던 창이 닫혔다
@@ -359,6 +371,182 @@ def _restore_page(rt: Runtime, q: dict[str, Any]) -> dict[str, Any]:
     return {"page": rt.restore_page(q["gone"])}
 
 
+# 설정의 streamer memory와 editor memory(ADR-0028, #233). key는 streamer 폴더의 이름이고 editor memory면 "editor"다.
+
+EDITOR = "editor"
+
+
+def _streamers(rt: Runtime) -> dict[str, list[Source]]:
+    """넣은 적이 있는 streamer의 폴더 이름과 그 source들. 채널을 아직 모르는 source는 뺀다."""
+    out: dict[str, list[Source]] = {}
+    for s in sorted(rt.list_sources(), key=lambda s: rt.label_source(s.id)[0]):
+        if s.platform and s.channel and rt.accepts(s.location):
+            out.setdefault(rt.workspace.streamer_dir(s.platform, s.channel).name, []).append(s)
+    return out
+
+
+def _spot(rt: Runtime, key: str) -> tuple[MemoryPlace, str, Path]:
+    """화면의 key가 가리키는 자리: runtime에 줄 place와 key, 문서가 있는 폴더."""
+    if key == EDITOR:
+        return MemoryPlace.EDITOR, "", rt.workspace.editor_memory_dir()
+    if key not in _streamers(rt):
+        raise ValueError("없는 streamer예요")
+    return MemoryPlace.STREAMER, key, rt.workspace.streamer_folder(key) / MEMORY_DIR
+
+
+def _memories(rt: Runtime, _: dict[str, Any]) -> dict[str, Any]:
+    """설정의 첫 화면: 자리마다 문서의 수. 이름은 나중에 넣은 source의 것이다."""
+
+    def count(key: str) -> int:
+        return len(list(_spot(rt, key)[2].glob("*.md")))
+
+    return {
+        "editor": count(EDITOR),
+        "streamers": [
+            {"key": key, "name": _name(all_), "platform": all_[-1].platform, "count": count(key)}
+            for key, all_ in _streamers(rt).items()
+        ],
+    }
+
+
+def _name(sources: list[Source]) -> str:
+    return next((s.streamer for s in reversed(sources) if s.streamer), "이름 모름")
+
+
+def _memory(rt: Runtime, q: dict[str, Any]) -> dict[str, Any]:
+    """한 자리의 문서 전부와 지운 것, 이름을 고친 것(옛 이름에서 새 이름으로), streamer면 소개하는 글."""
+    place, key, folder = _spot(rt, q["key"])
+    docs: list[dict[str, Any]] = []
+    broken: list[str] = []
+    for path in sorted(folder.glob("*.md")):
+        try:
+            seen = rt.see_memory(place, key, path.stem)
+        except ValueError:  # 직접 고치다 머리가 깨진 문서 하나 때문에 나머지를 못 보면 안 된다
+            broken.append(path.stem)
+            continue
+        docs.append({"stem": path.stem, **_shown(seen, path)})
+    last = {c["name"]: c for c in rt.memory_changes(place, key)}
+    here = {d["stem"] for d in docs} | set(broken)
+    moved = {n: c["to"] for n, c in last.items() if "to" in c and n not in here}
+    gone = [
+        {"stem": n, "id": c["id"], "at": c["at"], **_head_of(c["before"] or "", n)}
+        for n, c in last.items()
+        if c["after"] is None and c["by"] == "editor" and c["can_undo"]
+    ]
+    streamers = _streamers(rt)
+    sources = streamers[key] if key else rt.list_sources()
+    _add_scenes(rt, docs, moved, sources)
+    about = rt.see_about(key) if key else None
+    return {
+        "name": _name(sources) if key else "editor memory",
+        "platform": sources[-1].platform if key else None,
+        "docs": docs,
+        "broken": broken,
+        "moved": moved,
+        "gone": sorted(gone, key=lambda g: g["at"], reverse=True),
+        "about": about and _shown(about, folder.parent / ABOUT_FILE),
+    }
+
+
+def _shown(seen: dict[str, Any], path: Path) -> dict[str, Any]:
+    """화면에 줄 글. 기록은 마지막 것만 주고, 그것이 editor가 고친 것이면 되돌릴 수 있게 undo에 id를 준다."""
+    changes = seen.pop("changes")
+    last = changes[-1] if changes else None
+    fixed = last and last["by"] == "editor" and "undo" not in last
+    return {
+        **seen,
+        "at": last["at"] if last else path.stat().st_mtime * 1000,
+        "by": last["by"] if last else None,
+        "change": last["id"] if last else None,
+        "undo": last["id"] if last and fixed and (last["before"] or "from" in last) else None,
+    }
+
+
+def _head_of(text: str, stem: str) -> dict[str, str]:
+    """지운 문서의 이름과 한 줄 설명. 머리가 깨졌으면 파일 이름을 쓴다."""
+    found = dict(re.findall(r"^(name|description): ?(.*)$", text.split("\n---", 1)[0], re.M))
+    return {"name": found.get("name", stem), "description": found.get("description", "")}
+
+
+def _add_scenes(
+    rt: Runtime, docs: list[dict[str, Any]], moved: dict[str, str], sources: list[Source]
+) -> None:
+    """문서마다 그 말이 나온 scene: 나오는 사람, group, 글 속의 `[[이름]]`이 그 문서인 candidate.
+
+    이름을 고친 문서는 옛 이름으로도 찾는다. criteria는 말이 아니라 취향이라 찾지 않는다.
+    """
+    scenes: dict[str, list[dict[str, Any]]] = {d["stem"]: [] for d in docs}
+    for s in sources:
+        path = rt.workspace.source_dir(s.id) / RAW_FILE
+        if not path.exists() or not rt.accepts(s.location):
+            continue
+        number = rt.label_source(s.id)[0]
+        for c in json.loads(path.read_bytes())["candidates"]:
+            if c.get("number") is None:
+                continue
+            text = "\n".join(c.get("sections", {}).values())
+            names = {
+                *c.get("people", []),
+                c.get("group"),
+                *re.findall(r"\[\[([^\[\]\n]+)\]\]", text),
+            }
+            for stem in {_now_at(n, scenes, moved) for n in names if n and n.strip()}:
+                if stem:
+                    scenes[stem].append(
+                        {"source": number, "number": c["number"], "used": c.get("used")}
+                    )
+    for d in docs:
+        found = [] if d["kind"] == MemoryKind.CRITERIA else scenes[d["stem"]]
+        d["scenes"] = sorted(found, key=lambda x: (x["source"], x["number"]))
+
+
+def _now_at(name: str, here: dict[str, Any], moved: dict[str, str]) -> str | None:
+    """이름이 가리키는 문서. 이름을 고쳤으면 새 이름을 따라간다."""
+    try:
+        stem = file_name(name.strip())
+    except ValueError:
+        return None
+    for _ in range(len(moved) + 1):
+        if stem in here or stem not in moved:
+            break
+        stem = moved[stem]
+    return stem if stem in here else None
+
+
+def _edit_memory(rt: Runtime, q: dict[str, Any]) -> dict[str, Any]:
+    """고친 뒤의 그 자리 전부를 준다. stem은 고친 문서의 지금 파일 이름이다."""
+    place, key, _ = _spot(rt, q["key"])
+    doc = MemoryDoc(q["name"], MemoryKind(q["kind"]), q["description"], q["body"])
+    rt.edit_memory(place, key, q.get("stem"), doc, q.get("was"))
+    got, stem = _memory(rt, q), file_name(doc.name)
+    # 대소문자만 고치면 디스크에 따라 파일 이름이 그대로다
+    return {"stem": stem if any(d["stem"] == stem for d in got["docs"]) else q.get("stem"), **got}
+
+
+def _remove_memory(rt: Runtime, q: dict[str, Any]) -> dict[str, Any]:
+    place, key, _ = _spot(rt, q["key"])
+    rt.remove_memory(place, key, q["stem"], q["was"])
+    return _memory(rt, q)
+
+
+def _undo_memory(rt: Runtime, q: dict[str, Any]) -> dict[str, Any]:
+    place, key, _ = _spot(rt, q["key"])
+    rt.undo_memory(place, key, q["stem"], q["change"])
+    return _memory(rt, q)
+
+
+def _write_about(rt: Runtime, q: dict[str, Any]) -> dict[str, Any]:
+    _, key, _ = _spot(rt, q["key"])
+    rt.write_about(key, q["text"], q.get("was"))
+    return _memory(rt, q)
+
+
+def _undo_about(rt: Runtime, q: dict[str, Any]) -> dict[str, Any]:
+    _, key, _ = _spot(rt, q["key"])
+    rt.undo_about(key, q["change"])
+    return _memory(rt, q)
+
+
 ROUTES = {
     ("GET", "/api/sources"): _sources,
     ("GET", "/api/filters"): _filters,
@@ -379,6 +567,13 @@ ROUTES = {
     ("POST", "/api/page/rename"): _rename_page,
     ("POST", "/api/page/delete"): _delete_page,
     ("POST", "/api/page/restore"): _restore_page,
+    ("GET", "/api/memories"): _memories,
+    ("GET", "/api/memory"): _memory,
+    ("POST", "/api/memory"): _edit_memory,
+    ("POST", "/api/memory/remove"): _remove_memory,
+    ("POST", "/api/memory/undo"): _undo_memory,
+    ("POST", "/api/about"): _write_about,
+    ("POST", "/api/about/undo"): _undo_about,
     ("GET", "/api/raw"): _raw,
     ("GET", "/api/lines"): _lines,
     ("GET", "/api/video"): _video,

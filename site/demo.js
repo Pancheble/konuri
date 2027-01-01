@@ -54,6 +54,7 @@ window.fetch = async (path, init = {}) => {
 
 document.head.append(Object.assign(document.createElement("style"), { textContent: `
   #fab, #askfilter { display: none; }  /* 채팅은 editor의 Claude Code가 있어야 한다 */
+  .sfoot { display: none; }  /* 설정의 memory는 아직 싣지 않았다(#240) */
   #demowait { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); padding: 8px 16px; border-radius: 16px; background: var(--ink); color: #fff; z-index: 9; }
   #demoask { max-width: 360px; padding: 24px; border: 0; border-radius: 16px; box-shadow: 0 12px 40px rgba(0,0,0,.18); }
   #demoask::backdrop { background: rgba(0,0,0,.2); }

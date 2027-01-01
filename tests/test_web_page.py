@@ -321,7 +321,7 @@ def test_sidebar(ws: tuple[Runtime, str], page: Page, tmp_path: Path) -> None:
     page.has("#sources [aria-current]", "#1")
     page.has("#title", "양말 켤레 온 날")
     page.type("#seek", "다른")
-    page.wait("document.querySelectorAll('.si').length === 1")
+    page.wait("document.querySelectorAll('#sources .si').length === 1")
     page.click(".si", "다른 영상")
     page.has("#title", "다른 영상")
     page.has("#number", f"#{rt.label_source(other.source_id)[0]}")

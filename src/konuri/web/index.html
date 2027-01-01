@@ -71,6 +71,7 @@
   .pi .ch[aria-expanded="true"] svg { transform: rotate(90deg); }
   .pi .ic { margin-left: auto; }
   .pi .mn { font-weight: 400; }
+  .sfoot { flex: none; padding: 8px; border-top: 1px solid var(--line); }
   #unfold { width: 0; margin-right: -4px; opacity: 0; visibility: hidden; overflow: hidden; transition: width .2s ease, opacity .2s ease; }
   .noside #unfold { width: 32px; margin-right: 0; opacity: 1; visibility: visible; }
   #shade { display: none; position: absolute; inset: 0; z-index: 2; background: rgba(0, 0, 0, .25); transition: opacity .2s ease, visibility 0s; }
@@ -318,6 +319,64 @@
   #toast { position: fixed; left: 50%; bottom: 24px; z-index: 5; display: flex; align-items: center; gap: 16px; width: max-content; max-width: calc(100vw - 32px); min-height: 40px; padding: 4px 16px; border-radius: 12px; background: #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, .07), 0 12px 32px rgba(0, 0, 0, .12); transform: translateX(-50%); overflow-wrap: anywhere; }
   #toast .link { flex: none; min-height: 32px; }
 
+  /* 설정: streamer memory와 editor memory, 소개하는 글 */
+  .setting header { border-color: transparent; }
+  .setting :is(.crumb:not(#setcrumb), .take, #tabs) { display: none; }
+  #setcrumb { gap: 8px; font-size: 14px; }
+  #setcrumb a { color: var(--dim); text-decoration: none; }
+  #setcrumb a:hover { color: var(--ink); }
+  #setup { display: block; overflow: auto; word-break: keep-all; }
+  #setup > article { width: 100%; max-width: 780px; margin: 0 auto; padding: 16px 32px 100px; overflow-wrap: anywhere; }
+  #setup h1 { display: flex; align-items: baseline; gap: 8px; margin: 0; font-size: 28px; line-height: 1.3; font-weight: 600; letter-spacing: -.5px; }
+  #setup h1 small { flex: none; position: relative; top: 1px; color: var(--dim); font-size: 14px; font-weight: 400; letter-spacing: -.15px; }
+  #setup h2 { display: flex; align-items: baseline; gap: 8px; margin: 32px 0 8px; color: var(--dim); font-size: 12px; font-weight: 600; }
+  #setup h2 small { font-size: 12px; font-weight: 400; }
+  #setup .dim { color: var(--dim); }
+  #setup .lead { margin: 8px 0; color: var(--dim); }
+  .mgo { display: flex; align-items: center; gap: 12px; min-height: 56px; margin: 0 -8px; padding: 8px; border-radius: 8px; color: inherit; text-decoration: none; }
+  .mgo:hover { background: var(--hover); }
+  .mgo svg, .mgo small, .mgo > span:last-of-type { color: var(--dim); }
+  .mgo > span:first-of-type { flex: 1; min-width: 0; }
+  .mgo b { display: block; font-weight: 500; }
+  .mgo small { display: block; font-size: 12px; }
+  #setup .md { padding: 0; }
+  .mm { border-radius: 8px; text-align: left; text-decoration: underline dotted var(--dim); text-underline-offset: 4px; }
+  .mm:hover { background: var(--hover); }
+  #setup .num { color: var(--blue); font-variant-numeric: tabular-nums; text-decoration: none; white-space: nowrap; }
+  #setup .num:hover { text-decoration: underline; }
+  .num svg { margin-right: 4px; vertical-align: -3px; }
+  .wiki { margin-top: 8px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+  .wiki .md { font-size: 16px; line-height: 1.6; }
+  .wiki h3 { margin: 24px 0 4px; font-size: 16px; font-weight: 600; }
+  .wiki .mfoot { margin-top: 8px; }
+  .wiki .field { min-height: 240px; max-height: 60vh; padding: 16px; font-size: 16px; line-height: 1.6; field-sizing: content; }
+  .plus { margin-top: 8px; padding-left: 12px; border-left: 2px solid var(--line); }
+  .plus small { color: var(--dim); font-size: 12px; }
+  .mq { margin: 16px 0 -16px; padding: 0 12px; }
+  .mrow { border: 1px solid transparent; border-radius: 12px; }
+  .mrow + .mrow { margin-top: 8px; }
+  .mrow.open { border-color: var(--line); }
+  .mh { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 0 12px; border-radius: 11px; text-align: left; }
+  button.mh:hover { background: var(--hover); }
+  .mh:focus-visible { outline-offset: -2px; }
+  .mh > svg { color: var(--dim); transition: transform .15s; }
+  .mh[aria-expanded="true"] > svg { transform: rotate(90deg); }
+  .mh b { flex: 0 1 auto; min-width: 0; font-weight: 500; }
+  .mh .dim { flex: 1; }
+  .mb { padding: 8px 12px 12px 34px; }  /* 이름과 같은 선에서 시작한다 */
+  .mf { display: block; margin-bottom: 16px; }
+  .mf > span { display: block; margin-bottom: 4px; color: var(--dim); font-size: 12px; font-weight: 500; }
+  .mf p { margin: 0; }
+  .mf .md p + p, .wiki .md p + p { margin-top: 8px; }
+  .scs { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+  .mfoot { display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; margin-right: -8px; color: var(--dim); font-size: 12px; }
+  .mfoot > span { flex: 1; }
+  .slim { min-height: 40px; padding: 9px 12px; resize: none; field-sizing: content; }
+  .clash { margin: 0 0 8px; }
+  .now { margin-top: 8px; padding: 8px 12px 1px; border-radius: 8px; background: var(--side); }
+  .now .mf { margin-bottom: 8px; }
+  #gone { margin-top: 32px; padding-top: 16px; }
+
   /* 채팅. 사이드바와 같은 판이 오른쪽에서 밀려 나와 덮는다 */
   #fab { position: absolute; right: 24px; bottom: 24px; z-index: 1; display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; border-radius: 999px; background: var(--blue); color: #fff; box-shadow: 0 4px 16px rgba(0, 0, 0, .16); transition: opacity .2s ease, transform .2s ease, visibility 0s; }
   #fab:hover { background: var(--deep); }
@@ -408,6 +467,10 @@
     #paper > article { padding: 8px 16px 100px; }
     #pagename { font-size: 20px; }
     .bl { min-height: 44px; padding: 9px 8px; }
+    #setup > article { padding: 8px 16px 100px; }
+    #setup h1 { font-size: 20px; }
+    .mb { padding-left: 12px; }
+    .mh { min-height: 44px; }
     .si, .seek, .ad, .ic, .out, .big, .mi, .cb, .in, #link, #pill, .tab > button:first-child, .cu, .link, .cm .ad, .acts .out, .acts .big { min-height: 44px; }
     .ic, .tab .ic, .noside #unfold { min-width: 44px; }
     .jl { min-height: 44px; }
@@ -453,6 +516,7 @@
 <nav id="side" aria-label="source와 page">
   <div class="hd"><label class="seek"><input id="seek" type="search" placeholder="검색" aria-label="source와 page 검색" autocomplete="off" spellcheck="false"></label><button class="ic" id="shut" aria-label="목록 접기" title="목록 접기 (⌘\)"></button></div>
   <div id="list"><h2>source<button class="ic" id="add" aria-label="source 넣기" title="source 넣기"></button></h2><div id="sources"></div><h2>page<button class="ic" id="addpage" aria-label="page 만들기" title="page 만들기"></button></h2><div id="pages"></div></div>
+  <div class="sfoot"><button class="si" id="toset"><span class="cut">설정</span></button></div>
 </nav>
 <div id="shade"></div>
 <div id="mid">
@@ -463,6 +527,7 @@
     <div class="crumb"><span id="number"></span><h1 class="cut" id="title">konuri</h1><span id="length"></span></div>
     <div class="crumb" id="onecrumb" hidden><button class="cut" id="tosource"></button>/<b id="onenumber"></b><button class="ic" id="prev" aria-label="앞 candidate" title="앞 candidate"></button><button class="ic" id="next" aria-label="다음 candidate" title="다음 candidate"></button></div>
     <div class="crumb" id="pagecrumb" hidden></div>
+    <div class="crumb" id="setcrumb" hidden></div>
     <button class="ic" id="pagemore" aria-label="page 메뉴" title="page 메뉴"></button>
     <div class="take"><button class="ad" id="copy" disabled>복사</button><button class="ad" id="write" hidden>파일로 저장</button></div>
   </div>
@@ -523,6 +588,7 @@
   <div id="tail"></div>
   <div id="kids" hidden></div>
 </article></main>
+<main id="setup" hidden><article></article></main>
 </div>
 <div class="mn" id="panel" popover role="dialog" aria-label="filter 조건">
   <div id="code" hidden><p>이 SQL은 조건으로 나타낼 수 없어요. 아래 SQL을 직접 고쳐 주세요.</p><button class="link" id="fresh">조건으로 새로 만들기</button></div>
@@ -566,6 +632,9 @@ const ICONS = {
   tick: '<path d="M20 6 9 17l-5-5"/>',
   page: '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
   more: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
+  gear: '<path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/>',
+  user: '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+  pen: '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/>',
   play: '<path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/>',
   pause: '<rect x="14" y="3" width="5" height="18" rx="1"/><rect x="5" y="3" width="5" height="18" rx="1"/>',
   open: '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="12" r="10"/>',
@@ -686,6 +755,8 @@ let tabs = [];     // 연 filter. 아래 "filter 탭"
 let at = null;     // 보고 있는 tab. null이면 raw
 let talking = false;  // raw와 filter가 아닌 탭을 보면 그 이름: "flow"나 "comment". 그동안 at은 null이다
 let doc = null;    // 열어 둔 page. 아래 "page". 그동안에도 src는 마지막에 보던 source다
+let setAt = null;  // 열어 둔 설정. ""면 첫 화면, 아니면 "editor"나 streamer의 key. 아래 "설정"
+const away = () => !!doc || setAt !== null;  // source가 아닌 것을 보는 중
 // src.one은 열어 둔 candidate의 number(없으면 null). 주소는 #2(source)와 #2.3(candidate)이다
 
 // JSON 그리기. 편 것만 그린다.
@@ -1049,7 +1120,7 @@ function paintTitle() {
   $("number").textContent = src.number != null ? `#${src.number}` : "";
   $("title").textContent = $("title").title = src.title;
   $("length").textContent = src.total != null ? clock(src.total) : "";
-  if ($("new").hidden && !doc) document.title = `${src.title} · konuri`;
+  if ($("new").hidden && !away()) document.title = `${src.title} · konuri`;
 }
 
 // 사이드바. 줄은 source마다 하나를 계속 쓴다. 찾는 동안 숫자가 바뀌어도 누르던 줄과 포커스가 그대로다.
@@ -1071,7 +1142,7 @@ function paintSide() {
     if (name.textContent !== title) name.textContent = title;
     if (more.textContent !== step) more.textContent = step;
     b.title = [title, s.streamer !== title && s.streamer, step].filter(Boolean).join(" · ");
-    if (s.id === src?.id && $("new").hidden && !doc) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current");
+    if (s.id === src?.id && $("new").hidden && !away()) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current");
     return b;
   });
   const box = $("sources");
@@ -1082,6 +1153,7 @@ $("seek").oninput = paintSide;
 function goSource(s) {
   if (s.id !== src?.id) return openSource(s);
   paper.close();
+  setAt = null;
   if (narrow.matches) side(false);
   src.one = null;
   writeUrl(true);
@@ -1111,11 +1183,12 @@ function showNew(on) {  // source 넣는 화면과 보는 화면
   document.body.classList.toggle("adding", on);
   if (on) chat.toggle(false);
   $("new").hidden = !on;
-  $("view").hidden = on || !!doc;
+  $("view").hidden = on || away();
   $("paper").hidden = $("pagecrumb").hidden = on || !doc;
   document.body.classList.toggle("paged", !on && !!doc);
-  $("back").hidden = !on || !src && !doc;
-  document.title = on ? "source 넣기 · konuri" : doc ? `${paper.nameOf(doc.page)} · konuri` : src ? `${src.title} · konuri` : "konuri";
+  setup.place(!on && setAt !== null);
+  $("back").hidden = !on || !src && !away();
+  document.title = on ? "source 넣기 · konuri" : setAt !== null ? `${setup.title()} · konuri` : doc ? `${paper.nameOf(doc.page)} · konuri` : src ? `${src.title} · konuri` : "konuri";
   paintSide();
   paintOne();
 }
@@ -1123,6 +1196,7 @@ function showNew(on) {  // source 넣는 화면과 보는 화면
 async function openSource(s, one = null, push = true, from = null) {  // from: 처음 보일 시각
   stopPlay();
   paper.close();
+  setAt = null;
   const mine = src = { from, ...s, find: s.find ?? null, title: titleOf(s), cands: [], total: lengthOf(s), one };
   writeUrl(push);
   if (narrow.matches && sideOpen()) side(false);
@@ -1369,8 +1443,8 @@ const openOne = () => { const kid = src?.one != null && kidOf(src.one); return k
 const LAST = "konuri.last";  // 마지막에 보던 것의 주소. 다음에 열면 이것부터 보인다
 const store = (key, value) => { try { return value === undefined ? localStorage.getItem(key) : localStorage.setItem(key, value); } catch { return null; } };
 function writeUrl(push) {
-  const hash = doc ? paper.hashOf(doc.page) : src?.number != null ? `#${src.number}${src.one != null ? `.${src.one}` : ""}` : "";
-  if (hash) store(LAST, hash);
+  const hash = setAt !== null ? setup.hashOf(setAt) : doc ? paper.hashOf(doc.page) : src?.number != null ? `#${src.number}${src.one != null ? `.${src.one}` : ""}` : "";
+  if (hash && setAt === null) store(LAST, hash);
   if (location.hash !== hash) history[push ? "pushState" : "replaceState"](null, "", hash || location.pathname + location.search);
 }
 
@@ -1396,14 +1470,14 @@ function paintOne() {
   chat.paint();
   const c = openOne();
   if (src?.one != null && src.node && !c) { src.one = null; writeUrl(false); }  // 없는 number는 source를 보인다
-  const on = !!c && $("new").hidden && !doc;
+  const on = !!c && $("new").hidden && !away();
   if (on !== document.body.classList.contains("one")) {
     stopPlay();
     if (on) { jsonTop = $("json").scrollTop; $("slot").append($("player")); $("panel").hidePopover(); }
     else $("view").querySelector("aside").prepend($("player"));
     document.body.classList.toggle("one", on);
     $("one").hidden = $("onecrumb").hidden = !on;
-    $("view").hidden = on || !$("new").hidden || !!doc;
+    $("view").hidden = on || !$("new").hidden || away();
     if (!on) {
       drawnOne = "";
       $("json").scrollTop = jsonTop;
@@ -1505,14 +1579,15 @@ function refs(text) {
   return [...out, text.slice(from)];
 }
 function inline(text) {
-  const out = [], re = /`([^`\n]+)`|\[([^\[\]\n]*)\]\(([^()\s]+)\)|\*\*([^\n]+?)\*\*|~~([^\n]+?)~~|\*([^*\s][^*\n]*)\*|(https?:\/\/[^\s<>()]*[^\s<>().,!?'"])/g;
+  const out = [], re = /\[\[([^\[\]\n]+)\]\]|`([^`\n]+)`|\[([^\[\]\n]*)\]\(([^()\s]+)\)|\*\*([^\n]+?)\*\*|~~([^\n]+?)~~|\*([^*\s][^*\n]*)\*|(https?:\/\/[^\s<>()]*[^\s<>().,!?'"])/g;
   const link = (url, label) => el("a", { href: url, target: "_blank", rel: "noopener noreferrer" }, label);
   let from = 0;
   for (const m of text.matchAll(re)) {
-    const [all, code, label, url, bold, strike, italic, bare] = m;
+    const [all, name, code, label, url, bold, strike, italic, bare] = m;
     out.push(...refs(text.slice(from, m.index)));
     from = m.index + all.length;
-    if (code !== undefined) out.push(el("code", {}, code));
+    if (name !== undefined) out.push(...(setup.word(name) ?? refs(all)));
+    else if (code !== undefined) out.push(el("code", {}, code));
     else if (url !== undefined) out.push(/^(https?|mailto):/i.test(url) ? link(url, label || url) : all);
     else if (bold !== undefined) out.push(el("strong", {}, ...inline(bold)));
     else if (strike !== undefined) out.push(el("del", {}, ...inline(strike)));
@@ -1666,6 +1741,8 @@ $("talk").append(sourceLog.root);
 
 // 주소의 #2.3, #2/1:12:05(시각), #/이름(page)으로 바로 열고, 뒤로 가기가 된다
 function route(push = false) {
+  const set = setup.at(location.hash);
+  if (set !== null) return setup.open(set, push);
   const page = paper.at(location.hash);
   if (page) return paper.open(page, push);
   const [, s, n, t] = location.hash.match(/^#(\d+)(?:\.(\d+)|\/([\d:]+))?$/) ?? [];
@@ -1674,6 +1751,7 @@ function route(push = false) {
   const one = here && n ? Number(n) : null, from = here && t ? t.split(":").reduce((a, b) => a * 60 + +b, 0) : null;
   if (to.id !== src?.id) return openSource(to, one, push, from);
   paper.close();
+  setAt = null;
   src.one = one;
   writeUrl(false);
   showNew(false);
@@ -1689,7 +1767,7 @@ addEventListener("popstate", () => route());
 function toast(text, label, act) {  // 아래에 잠깐 뜨는 글과 단추 하나
   clearTimeout(toast.timer);
   const close = () => { $("toast").hidden = true; };
-  $("toast").replaceChildren(text, el("button", { className: "link", onclick: () => { close(); act(); } }, label));
+  $("toast").replaceChildren(text, ...(label ? [el("button", { className: "link", onclick: () => { close(); act(); } }, label)] : []));
   $("toast").hidden = false;
   toast.timer = setTimeout(close, 10000);
 }
@@ -1940,6 +2018,7 @@ const paper = (() => {
   async function open(page, push = true, naming = false) {
     stopPlay();
     if (doc) leave();
+    setAt = null;
     if (narrow.matches && sideOpen()) side(false);
     if (chatting()) chat.toggle(false, false);
     $("panel").hidePopover();
@@ -2100,6 +2179,269 @@ const paper = (() => {
     at(hash) {  // 주소가 가리키는 page. 없는 것이면 null
       if (!hash.startsWith("#/")) return null;
       try { const page = decodeURIComponent(hash.slice(2)); return pages.includes(page) ? page : null; } catch { return null; }
+    } };
+})();
+
+// 설정: streamer memory, editor memory, 소개하는 글(ADR-0028). 고칠 때마다 마지막으로 본 표시(was)를 같이 보내
+// 그사이 바뀐 것을 덮어쓰지 않는다. 글은 서버가 준 parts(칸이나 문단마다)로 그리고, mine이 그 가운데 내가 쓴 글이다
+
+const setup = (() => {
+  const box = $("setup").firstElementChild, KINDS = ["person", "term", "criteria", "thread"], HEADS = { name: "이름", description: "한 줄 설명", "": "첫머리" };
+  const open = new Set(), forms = new Map();  // 펴 둔 것과 고치는 중인 것. 열쇠는 "자리/파일 이름"이고 소개하는 글이면 이름이 비었다
+  let got = null, text = "", bad = "", turn = 0, query = "", goneOpen = false, naming = false;
+  const idOf = (stem) => `${setAt}/${stem}`, labelOf = (k) => HEADS[k] ?? k.slice(3);
+  const jo = (w, a, b) => w + (/[가-힣]$/.test(w) && (w.charCodeAt(w.length - 1) - 44032) % 28 ? a : b);
+  const title = () => !setAt ? "설정" : setAt === "editor" ? "editor memory" : got?.name ?? "설정";
+  const hashOf = (key) => "#settings" + (key && "/" + encodeURIComponent(key));
+  const day = (at) => {
+    const d = new Date(at), now = new Date(), ago = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 864e5);
+    return ["오늘", "어제"][ago] ?? d.toLocaleDateString("ko-KR", { ...(d.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }), month: "long", day: "numeric" });
+  };
+
+  // 읽고 시킨다
+
+  async function load() {
+    const key = setAt, mine = ++turn;
+    try {
+      const [next] = await Promise.all([key ? get("/api/memory", { key }) : get("/api/memories"), loadMarks()]);
+      if (mine === turn && key === setAt) take(next);
+    } catch (e) { if (mine === turn && key === setAt) { bad = e.message; paint(); } }
+  }
+  function take(next) {
+    turn++;
+    if (next === text && !bad) return;
+    [text, got, bad] = [next, JSON.parse(next), ""];
+    paint();
+  }
+  // 시키고 바뀐 자리를 받는다. 그사이 바뀌어서 못 했으면 지금 글을 다시 읽어 보여 준다
+  async function ask(path, body, key = setAt) {
+    try {
+      const next = await post(path, { ...body, key });
+      if (key === setAt) take(next);
+      return JSON.parse(next);
+    } catch (e) {
+      if (e.code === "memory_changed" && key === setAt) await load();
+      throw e;
+    }
+  }
+  const fail = (e) => toast(e.message);
+  async function undo(stem, change, key) {
+    try {
+      const now = stem ? await ask("/api/memory/undo", { stem, change }, key) : await ask("/api/about/undo", { change }, key);
+      if (stem && open.has(`${key}/${stem}`) && now.moved[stem]) { open.add(`${key}/${now.moved[stem]}`); if (key === setAt) paint(); }  // 이름을 되돌렸다
+      toast("되돌렸어요");
+    } catch (e) { fail(e); }
+  }
+  const undoable = (said, stem, change) => { const key = setAt; toast(said, "되돌리기", () => undo(stem, change, key)); };
+
+  // 글
+
+  const find = (name) => {  // [[이름]]이 가리키는 문서. 이름을 고쳤으면 새 이름을 따라간다
+    let stem = name.trim().replaceAll("/", "∕").replaceAll("\\", "＼");
+    for (let n = Object.keys(got.moved).length; n && !got.docs.some((d) => d.stem === stem) && got.moved[stem]; n--) stem = got.moved[stem];
+    return got.docs.find((d) => d.stem === stem);
+  };
+  function word(name) {  // 설정 밖의 글이면 undefined. 없는 이름은 그냥 글자다
+    if (!naming) return undefined;
+    const d = find(name);
+    return [d ? el("button", { className: "mm", title: d.description, onclick: () => goTo(d.stem) }, name) : name];
+  }
+  function goTo(stem) {
+    open.add(idOf(stem));
+    query = "";
+    paint();
+    const row = $(`m:${stem}`);
+    row.scrollIntoView({ block: "center" });
+    row.focus({ preventScroll: true });
+  }
+  const numbered = (href, used) => el("a", { className: "num", href }, dot(used), href);
+  function said(text) {
+    naming = true;
+    try {
+      const made = el("div", { className: "md" }, ...md(text));
+      for (const a of made.querySelectorAll('a[href^="#"]')) {
+        const [, s, n] = a.getAttribute("href").match(/^#(\d+)\.(\d+)$/) ?? [], one = marks.get(sources.find((x) => x.number === +s)?.id)?.find((c) => c.number === +n);
+        if (one) a.replaceWith(numbered(a.getAttribute("href"), one.used)); else a.className = "num";
+      }
+      return made;
+    } finally { naming = false; }
+  }
+  const added = (text, mine) => mine?.trim() && text.startsWith(mine) ? text.slice(mine.length).trim() : "";
+  function part(text, mine) {  // 직접 쓴 글 뒤에 덧붙은 것은 갈라 보인다
+    const more = added(text, mine);
+    if (more) return [said(mine), el("div", { className: "plus" }, el("small", {}, "Claude가 덧붙였어요"), said(more))];
+    return [text.trim() ? said(text) : el("p", { className: "dim" }, "모름")];
+  }
+  const bodyOf = (parts) => Object.keys(parts).filter((k) => !k || k.startsWith("## "));
+  function foot(d, stem, ...acts) {
+    const me = Object.values(d.mine).some((x) => x.trim()), ai = bodyOf(d.parts).some((k) => d.parts[k].trim() && (!(k in d.mine) || added(d.parts[k], d.mine[k])));
+    const key = setAt;
+    return el("div", { className: "mfoot" }, el("span", {}, `${me ? ai ? "나와 Claude가" : "내가" : "Claude가"} 적었어요 · ${day(d.at)}`,
+      ...(d.undo ? [" · ", el("button", { className: "link", onclick: () => undo(stem, d.undo, key) }, "고친 것 되돌리기")] : [])), ...acts);
+  }
+
+  // 고치기. 적던 글은 forms에 있어서 다른 화면에 갔다 와도 남는다
+
+  function edit(stem, d) {
+    forms.set(idOf(stem), { stem, doc: d, vals: stem ? Object.fromEntries(Object.entries(d.parts).filter(([k]) => k !== "kind")) : { text: d.text }, clash: null, bad: "", busy: false });
+    paint();
+    $(stem ? `f:${stem}:description` : "f::text").focus();
+  }
+  const touched = (f) => Object.keys(f.vals).some((k) => f.vals[k] !== (f.stem ? f.doc.parts[k] : f.doc.text));
+  function stop(f) {
+    forms.delete(idOf(f.stem));
+    paint();
+    $(`m:${f.stem}`)?.focus();
+  }
+  // 고치는 사이 바뀌었다. 내가 안 고친 칸은 지금 글을 따르고, 바뀐 칸을 모두 보여 준다
+  function collide(f) {
+    const now = f.stem ? got.docs.find((d) => d.stem === f.stem) : got.about, was = f.doc.parts;
+    if (!now) { f.clash = { by: null, rows: [] }; f.doc = { ...f.doc, version: null }; return; }
+    const rows = [...new Set([...Object.keys(was), ...Object.keys(now.parts)])].filter((k) => k !== "kind" && was[k] !== now.parts[k]);
+    if (f.stem) for (const k of rows) if (f.vals[k] === was[k]) { if (k in now.parts) f.vals[k] = now.parts[k]; else delete f.vals[k]; }
+    f.clash = { by: now.by, rows: rows.map((k) => [k, now.parts[k] ?? null]) };
+    f.doc = now;
+  }
+  async function save(f) {
+    const key = setAt, id = idOf(f.stem), { doc: d, vals } = f;
+    if (!touched(f) && d.version) return stop(f);
+    const now = (k) => vals[k] === d.parts[k] ? vals[k] : vals[k].trim(), line = (k) => now(k).replace(/\s*\n\s*/g, " ");
+    Object.assign(f, { busy: true, bad: "" });
+    paint();
+    try {
+      const body = f.stem ? { stem: d.version && f.stem, name: line("name"), kind: d.kind, description: line("description"), was: d.version,
+        body: bodyOf(vals).map((k) => k ? `${k}\n${now(k)}` : now(k)).join("\n") } : { text: vals.text.trim(), was: d.version };
+      const next = await post(f.stem ? "/api/memory" : "/api/about", { ...body, key }), all = JSON.parse(next);
+      forms.delete(id);
+      if (f.stem) { open.delete(id); open.add(`${key}/${all.stem}`); }
+      if (key !== setAt) return;
+      take(next);
+      paint();
+      undoable("고쳤어요", f.stem && all.stem, (f.stem ? all.docs.find((x) => x.stem === all.stem) : all.about).change);
+      $(`m:${f.stem && all.stem}`)?.focus({ preventScroll: true });
+    } catch (e) {
+      f.busy = false;
+      if (e.code !== "memory_changed") f.bad = e.message;
+      else if (key === setAt) { await load(); if (key === setAt && !bad) collide(f); }
+      if (key === setAt) paint();
+    }
+  }
+  function form(f) {
+    const one = (k) => {
+      const field = el("textarea", { className: "field slim", id: `f:${f.stem}:${k}`, rows: 1, value: f.vals[k], readOnly: f.busy, spellcheck: false, oninput: () => { f.vals[k] = field.value; } });
+      if (k in HEADS && k) field.onkeydown = (e) => { if (e.key === "Enter" && !e.isComposing) e.preventDefault(); };  // 한 줄이다
+      return el("label", { className: "mf" }, el("span", {}, labelOf(k)), field);
+    };
+    const wide = () => { const field = el("textarea", { className: "field", id: "f::text", value: f.vals.text, readOnly: f.busy, spellcheck: false, "aria-label": "소개하는 글 고치기", oninput: () => { f.vals.text = field.value; } }); return field; };
+    const c = f.clash;
+    return [...(f.stem ? ["name", "description", ...bodyOf(f.vals)].map(one) : [wide(), el("p", { className: "lead" }, "줄 앞에 ##을 붙이면 제목이 돼요. [[이름]]은 누르면 그 memory로 가요.")]),
+      ...(c ? [el("div", { className: "clash", role: "alert" },
+        el("p", { className: "bad" }, `고치는 동안 ${!f.doc.version ? "이 글이 지워졌어요" : c.by === "agent" ? "Claude가 이 글을 바꿨어요" : "다른 곳에서 이 글이 바뀌었어요"}. 아직 저장하지 않았어요.`),
+        ...(c.rows.length ? [el("div", { className: "now" }, ...c.rows.map(([k, t]) => el("div", { className: "mf" }, el("span", {}, `지금 ${labelOf(k)}`), t === null ? el("p", { className: "dim" }, "지워졌어요") : part(t)[0])))] : []))] : []),
+      ...(f.bad ? [el("p", { className: "bad", role: "alert" }, f.bad)] : []),
+      el("div", { className: "acts" }, el("button", { className: "out", disabled: f.busy, onclick: () => stop(f) }, "그만두기"),
+        el("button", { className: "big", disabled: f.busy, onclick: () => save(f) }, c ? "내 글로 저장" : "저장"))];
+  }
+  async function remove(d) {
+    try {
+      const now = await ask("/api/memory/remove", { stem: d.stem, was: d.version });
+      undoable(`${jo(d.name, "을", "를")} 지웠어요`, d.stem, now.gone.find((g) => g.stem === d.stem)?.id);
+    } catch (e) { fail(e); }
+  }
+
+  // 화면
+
+  function row(d) {
+    const id = idOf(d.stem), f = forms.get(id), on = !!f || open.has(id);
+    const head = el("button", { className: "mh", id: `m:${d.stem}`, "aria-expanded": on, onclick: () => { if (f) return; if (!open.delete(id)) open.add(id); paint(); } }, icon("right"), el("b", { className: "cut" }, d.name), el("span", { className: "cut dim" }, d.description));
+    const made = el("div", { className: "mrow" + (on ? " open" : "") }, head);
+    made.doc = d;
+    if (f) made.append(el("div", { className: "mb" }, ...form(f)));
+    else if (on) made.append(el("div", { className: "mb" }, ...bodyOf(d.parts).map((k) => el("div", { className: "mf" }, ...(k ? [el("span", {}, labelOf(k))] : []), ...part(d.parts[k], d.mine[k]))),
+      ...(d.scenes.length ? [el("div", { className: "mf" }, el("span", {}, "나온 scene"), el("div", { className: "scs" }, ...d.scenes.slice(0, 8).map((s) => numbered(`#${s.source}.${s.number}`, s.used)), ...(d.scenes.length > 8 ? [el("span", { className: "dim" }, `외 ${d.scenes.length - 8}개`)] : [])))] : []),
+      foot(d, d.stem, el("button", { className: "ad", onclick: () => edit(d.stem, d) }, "고치기"), el("button", { className: "ad", onclick: () => remove(d) }, "지우기"))));
+    return made;
+  }
+  function wiki() {
+    const f = forms.get(idOf("")), d = got.about, root = el("section", { className: "wiki", "aria-label": "소개하는 글" });
+    if (f) root.append(...form(f));
+    else if (!d) root.append(el("p", { className: "lead" }, `${jo(got.name, "이", "가")} 어떤 사람인지 적힌 글이 아직 없어요.`));
+    else root.append(...Object.keys(d.parts).flatMap((k) => [...(k ? [el("h3", {}, labelOf(k))] : []), ...(d.parts[k].trim() ? part(d.parts[k], d.mine[k]) : [])]), foot(d, "", el("button", { className: "ad", id: "m:", onclick: () => edit("", d) }, "고치기")));
+    return root;
+  }
+  function first() {
+    const row = (key, mark, name, sub, n) => el("a", { className: "mgo", href: hashOf(key) }, icon(mark), el("span", {}, el("b", { className: "cut" }, name), el("small", {}, sub)), el("span", {}, `${n}개`), icon("right"));
+    return [el("h1", {}, "설정"), el("h2", {}, "memory"), el("p", { className: "lead" }, "Claude가 scene을 찾을 때 읽는 것이에요."),
+      row("editor", "pen", "editor memory", "내 취향. 모든 streamer에 같이 써요", got.editor), el("h2", {}, "streamer"),
+      ...(got.streamers.length ? got.streamers.map((s) => row(s.key, "user", s.name, PLATFORM[s.platform] ?? s.platform, s.count)) : [el("p", { className: "lead" }, "source를 넣으면 그 streamer가 여기에 나와요.")])];
+  }
+  function sift() {  // 검색. 다시 그리지 않아 치던 한글이 끊기지 않는다
+    const q = query.trim().toLowerCase(), groups = [...box.querySelectorAll(".kind")];
+    for (const g of groups) {
+      const rows = [...g.querySelectorAll(".mrow")];
+      for (const r of rows) r.hidden = !!q && !forms.has(idOf(r.doc.stem)) && !Object.values(r.doc.parts).join("\n").toLowerCase().includes(q);
+      const n = rows.filter((r) => !r.hidden).length;
+      g.hidden = !n;
+      g.querySelector("h2 small").textContent = n;
+    }
+    $("nohit").hidden = !q || groups.some((g) => !g.hidden);
+  }
+  function spot() {
+    // 고치는 사이에 지워진 문서도 적던 글을 보인다
+    const lost = [...forms.values()].filter((f) => f.stem && forms.get(idOf(f.stem)) === f && !got.docs.some((d) => d.stem === f.stem)).map((f) => ({ ...f.doc, stem: f.stem }));
+    const docs = [...got.docs, ...lost].sort((a, b) => a.name.localeCompare(b.name, "ko")), key = setAt, mine = key === "editor";
+    const box = el("input", { id: "mq", type: "search", placeholder: "검색", "aria-label": "memory 검색", autocomplete: "off", spellcheck: false, value: query, oninput: () => { query = box.value; sift(); } });
+    if (docs.length <= 8) query = "";
+    const gone = el("details", { className: "fs", id: "gone", open: goneOpen, ontoggle: () => { goneOpen = gone.open; } }, el("summary", { className: "ad" }, icon("right"), `지운 것 ${got.gone.length}`), el("p", { className: "lead" }, "Claude가 저절로 다시 적지 않아요."),
+      ...got.gone.map((g) => el("div", { className: "mh" }, el("b", { className: "cut" }, g.name), el("span", { className: "cut dim" }, g.description), el("button", { className: "ad", "aria-label": `${g.name} 되돌리기`, onclick: () => undo(g.stem, g.id, key) }, "되돌리기"))));
+    return [el("h1", {}, el("span", {}, got.name), ...(mine ? [] : [el("small", {}, PLATFORM[got.platform] ?? got.platform)])),
+      mine ? el("p", { className: "lead" }, "내가 무엇을 쓰고 무엇을 빼는지예요. 모든 streamer에 같이 써요.") : wiki(),
+      ...(docs.length > 8 ? [el("label", { className: "seek mq" }, icon("search"), box)] : []),
+      ...KINDS.map((k) => [k, docs.filter((d) => d.kind === k)]).filter(([, l]) => l.length).map(([k, l]) => el("section", { className: "kind" }, el("h2", {}, k, el("small")), ...l.map(row))),
+      el("p", { className: "lead", id: "nohit", hidden: true }, "없어요"),
+      ...(docs.length ? [] : [el("p", { className: "lead" }, "아직 아는 것이 없어요.")]),
+      ...(got.broken.length ? [el("p", { className: "bad" }, `읽을 수 없는 글이 있어요: ${got.broken.join(", ")}. 작업 폴더에서 파일 맨 위의 --- 사이를 확인해 주세요.`)] : []),
+      ...(got.gone.length ? [gone] : [])];
+  }
+  function paint() {  // 통째로 다시 그리고, 치던 칸과 누르던 단추로 돌아온다
+    const had = box.contains(document.activeElement) ? document.activeElement : null, { id, selectionStart: a, selectionEnd: b } = had ?? {}, top = $("setup").scrollTop;
+    box.replaceChildren(...(bad ? [el("p", { className: "bad", role: "alert" }, bad)] : []), ...(got ? setAt ? spot() : first() : bad ? [] : [el("p", { className: "lead" }, "읽는 중…")]));
+    if (got && setAt) sift();
+    $("setcrumb").replaceChildren(...(setAt ? [el("a", { href: hashOf("") }, "설정"), el("span", {}, "/"), el("b", { className: "cut", style: "font-weight: 400" }, title())] : [el("b", { style: "font-weight: 400" }, "설정")]));
+    if ($("new").hidden) document.title = `${title()} · konuri`;
+    $("setup").scrollTop = top;
+    const now = id && $(id);
+    if (!now) return;
+    now.focus({ preventScroll: true });
+    if (typeof a === "number") now.setSelectionRange(a, b);
+  }
+  async function show(key, push = true) {
+    stopPlay();
+    paper.close();
+    if (narrow.matches && sideOpen()) side(false);
+    if (chatting()) chat.toggle(false, false);
+    $("panel").hidePopover();
+    if (key !== setAt) { got = null; text = bad = query = ""; goneOpen = false; }
+    setAt = key;
+    writeUrl(push);
+    showNew(false);
+    paint();
+    $("setup").scrollTop = 0;
+    await load();
+  }
+  $("toset").onclick = () => show("");
+
+  return { open: show, title, hashOf, word,
+    refresh() { if (setAt !== null) load(); },
+    unsaved: () => [...forms.values()].some(touched),
+    place(on) {
+      $("setup").hidden = $("setcrumb").hidden = !on;
+      document.body.classList.toggle("setting", on);
+      if (on) $("toset").setAttribute("aria-current", "true"); else $("toset").removeAttribute("aria-current");
+    },
+    at(hash) {  // 주소가 가리키는 설정. 설정이 아니면 null
+      const m = hash.match(/^#settings(?:\/(.+))?$/);
+      try { return m && decodeURIComponent(m[1] ?? ""); } catch { return ""; }
     } };
 })();
 
@@ -2438,7 +2780,7 @@ function closeTab(t) {
   paintAll();
 }
 
-window.onbeforeunload = (e) => { if (tabs.some((t) => t.edited && !t.err) || paper.unsaved()) e.preventDefault(); };
+window.onbeforeunload = (e) => { if (tabs.some((t) => t.edited && !t.err) || paper.unsaved() || setup.unsaved()) e.preventDefault(); };
 
 // 탭 줄
 
@@ -2854,7 +3196,7 @@ const chat = (() => {
 
   let drawnKey = "";
   function paint(down = false) {
-    $("fab").hidden = !src || !!doc;  // page의 대화는 아직 없다
+    $("fab").hidden = !src || away();  // page와 설정의 대화는 아직 없다
     if (!src || !chatting()) return;
     const r = room(), box = $("msgs"), said = $("said"), msgs = r.now?.messages ?? [];
     if (!r.asked && !r.loading) { r.loading = true; load(r); }
@@ -3091,9 +3433,10 @@ $("write").onclick = async () => {
 for (const [id, name] of [["shut", "side"], ["unfold", "side"], ["add", "plus"], ["addpage", "plus"], ["pagemore", "more"], ["prev", "right"], ["next", "right"], ["fab", "chat"], ["chatname", "right"], ["newchat", "plus"], ["shutchat", "x"], ["send", "up"]]) $(id).append(icon(name));
 $("whichgo").append(icon("right"));
 $("seek").before(icon("search"));
+$("toset").prepend(icon("gear"));
 $("play").append(icon("play", "solid"));
 side(!narrow.matches, false);
-addEventListener("focus", () => { loadSources().catch(() => {}); if (src) loadLog(src); paper.refresh(); });  // 그사이 Claude 앱에서 넣은 것이 보이게
+addEventListener("focus", () => { loadSources().catch(() => {}); if (src) loadLog(src); paper.refresh(); setup.refresh(); });  // 그사이 Claude 앱에서 넣은 것이 보이게
 paintAll();
 Promise.all([loadSources(), paper.loadList()]).then(() => {
   const last = store(LAST);
