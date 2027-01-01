@@ -1716,6 +1716,8 @@ const paper = (() => {
     Object.assign(d, { text: plainOf(got.md), v: got.v });
     d.saved = d.text;
     if (d === doc) show();
+    if (d === doc && d.enter && document.activeElement === document.body) go(0, 0);
+    d.enter = false;
   }
 
   // 글. 한 줄이 한 칸이고, 코드 칸만 여러 줄이 한 칸이다
@@ -1891,13 +1893,14 @@ const paper = (() => {
 
   // 화면
 
+  const fresh = (page, text = null, v = null) => ({ page, text, saved: text, v, clash: null, note: "", past: [], next: [] });
   async function open(page, push = true, naming = false) {
     stopPlay();
     if (doc) leave();
     if (narrow.matches && sideOpen()) side(false);
     if (chatting()) chat.toggle(false, false);
     $("panel").hidePopover();
-    const d = doc = docs.get(page) ?? { page, text: null, saved: null, v: null, clash: null, note: "", past: [], next: [] };
+    const d = doc = docs.get(page) ?? fresh(page);
     docs.set(page, d);
     blocks = d.text === null ? [] : split(d.text);
     writeUrl(push);
@@ -1924,7 +1927,9 @@ const paper = (() => {
   $("pagename").onkeydown = (e) => {
     if (e.isComposing) return;
     if (e.key === "Escape") { $("pagename").value = nameOf(doc.page); $("pagename").blur(); }
-    if ((e.key === "Enter" || e.key === "ArrowDown") && doc.text !== null) { e.preventDefault(); go(0, 0); }
+    if (e.key !== "Enter" && e.key !== "ArrowDown") return;
+    e.preventDefault();
+    if (doc.text !== null) go(0, 0); else { doc.enter = true; $("pagename").blur(); }  // 아직 못 읽었으면 이름부터 바꾸고, 다 읽으면 글로 간다
   };
   $("pagename").onblur = () => { if (doc && $("pagename").value.trim()) rename(doc.page, $("pagename").value); else if (doc) paint(); };
 
@@ -1945,7 +1950,8 @@ const paper = (() => {
   const fail = (e) => { $("told").textContent = e.message; if (doc && !$("paper").hidden) { doc.note = e.message; paintNote(); } else alert(e.message); };
   async function add(top) {
     try {
-      const { page } = JSON.parse(await run(() => post("/api/page/add", top ? { under: top } : {})));
+      const { page, v } = JSON.parse(await run(() => post("/api/page/add", top ? { under: top } : {})));
+      docs.set(page, fresh(page, "", v));  // 빈 것을 아니까 읽기를 기다리지 않고 바로 쓴다
       if (top) fold(top, false);
       await loadList();
       await open(page, true, true);

@@ -280,3 +280,35 @@ def test_short_number_where_a_source_is_open(two: tuple[Runtime, str], page: Pag
     page.click("#onelog .big", "남기기")
     page.has("#onelog .md", "과 이어짐")
     assert rt.read_comments(sid)[-1]["md"] == "#1.3 과 이어짐"
+
+
+def slow(page: Page) -> None:
+    """page의 글을 읽는 답이 1초 늦게 온다."""
+    page.js("""{ const real = window.fetch; window.fetch = async (url, more) => {
+      if (/^\\/api\\/page\\?/.test(url)) await new Promise((r) => setTimeout(r, 1000));
+      return real(url, more);
+    }; 0 }""")
+
+
+def test_typing_before_the_page_is_read(two: tuple[Runtime, str], page: Page) -> None:
+    """글을 아직 못 읽었어도 이름을 적고 Enter를 누르면 이름이 바뀌고 글로 간다. 그사이 친 글도 남는다."""
+    rt, _ = two
+    slow(page)
+    page.click("#addpage")
+    page.wait("document.activeElement.id === 'pagename'")
+    put(page, "글")
+    press(page, "Enter")
+    put(page, "바로 친 글")
+    page.has("#pages [aria-current]", "글")
+    saved(page, rt, "글", "바로 친 글")
+
+    rt.rename_page(rt.add_page(), "있던 것")  # 처음 여는 page는 읽은 뒤에야 글로 간다
+    rt.write_page("있던 것", "있던 글", rt.read_page("있던 것")[1])
+    page.js("dispatchEvent(new Event('focus'))")
+    page.click("#pages .nm", "있던 것")
+    page.type("#pagename", "새 이름")
+    press(page, "Enter")
+    page.has("#pages [aria-current]", "새 이름")
+    page.wait("document.activeElement.matches('textarea.bl')")
+    assert page.js("document.activeElement.value") == "있던 글"
+    assert rt.list_pages() == ["글", "새 이름"]

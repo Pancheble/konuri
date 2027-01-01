@@ -394,7 +394,8 @@ def _write_page(rt: Runtime, q: dict[str, Any]) -> dict[str, Any]:
 
 
 def _add_page(rt: Runtime, q: dict[str, Any]) -> dict[str, Any]:
-    return {"page": rt.add_page(q.get("under"))}
+    page = rt.add_page(q.get("under"))
+    return {"page": page, "v": rt.read_page(page)[1]}
 
 
 def _rename_page(rt: Runtime, q: dict[str, Any]) -> dict[str, Any]:
