@@ -1988,6 +1988,10 @@ class Runtime:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 return  # 다른 프로세스(앞 세션의 런타임)가 돌리고 있다.
+            # job_status가 상태를 읽은 뒤 여기까지 오는 사이에 끝났을 수 있다. 잠근 채로 다시 본다(#261).
+            job = self._read_job(job_id)
+            if job is None or job.state not in (JobState.QUEUED, JobState.RUNNING):
+                return
             try:
                 self._steps(job_id)
             except Exception as e:
