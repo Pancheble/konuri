@@ -21,6 +21,7 @@ from test_web_page import Page, opened
 
 from konuri.contract import LineRange, MemoryDoc, MemoryKind, SummaryNode
 from konuri.runtime import Runtime
+from konuri.web.claude import hold
 from konuri.web.server import make_server
 
 KEY = "chzzk-c1"
@@ -330,3 +331,86 @@ def test_popup(ws: tuple[Runtime, str], page: Page) -> None:
 def test_cards_unknown_source(port: int) -> None:
     for key in ("source:nope", "source:../x"):
         assert call(port, "GET", f"/api/memory?key={key}")[0] == 400
+
+
+def notices(port: int) -> Any:
+    status, got = call(port, "GET", "/api/notices")
+    assert status == 200, got
+    return got
+
+
+def test_new_memory_is_listed_and_turned_back(ws: tuple[Runtime, str], port: int) -> None:
+    rt, sid = ws
+    got = notices(port)
+    mine = next(b for b in got["batches"] if b["key"] == KEY)
+    assert mine["who"] == "곰" and {r["name"] for r in mine["rows"]} == {"떡볶이 빚", "콩"}
+    assert [r["kind"] for r in mine["rows"]] == ["새로", "새로"]
+    assert {n["key"] for n in got["notices"]} == {KEY, "editor"} and got["dot"]
+
+    # editor가 고친 것과 source memory는 알리지 않는다
+    d = one(place(port), "콩")
+    body = {k: d[k] for k in ("stem", "name", "kind", "description", "body")}
+    call(port, "POST", "/api/memory", {**body, "body": "내 글", "key": KEY, "was": d["version"]})
+    rt.write_memory(sid, SOURCE, person("얼음"))
+    got = notices(port)
+    assert {r["name"] for b in got["batches"] for r in b["rows"]} == {
+        "떡볶이 빚",
+        "콩",
+        "소리 없는 것은 뺀다",
+    }
+
+    # 덧붙인 것은 갈리고, 한꺼번에 되돌렸다가 다시 적는다
+    rt.read_memory(sid, STREAMER, "떡볶이 빚")
+    seen = rt.see_memory(STREAMER, KEY, "떡볶이 빚")
+    rt.write_memory(sid, STREAMER, term("떡볶이 빚", seen["body"] + "\n덧붙인 말"))
+    row = next(r for b in notices(port)["batches"] for r in b["rows"] if r["name"] == "떡볶이 빚")
+    assert row["state"] == "can" and row["kind"] == "새로"  # 같은 묶음의 첫 글부터다
+    q = {"key": KEY, "stem": "떡볶이 빚", "change": row["change"], "since": row["since"]}
+    assert call(port, "POST", "/api/memory/undo", q)[0] == 200
+    with pytest.raises(ValueError, match="없는 문서"):
+        rt.see_memory(STREAMER, KEY, "떡볶이 빚")
+    row = next(r for b in notices(port)["batches"] for r in b["rows"] if r["name"] == "떡볶이 빚")
+    assert row["state"] == "undone"
+    q = {"key": KEY, "stem": "떡볶이 빚", "change": row["redo"]}
+    assert call(port, "POST", "/api/memory/undo", q)[0] == 200
+    assert "덧붙인 말" in rt.see_memory(STREAMER, KEY, "떡볶이 빚")["body"]
+
+
+def test_seen_and_closed(port: int) -> None:
+    upto = notices(port)["upto"]
+    assert call(port, "POST", "/api/notices/seen", {"upto": upto})[0] == 200
+    got = notices(port)
+    assert got["notices"] == [] and got["dot"]  # 닫기만 하면 점은 남는다
+    call(port, "POST", "/api/notices/seen", {"upto": upto, "seen": True})
+    assert not notices(port)["dot"]
+
+
+def test_no_notice_while_finding(ws: tuple[Runtime, str], port: int) -> None:
+    ws[0].workspace.find_path(ws[1]).parent.mkdir(parents=True, exist_ok=True)
+    record = {"source": ws[1], "location": URL, "state": "running", "title": "가짜 방송"}
+    record |= {"started_at": "2000-01-01T00:00:00+00:00", "ended_at": None}
+    ws[0].workspace.find_path(ws[1]).write_text(json.dumps(record))
+    held = hold(ws[0].workspace.find_path(ws[1]).parent / ".lock")
+    assert held
+    with held:
+        got = notices(port)
+        assert got["notices"] == [] and got["batches"][0]["title"] == "가짜 방송"
+    assert notices(port)["notices"]  # 멈춘 찾기도 그때까지의 것을 알린다
+
+
+def test_notice_on_screen(ws: tuple[Runtime, str], page: Page) -> None:
+    rt = ws[0]
+    page.has("#notes", "곰에 대해 새로 2개를 알았어요")
+    page.has("#notes", "취향을 하나 적었어요")
+    page.wait("document.querySelector('#toset').classList.contains('news')")
+    page.click("#notes .note:has(span) button", "보기")
+    page.wait("location.hash === '#settings/new' || location.hash.startsWith('#settings/editor')")
+    page.js("location.hash = '#settings/new'")
+    page.has("#setup h1", "새로 적은 것")
+    page.has("#setup", "떡볶이 빚")
+    page.wait("!document.querySelector('#toset').classList.contains('news')")
+    page.click('[aria-label="떡볶이 빚 되돌리기"]')
+    page.has("#toast", "되돌렸어요")
+    page.click('[aria-label="떡볶이 빚 다시 적기"]')
+    page.has("#toast", "다시 적었어요")
+    assert rt.see_memory(STREAMER, KEY, "떡볶이 빚")

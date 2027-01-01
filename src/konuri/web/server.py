@@ -11,6 +11,7 @@ import re
 import threading
 import webbrowser
 from collections.abc import Callable, Sequence
+from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from pathlib import Path
@@ -66,6 +67,7 @@ def make_server(runtime: Runtime, port: int = PORT) -> Server:
         ("POST", "/api/ready"): lambda _: ready(),  # 프로그램을 띄우니 GET으로 받지 않는다
         ("POST", "/api/look"): lambda q: finder.look(q["location"]),
         ("GET", "/api/finds"): lambda _: finder.finds(),
+        ("GET", "/api/notices"): lambda _: _notices(runtime, finder.finds()),
         ("GET", "/api/find"): lambda q: finder.find(q["source"]),
         ("POST", "/api/find/start"): lambda q: finder.start(q["location"]),
         ("POST", "/api/find/resume"): lambda q: finder.resume(q["source"]),
@@ -551,7 +553,7 @@ def _remove_memory(rt: Runtime, q: dict[str, Any]) -> dict[str, Any]:
 
 def _undo_memory(rt: Runtime, q: dict[str, Any]) -> dict[str, Any]:
     place, key, _ = _spot(rt, q["key"])
-    rt.undo_memory(place, key, q["stem"], q["change"])
+    rt.undo_memory(place, key, q["stem"], q["change"], q.get("since"))
     return _memory(rt, q)
 
 
@@ -565,6 +567,136 @@ def _undo_about(rt: Runtime, q: dict[str, Any]) -> dict[str, Any]:
     _, key, _ = _spot(rt, q["key"])
     rt.undo_about(key, q["change"])
     return _memory(rt, q)
+
+
+# 새로 적은 것(#237). 따로 적어 두지 않고 memory가 바뀐 기록(agent가 한 것)에서 뽑는다. 그래서 끝까지 남는다.
+# 찾기 하나가 적은 것은 사이가 GAP보다 뜨지 않는 것끼리 묶는다.
+
+GAP = 30 * 60
+
+
+def _when(at: str) -> float:
+    return datetime.fromisoformat(at).timestamp()
+
+
+def _batches(rt: Runtime, finds: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """새것부터. 줄마다 문서 하나: 그 묶음에서 agent가 바꾼 것을 한꺼번에 보이고 되돌린다."""
+    spots = [(EDITOR, MemoryPlace.EDITOR, "", "editor memory")]
+    for key, sources in _streamers(rt).items():
+        spots.append((key, MemoryPlace.STREAMER, key, _name(sources)))
+    out: list[dict[str, Any]] = []
+    for key, place, at_key, who in spots:
+        changes = rt.memory_changes(place, at_key)
+        latest = {c["name"]: c for c in changes}
+        groups: list[list[dict[str, Any]]] = []
+        for c in (c for c in changes if c["by"] == "agent"):
+            if not groups or _when(c["at"]) - _when(groups[-1][-1]["at"]) > GAP:
+                groups.append([])
+            groups[-1].append(c)
+        for group in groups:
+            docs: dict[str, list[dict[str, Any]]] = {}
+            for c in group:
+                docs.setdefault(c["name"], []).append(c)
+            rows = [_row(mine, latest[stem]) for stem, mine in docs.items() if mine[-1]["after"]]
+            if not rows:  # 합치면서 지운 것만 있다
+                continue
+            start = _when(group[0]["at"])
+            title = next(
+                (
+                    f["title"]
+                    for f in finds
+                    if _when(f["started_at"]) <= start
+                    and start <= (_when(f["ended_at"]) if f["ended_at"] else float("inf"))
+                ),
+                None,
+            )
+            out.append(
+                {
+                    "key": key,
+                    "who": who,
+                    "at": group[-1]["at"],
+                    "title": title,
+                    "rows": rows,
+                }
+            )
+    return sorted(out, key=lambda b: _when(b["at"]), reverse=True)
+
+
+def _row(changes: list[dict[str, Any]], latest: dict[str, Any]) -> dict[str, Any]:
+    first, last = changes[0], changes[-1]
+    if first["before"] is None:
+        kind = "새로"
+    else:
+        after = iter(last["after"].splitlines())
+        kept = all(line in after for line in first["before"].splitlines() if line.strip())
+        kind = "덧붙임" if kept else "바뀜"
+    state, redo = "", None
+    if latest["id"] == last["id"] and latest["can_undo"]:
+        state = "can"
+    elif latest.get("undo") == last["id"] and latest["can_undo"]:
+        state, redo = "undone", latest["id"]
+    return {
+        "stem": first["name"],
+        **_head_of(last["after"], first["name"]),
+        "kind": kind,
+        "since": first["id"],
+        "change": last["id"],
+        "state": state,
+        "redo": redo,
+    }
+
+
+def _noted(rt: Runtime) -> dict[str, str]:
+    path = rt.workspace.notices_path()
+    try:
+        got = json.loads(path.read_text(encoding="utf-8"))
+        return {"seen": str(got["seen"]), "closed": str(got["closed"])}
+    except (OSError, ValueError, KeyError, TypeError):
+        never = datetime.fromtimestamp(0, UTC).isoformat()
+        return {"seen": never, "closed": never}
+
+
+def _notices(rt: Runtime, finds: list[dict[str, Any]]) -> dict[str, Any]:
+    """알림, 설정의 파란 점, `새로 적은 것`. 찾는 중에는 알림을 띄우지 않는다(끝나면 하나로 뜬다)."""
+    batches, marks = _batches(rt, finds), _noted(rt)
+    seen, closed = _when(marks["seen"]), _when(marks["closed"])
+    new: dict[str, dict[str, dict[str, Any]]] = {}
+    who: dict[str, str] = {}
+    for b in batches:
+        if _when(b["at"]) > closed:
+            who[b["key"]] = b["who"]
+            for row in b["rows"]:
+                if row["state"] == "can":
+                    new.setdefault(b["key"], {}).setdefault(row["stem"], row)
+    busy = any(f["state"] == "running" for f in finds)
+    return {
+        "batches": batches,
+        "dot": any(_when(b["at"]) > seen for b in batches),
+        "upto": batches[0]["at"] if batches else None,
+        "notices": []
+        if busy
+        else [
+            {
+                "key": key,
+                "who": who[key],
+                "count": len(rows),
+                "row": next(iter(rows.values())) if len(rows) == 1 else None,
+            }
+            for key, rows in new.items()
+        ],
+    }
+
+
+def _saw(rt: Runtime, q: dict[str, Any]) -> dict[str, Any]:
+    """upto까지의 알림을 닫았다. seen이면 본 것이기도 해서 파란 점도 없앤다."""
+    marks = _noted(rt)
+    for key in ("closed", "seen") if q.get("seen") else ("closed",):
+        marks[key] = max(marks[key], q["upto"], key=_when)
+    path = rt.workspace.notices_path()
+    temp = path.with_suffix(".tmp")
+    temp.write_text(json.dumps(marks), encoding="utf-8")
+    temp.replace(path)
+    return {}
 
 
 ROUTES = {
@@ -595,6 +727,7 @@ ROUTES = {
     ("POST", "/api/memory/undo"): _undo_memory,
     ("POST", "/api/about"): _write_about,
     ("POST", "/api/about/undo"): _undo_about,
+    ("POST", "/api/notices/seen"): _saw,
     ("GET", "/api/raw"): _raw,
     ("GET", "/api/lines"): _lines,
     ("GET", "/api/video"): _video,

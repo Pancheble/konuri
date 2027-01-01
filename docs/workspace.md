@@ -51,6 +51,7 @@ runtime은 editor 컴퓨터에서 돌고 materials, candidate, memory, raw, filt
   chats/                  웹의 채팅. 받는 쪽과의 약속이 아니다
     <대화 id>.json        대화 하나(docs/web-chat.md). 방송의 글이 섞여 있으니 밖으로 내보내지 않는다
     <대화 id>.lock        답이 나오는 동안 잡는 잠금
+  notices.json            웹에서 알림을 어디까지 봤는지(`seen`, `closed`). 지워도 알림이 다시 뜰 뿐이다
   pages/                  editor가 웹에서 쓰는 page. 받는 쪽과의 약속이 아니다
     <이름>.md             page 하나. 마크다운이고 number(`#2`, `#2.3`, `#2 1:12:05`)만 적는다. title과 상태는 넣지 않는다
     <이름>/<아래 이름>.md  그 아래에 둔 page. 위 page와 이름이 같은 폴더에 있고, 몇 겹이든 된다

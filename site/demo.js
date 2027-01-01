@@ -28,6 +28,8 @@ function wake() {  // filter를 처음 만들 때만 받는다. 못 받으면 �
 const FILES = {
   "/api/sources": async () => [(await data).source],
   "/api/finds": async () => [],
+  "/api/notices": async () => ({ batches: [], dot: false, notices: [], upto: null }),  // memory는 #240에서 넣는다
+  "/api/cards": async () => ({ places: [] }),
   "/api/raw": () => real("raw.json").then((r) => r.text()),
   "/api/columns": async () => (await data).columns,
   "/api/video": async () => ({ kind: "none", error: "지어낸 방송이라 영상은 없어요." }),

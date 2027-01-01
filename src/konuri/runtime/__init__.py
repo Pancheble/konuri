@@ -1592,12 +1592,15 @@ class Runtime:
         """편집자가 지운다. 에이전트는 이 이름을 다시 쓰지 못하고, 편집자가 다시 적거나 되돌리면 풀린다."""
         _remove(self._spot(place, key) / f"{file_name(name)}.md", was)
 
-    def undo_memory(self, place: MemoryPlace, key: str, name: str, change: str) -> None:
+    def undo_memory(
+        self, place: MemoryPlace, key: str, name: str, change: str, since: str | None = None
+    ) -> None:
         """바뀐 것 하나를 되돌린다(change는 기록의 id). 되돌린 것도 기록이라 다시 되돌릴 수 있다.
 
         그 뒤에 또 바뀌었으면 덮어쓰지 않고 MemoryChanged로 알린다. 이름을 고친 것이면 옛 이름으로 돌아간다.
+        since를 주면 그 기록부터 change까지를 한꺼번에 되돌린다(찾기 하나가 여러 번 고친 문서).
         """
-        _undo(self._spot(place, key) / f"{file_name(name)}.md", change)
+        _undo(self._spot(place, key) / f"{file_name(name)}.md", change, since)
 
     def see_about(self, streamer: str) -> dict[str, Any] | None:
         """streamer(스트리머 폴더의 이름)를 소개하는 글. text 말고는 `see_memory`와 같다. 글이 없으면 None."""
@@ -2961,7 +2964,7 @@ def _remove(path: Path, was: str) -> None:
             path.unlink()
 
 
-def _undo(path: Path, change: str) -> None:
+def _undo(path: Path, change: str, since: str | None = None) -> None:
     if not path.parent.is_dir():
         raise ValueError(f"없는 문서예요: {path.stem}")
     with _locked(path.parent):
@@ -2990,8 +2993,9 @@ def _undo(path: Path, change: str) -> None:
             with _recorded(path, None, "editor", {}, undo=change, to=old.stem):
                 path.unlink()
             return
-        text: str | None = log[-2]["text"] if len(log) > 1 else None
-        with _recorded(path, text, "editor", _mine(log[:-1]), undo=change):
+        at = next((i for i, e in enumerate(log) if e["id"] == since), len(log) - 1)
+        text: str | None = log[at - 1]["text"] if at else None
+        with _recorded(path, text, "editor", _mine(log[:at]), undo=change):
             if text is None:
                 path.unlink()
             else:
