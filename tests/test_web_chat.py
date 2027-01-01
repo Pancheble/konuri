@@ -187,10 +187,9 @@ def test_goes_on_after_restart(fake: Fake, ws: tuple[Runtime, str]) -> None:
     fake.gone(pids)
 
     server, port = serve(rt)
-    status, got = call(port, "GET", f"/api/chats?source={sid}")
+    status, got = call(port, "GET", "/api/chats")
     assert status == 200 and [c["id"] for c in got["chats"]] == [other["id"], first["id"]]
     assert got["first"] == SONNET and not any(c["running"] for c in got["chats"])
-    assert call(port, "GET", "/api/chats?source=x")[1]["chats"] == []
     _, kept = call(port, "GET", f"/api/chat?id={other['id']}")
     assert (kept["model"], kept["effort"]) == ("claude-opus-5-6", "high")  # 대화마다 기억한다
     assert kept["messages"][-1]["reason"] == "closed"
@@ -221,7 +220,7 @@ def test_same_second_keeps_the_order(
     monkeypatch.setattr(chat_module, "datetime", Clock)
     fake.answer({"say": ["답"]})
     ids = [ended(port, ask(port, ws[1], f"말 {n}")["id"])["id"] for n in range(6)]
-    chats = call(port, "GET", f"/api/chats?source={ws[1]}")[1]["chats"]
+    chats = call(port, "GET", "/api/chats")[1]["chats"]
     assert {c["at"][:19] for c in chats} == {"2026-01-01T00:00:00"}
     assert [c["id"] for c in chats] == ids[::-1]
 
@@ -288,7 +287,7 @@ def test_not_ready_keeps_nothing(port: int, fake: Fake, ws: tuple[Runtime, str])
     assert post(port, "/api/chat/send", **body)[1]["code"] == "logged_out"
     (fake.folder / "claude").unlink()
     assert post(port, "/api/chat/send", **body)[1]["code"] == "missing"
-    assert call(port, "GET", f"/api/chats?source={ws[1]}")[1]["chats"] == []
+    assert call(port, "GET", "/api/chats")[1]["chats"] == []
 
 
 @pytest.mark.parametrize(
@@ -311,14 +310,64 @@ def test_refuses_odd_values(
 
 def test_only_this_page(port: int, fake: Fake, ws: tuple[Runtime, str]) -> None:
     body = {"id": "a" * 32, "source": ws[1], "text": "물음", **SONNET}
-    for name in ("chat/send", "chat/stop", "chat/undo"):
-        assert read(port, f"/api/{name}", body, {"Origin": "https://evil.example"})[0] == 403
-        assert read(port, f"/api/{name}", body, {"Content-Type": "text/plain"})[0] == 415
-        assert call(port, "GET", f"/api/{name}")[0] == 404
-    for path in (f"/api/chats?source={ws[1]}", f"/api/chat?id={'a' * 32}"):
+    for name in ("send", "stop", "undo", "edit", "delete", "restore", "folders"):
+        assert read(port, f"/api/chat/{name}", body, {"Origin": "https://evil.example"})[0] == 403
+        assert read(port, f"/api/chat/{name}", body, {"Content-Type": "text/plain"})[0] == 415
+        assert call(port, "GET", f"/api/chat/{name}")[0] == 404
+    for path in ("/api/chats", f"/api/chat?id={'a' * 32}"):
         assert call(port, "GET", path, headers={"Host": "evil.example"})[0] == 403
     assert call(port, "GET", "/api/chat?id=../../x")[0] == 400
     assert not fake.started()
+
+
+def test_tidies_past_chats(port: int, fake: Fake, ws: tuple[Runtime, str]) -> None:
+    rt, sid = ws
+    rt.add_page(None, "영상")
+    fake.answer({"say": ["답"]})
+    first = ended(port, ask(port, sid, "처음 말")["id"])["id"]
+    body = {"page": "영상", "text": "page에서 한 말", **SONNET}
+    on_page = ended(port, post(port, "/api/chat/send", **body)[1]["id"])["id"]
+
+    def listed() -> dict[str, Any]:
+        return call(port, "GET", "/api/chats")[1]
+
+    def one(chat: str) -> dict[str, Any]:
+        return next(c for c in listed()["chats"] if c["id"] == chat)
+
+    assert [c["id"] for c in listed()["chats"]] == [on_page, first]  # 보낸 것만 있다
+    assert one(on_page)["page"] == "영상" and one(first)["source"] == sid
+    folders = post(port, "/api/chat/folders", folders=[{"name": " 순서 "}, {"name": "둘"}])[1]
+    a, b = folders["folders"]
+    assert a["name"] == "순서"
+    assert (
+        post(port, "/api/chat/edit", id=first, name="새  이름", pinned=True, folder=a["id"])[0]
+        == 200
+    )
+    got = one(first)
+    assert (got["name"], got["pinned"], got["folder"]) == ("새 이름", True, a["id"])
+    for wrong in ({"name": " "}, {"pinned": "yes"}, {"folder": "x"}):
+        assert post(port, "/api/chat/edit", id=first, **wrong)[0] == 400
+    assert post(port, "/api/chat/folders", folders=[b, a])[1]["folders"] == [b, a]  # 차례
+    assert post(port, "/api/chat/folders", folders=[b])[0] == 200
+    assert [c["id"] for c in listed()["chats"]] == [on_page, first]  # 폴더를 지워도 남는다
+
+    changes = rt.workspace.changes_path(first)
+    changes.write_text("")
+    assert post(port, "/api/chat/delete", id=first)[0] == 200
+    assert [c["id"] for c in listed()["chats"]] == [on_page] and not changes.exists()
+    assert call(port, "GET", f"/api/chat?id={first}")[0] == 400
+    assert post(port, "/api/chat/restore", id=first)[0] == 200
+    assert one(first)["name"] == "새 이름" and changes.exists()
+    for wrong in (first, "a" * 32, "../x"):
+        assert post(port, "/api/chat/restore", id=wrong)[0] == 400
+
+
+def test_renaming_a_running_chat_stays(port: int, fake: Fake, ws: tuple[Runtime, str]) -> None:
+    fake.answer({"say": ["가", "나"]}, slow=0.5)
+    chat = ask(port, ws[1], "물음")["id"]
+    assert post(port, "/api/chat/delete", id=chat)[1]["code"] == "busy"
+    assert post(port, "/api/chat/edit", id=chat, name="바꾼 이름")[0] == 200
+    assert ended(port, chat)["name"] == "바꾼 이름"
 
 
 def test_chat_tools_that_read_do_not_write(ws: tuple[Runtime, str]) -> None:

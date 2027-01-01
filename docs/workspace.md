@@ -42,6 +42,7 @@ runtime은 editor 컴퓨터에서 돌고 materials, candidate, memory, raw, filt
     candidate.md          candidate 템플릿(기본 칸: 무슨 일, 왜 재미있나, 근거, 앞뒤)
   filters/
     <이름>.sql            filter: SQL SELECT 문 하나(source나 streamer에 묶이지 않는다. 쓰는 법은 docs/filter.md)
+  chat_folders.json       지난 대화를 넣는 폴더의 이름과 차례(아래 "chats/")
   find/                   웹에서 시킨 찾기(ADR-0023). 받는 쪽과의 약속이 아니다
     <source id>.json      찾기의 상태(docs/web-find.md)
     <source id>.jsonl     마지막으로 띄운 Claude Code의 기록(stream-json). transcript와 chat의 글이 들어 있으니 밖으로 내보내지 않는다
@@ -50,6 +51,7 @@ runtime은 editor 컴퓨터에서 돌고 materials, candidate, memory, raw, filt
     .lock                 찾기가 도는 동안 잡는 잠금(한 번에 하나만)
   chats/                  웹의 채팅. 받는 쪽과의 약속이 아니다
     <대화 id>.json        대화 하나(docs/web-chat.md). 방송의 글이 섞여 있으니 밖으로 내보내지 않는다
+    .trash/               지운 대화와 그 바꾼 기록. 화면의 되돌리기가 여기서 가져온다
     <대화 id>.changes.jsonl  그 대화에서 agent가 바꾼 것, 한 줄에 하나(아래 "chats/"). 바꾼 것이 있을 때만 생긴다
     <대화 id>.lock        답이 나오는 동안과 되돌리는 동안 잡는 잠금
   pages/                  editor가 웹에서 쓰는 page. 받는 쪽과의 약속이 아니다
@@ -90,6 +92,7 @@ runtime은 editor 컴퓨터에서 돌고 materials, candidate, memory, raw, filt
 - runtime은 파일을 `<이름>.<프로세스>.<스레드>.part`에 다 쓴 뒤 바꿔 끼운다. 쓰다 죽으면 `.part` 파일이 남을 수 있고, 지워도 된다.
 - filter는 파일 하나라 복사해서 남에게 건넨다. 받은 것을 `filters/`에 넣으면 그대로 돈다. 1·2단계에서 만든 작업 폴더에는 `filters/`와 `filtered/`가 없고, 처음 저장하거나 돌릴 때 생긴다.
 - `find/`는 웹에서 찾기를 시켰을 때만 생긴다. 도는 중이 아니면 지워도 찾은 것은 그대로고, 멈춘 까닭과 제목만 잃는다.
+- `chat_folders.json`은 지난 대화를 넣는 폴더의 `{id, name}` 목록이고 적힌 차례가 보이는 차례다. 폴더를 만들었을 때만 생긴다. 지워도 대화는 남는다. 대화가 어느 폴더에 있고 고정됐는지는 대화 파일의 `folder`, `pinned`다.
 - `chats/`는 웹에서 채팅을 했을 때만 생긴다. 답이 나오는 중이 아니면 지워도 되고, 그 대화와 되돌릴 것만 잃는다. `<대화 id>.changes.jsonl`의 한 줄은 바꾼 것 하나이고 `id`, `turn`(대화의 몇 번째 말이 바꿨나, 0부터), `text`(무엇을 바꿨는지 한 줄), 되돌렸으면 `undone`이 있다. candidate면 `source`, `was`와 `to`(candidate 이름마다 바꾼 칸의 전과 뒤), `comments`(같이 남긴 comment의 id), page면 `page`, `was`(새로 만든 page면 없다), `to`(글 전체)가 더 있다.
 - `pages/`는 웹에서 page를 만들었을 때 생긴다. 파일을 직접 고치거나 넣어도 웹에 보인다. 웹은 마지막으로 본 글과 파일이 다르면 덮어쓰지 않고 알린다. 지운 page는 `.trash/`로 옮겨지고 저절로 비우지 않는다. 되살리려면 `page.md`를 `pages/`로 옮기고, 다 필요 없으면 `.trash/`를 지워도 된다. MCP 도구에는 page가 나오지 않는다.
 - page 이름의 `/`와 `\`는 `∕`(U+2215)와 `＼`(U+FF3C)로 바꿔 파일 이름에 쓴다. 점으로 시작하는 이름과 `pages/` 밖을 가리키는 심볼릭 링크는 받지 않는다.

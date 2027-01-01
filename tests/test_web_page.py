@@ -1076,7 +1076,7 @@ def test_chat_answers_and_opens_a_filter(ws: tuple[Runtime, str], fake: Fake, pa
     page.click("#newchat")
     page.wait("!document.querySelector('#said .mine')")
     page.click("#chatname")
-    page.click(".mi", "노래만 보여 줘")
+    page.click("#pastlist .pick", "노래만 보여 줘")
     page.has("#said .mine", "노래만 보여 줘")
     page.js("window.old = true; location.reload()")
     wait_raw(page)
@@ -1208,3 +1208,88 @@ def test_chat_writes_on_the_open_page(ws: tuple[Runtime, str], fake: Fake, page:
     page.wait("doc?.page === '새 것' && !document.querySelector('#said .mine')")
     page.js("history.back()")
     page.has("#said .mine", "게임 장면 여기 넣어 줘")
+
+
+def test_past_chats_are_found_and_tidied(ws: tuple[Runtime, str], fake: Fake, page: Page) -> None:
+    """지난 대화를 채팅 안에서 찾고, 옮겨 가며 열고, 고정하고 폴더에 넣고 지웠다 되돌린다."""
+    rt, _ = ws
+    rt.add_page(None, "영상")
+    page.js(
+        "window.old = true; history.replaceState(null, '', '#/' + encodeURIComponent('영상'));"
+        "location.reload()"
+    )
+    page.wait("!window.old && typeof doc !== 'undefined' && doc?.text === ''")
+
+    def say(text: str) -> None:
+        fake.answer({"say": ["답"]})
+        page.type("#ask", text)
+        page.click("#send")
+        page.wait("!$('running').checkVisibility() && document.querySelector('#said .md') !== null")
+
+    page.click("#fab")
+    say("page에서 한 말")
+    page.js("location.hash = '#1'")
+    page.wait("doc === null && src?.number === 1")
+    say("source에서 한 말")
+
+    rows = "[...document.querySelectorAll('#pastlist .psec, #pastlist .pick > span')].map(e => e.textContent)"
+    page.click("#chatname")
+    page.wait(
+        f"{rows}.join('|') === '폴더|여기서 한 대화|source에서 한 말|다른 곳에서 한 대화|page에서 한 말'"
+    )
+    assert page.js("!$('ask').checkVisibility()")
+    page.type("#pastfind", "영상")  # page 이름으로도 찾는다
+    page.wait(f"{rows}.includes('page에서 한 말') && !{rows}.includes('source에서 한 말')")
+    page.type("#pastfind", "")
+    page.wait(f"{rows}.includes('source에서 한 말')")
+
+    def menu(name: str, choice: str) -> None:
+        page.click(f"""#pastlist .prow > .ic[aria-label="'{name}' 메뉴"]""")
+        page.click(".mn:popover-open .mi", choice)
+
+    menu("page에서 한 말", "고정하기")
+    page.wait(f"{rows}.slice(0, 2).join('|') === '고정|page에서 한 말'")
+    menu("page에서 한 말", "고정 풀기")
+    page.wait(f"{rows}[0] === '폴더'")
+
+    menu("source에서 한 말", "이름 바꾸기")
+    page.wait("document.activeElement?.className === 'pin'")
+    page.type("#pastlist .pin", "순서 짜기")
+    page.send(
+        "Input.dispatchKeyEvent",
+        type="keyDown",
+        key="Enter",
+        code="Enter",
+        windowsVirtualKeyCode=13,
+        text="\\r",
+    )
+    page.wait(f"{rows}.includes('순서 짜기')")
+
+    menu("순서 짜기", "폴더로 옮기기")
+    page.click(".mn:popover-open .mi", "새 폴더")
+    page.wait("document.activeElement?.className === 'pin'")
+    page.type("#pastlist .pin", "모음")
+    page.click("#pastlist .psec", "폴더")  # 밖을 누르면 저장된다
+    page.wait(f"{rows}.join('|') === '폴더|모음|순서 짜기|다른 곳에서 한 대화|page에서 한 말'")
+
+    # 폴더 안의 줄이 다른 칸의 class를 물려받아 눌리지 않는다
+    assert page.js(
+        "[...document.querySelectorAll('#pastlist .prow')].every(e => e.scrollHeight <= e.clientHeight)"
+    )
+    menu("순서 짜기", "지우기")
+    page.wait(f"!{rows}.includes('순서 짜기')")
+    page.click("#toast .link", "되돌리기")
+    page.wait(f"{rows}.includes('순서 짜기')")
+    page.click("""#pastlist .prow > .ic[aria-label="'모음' 폴더 메뉴"]""")
+    page.click(".mn:popover-open .mi", "지우기")
+    page.wait(
+        f"{rows}.join('|') === '폴더|여기서 한 대화|순서 짜기|다른 곳에서 한 대화|page에서 한 말'"
+    )
+
+    page.click("#pastlist .pick", "page에서 한 말")  # 그곳으로 옮겨 가며 열린다
+    page.wait("doc?.page === '영상' && !$('past').checkVisibility()")
+    page.has("#said .mine", "page에서 한 말")
+    page.click("#chatname")
+    page.click("#pastlist .pick", "순서 짜기")
+    page.wait("doc === null && src?.number === 1")
+    page.has("#said .mine", "source에서 한 말")

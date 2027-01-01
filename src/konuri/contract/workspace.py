@@ -127,6 +127,10 @@ class Workspace:
             raise ValueError("없는 대화예요")
         return self.root / CHATS_DIR / f"{chat_id}.json"
 
+    def chat_folders_path(self) -> Path:
+        """대화를 넣는 폴더의 이름과 차례. 대화 파일들 밖에 둔다."""
+        return self.root / "chat_folders.json"
+
     def changes_path(self, chat_id: str) -> Path:
         """그 대화에서 agent가 바꾼 것과 바꾸기 전의 것. 되돌리려고 둔다."""
         return self.chat_path(chat_id).with_suffix(".changes.jsonl")
