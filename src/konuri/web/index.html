@@ -322,7 +322,7 @@
   #fab { position: absolute; right: 24px; bottom: 24px; z-index: 1; display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; border-radius: 999px; background: var(--blue); color: #fff; box-shadow: 0 4px 16px rgba(0, 0, 0, .16); transition: opacity .2s ease, transform .2s ease, visibility 0s; }
   #fab:hover { background: var(--deep); }
   .chatting #fab { opacity: 0; transform: scale(.6); visibility: hidden; transition-delay: 0s, 0s, .2s; }
-  .adding #fab, .paged #fab { display: none; }
+  .adding #fab { display: none; }
   #drawer { position: absolute; inset: 8px 8px 8px auto; z-index: 4; width: 432px; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 12px; background: var(--side); box-shadow: 0 8px 32px rgba(0, 0, 0, .1); overflow: hidden; transform: translateX(calc(100% + 40px)); visibility: hidden; transition: transform .2s ease, visibility 0s .2s; }
   .chatting #drawer { transform: none; visibility: visible; transition-delay: 0s; }
   .chead { flex: none; display: flex; align-items: center; min-height: 48px; padding: 0 8px; }
@@ -339,6 +339,10 @@
   .try { display: block; min-height: 32px; text-align: left; }
   .try:hover { color: var(--blue); }
   .shows { display: flex; gap: 16px; margin-top: 8px; }
+  .chg { display: flex; align-items: center; gap: 12px; margin-top: 8px; color: var(--dim); }
+  .chg > span { min-width: 0; }
+  .chg .link { flex: none; }
+  .chg + .bad { margin: 4px 0 0; }
   .why { margin: 8px 0; color: var(--dim); }
   #running { display: flex; align-items: center; justify-content: space-between; margin: 8px -8px 0 0; color: var(--dim); }
   #askbox { flex: none; margin: 0 12px 12px; border: 1px solid var(--strong); border-radius: 12px; background: #fff; }
@@ -405,6 +409,7 @@
     .pi .ch { width: 44px; }
     #toast { bottom: 84px; }
     #kids a, #toast .link { min-height: 44px; }
+    .chg { min-height: 44px; margin-top: 0; }
     #paper > article { padding: 8px 16px 100px; }
     #pagename { font-size: 20px; }
     .bl { min-height: 44px; padding: 9px 8px; }
@@ -534,7 +539,7 @@
 <div id="drawer" role="region" aria-label="채팅">
   <div class="chead"><button class="ad" id="chatname" title="지난 대화"><span class="cut"></span></button><button class="ic" id="newchat" aria-label="새 대화" title="새 대화"></button><button class="ic" id="shutchat" aria-label="채팅 닫기" title="닫기"></button></div>
   <div id="msgs"><div id="said"></div><div id="running" role="status" hidden><span>답하는 중…</span><button class="ad" id="stopchat">멈추기</button></div><div id="chatneed"></div><p class="bad" id="chatbad" role="alert" hidden></p></div>
-  <div id="askbox"><textarea id="ask" rows="2" placeholder="말로 물어보고 걸러요. #2.3은 candidate" aria-label="채팅에 할 말"></textarea><div><button class="ad" id="model"></button><button id="send" aria-label="보내기" title="보내기"></button></div></div>
+  <div id="askbox"><textarea id="ask" rows="2" placeholder="말로 묻고, 거르고, 고쳐요. #2.3은 candidate" aria-label="채팅에 할 말"></textarea><div><button class="ad" id="model"></button><button id="send" aria-label="보내기" title="보내기"></button></div></div>
 </div>
 <div class="mn" id="numbers" popover role="listbox" aria-label="number 고르기"></div>
 <div role="status"><div id="toast" hidden></div></div>
@@ -1730,6 +1735,7 @@ const paper = (() => {
     else if (dirty(d)) toast(`'${nameOf(d.page)}'에 저장하지 못한 글이 있어요`, "열기", () => open(d.page));
   }
   const save = (d) => run(() => push(d));
+  const flush = () => Promise.all([...docs.values()].filter(dirty).map(save));
   function paintNote() {
     const d = doc, box = $("pagenote");
     box.hidden = !d.note;
@@ -1941,7 +1947,6 @@ const paper = (() => {
     stopPlay();
     if (doc) leave();
     if (narrow.matches && sideOpen()) side(false);
-    if (chatting()) chat.toggle(false, false);
     $("panel").hidePopover();
     const d = doc = docs.get(page) ?? fresh(page);
     docs.set(page, d);
@@ -2096,7 +2101,7 @@ const paper = (() => {
   $("pagemore").after(menuOn($("pagemore"), (menu) => menuFor(menu, doc.page), 176));
   addEventListener("visibilitychange", () => { if (document.hidden && doc) save(doc); });
 
-  return { open, close, refresh, loadList, paintList, unsaved, nameOf, hashOf,
+  return { open, close, refresh, flush, has: (page) => pages.includes(page), loadList, paintList, unsaved, nameOf, hashOf,
     at(hash) {  // 주소가 가리키는 page. 없는 것이면 null
       if (!hash.startsWith("#/")) return null;
       try { const page = decodeURIComponent(hash.slice(2)); return pages.includes(page) ? page : null; } catch { return null; }
@@ -2719,20 +2724,27 @@ document.addEventListener("click", (e) => {
   eaten = null;
 }, true);
 
-// 채팅(docs/web-chat.md). 대화는 서버에 있고 화면은 물어보기만 한다. source마다 보던 대화와 적던 글을 기억한다
+// 채팅(docs/web-chat.md). 대화는 서버에 있고 화면은 물어보기만 한다. source와 page마다 보던 대화와 적던 글을 기억한다
 
 const chat = (() => {
   const rooms = new Map();
   let kinds = null;  // 고를 수 있는 것: {models, efforts, first}
   // list 여기서 한 대화, id 보고 있는 대화(새 대화면 null), now 그 내용, drafts 대화마다 적던 글, into 조건을 채울 filter 탭, turn 지금 듣는 것
-  const room = () => rooms.get(src.id) ?? rooms.set(src.id, { sid: src.id, list: [], id: null, now: null, drafts: {}, into: null, turn: null, bad: "", asked: false, sending: false }).get(src.id);
+  // no 칸을 가르는 번호, page 열어 둔 page(이름이 바뀌어도 같은 것이다. source의 대화면 null), stuck 되돌리지 못한 까닭
+  const room = () => {
+    const key = doc ?? src.id;
+    if (!rooms.has(key)) rooms.set(key, { no: rooms.size, sid: doc ? null : src.id, page: doc, list: [], id: null, now: null, drafts: {}, into: null, turn: null, bad: "", asked: false, sending: false, stuck: {} });
+    return rooms.get(key);
+  };
+  const place = (r) => r.page ? { page: r.page.page } : { source: r.sid };
+  const shown = (r) => r.page ? r.page === doc : !doc && r.sid === src?.id;
   const last = (c) => c?.messages.at(-1);
   const running = (r) => last(r.now)?.state === "running";
   const rest = (ms) => new Promise((done) => setTimeout(done, ms));
 
   async function load(r) {
     try {
-      const got = JSON.parse(await get("/api/chats", { source: r.sid }));
+      const got = JSON.parse(await get("/api/chats", place(r)));
       kinds = got;
       r.list = got.chats;
       if (!r.asked) {
@@ -2773,17 +2785,37 @@ const chat = (() => {
     }
   }
   function take(r, got) {
-    const was = r.now, m = last(got), had = was?.messages.length === got.messages.length ? last(was).filters.length : 0;
+    const was = r.now, m = last(got), same = was?.messages.length === got.messages.length, had = same ? last(was).filters.length : 0;
     if (r.model === undefined || !was) Object.assign(r, { model: got.model, effort: got.effort });
     Object.assign(r, { now: got, bad: "" });
     // 막 온 filter는 저절로 연다. 다시 연 대화의 것은 눌러야 열린다
-    if (was && r.sid === src?.id) for (const f of m.filters.slice(had)) if (f.source === src.number) openShown(r, f);
+    if (was && !r.page && shown(r)) for (const f of m.filters.slice(had)) if (f.source === src.number) openShown(r, f);
     if (was && running({ now: was }) && m.state !== "running" && chatting()) $("told").textContent = m.state === "done" ? "답이 왔어요" : "답이 멈췄어요";
+    if (was && m.changes.length > (same ? last(was).changes.length : 0)) renew();
+    paint();
+  }
+  // agent가 바꾼 것을 지금 보는 화면에 보인다. 다른 것은 열 때 새로 읽는다
+  function renew() {
+    if (src) { grow(src); loadLog(src); }
+    paper.refresh();
+  }
+  async function undo(r, c) {
+    const { id } = r;
+    delete r.stuck[c.id];
+    c.busy = true;
+    paint();
+    try {
+      await paper.flush();  // 치던 글을 먼저 저장해야 서버가 그 뒤에 고친 것을 안다
+      const got = JSON.parse(await post("/api/chat/undo", { id, change: c.id }));
+      if (r.id === id) r.now = got;
+      renew();
+    } catch (e) { r.stuck[c.id] = e.message; }
+    c.busy = false;
     paint();
   }
 
   async function openShown(r, f) {
-    if (f.source !== src.number) {
+    if (doc || f.source !== src.number) {
       const s = sources.find((x) => x.number === f.source);
       if (!s) return;
       await openSource(s);
@@ -2804,11 +2836,12 @@ const chat = (() => {
     Object.assign(r, { sending: true, bad: "" });
     paint();
     try {
-      const got = JSON.parse(await post("/api/chat/send", { id: r.id, source: r.sid, text: typed, model: r.model, effort: r.effort,
-        candidate: src.one, filter: at?.sql ?? null }));
+      await paper.flush();  // agent가 방금 친 글까지 읽게
+      const got = JSON.parse(await post("/api/chat/send", { id: r.id, ...place(r), text: typed, model: r.model, effort: r.effort,
+        ...(!r.page && { candidate: src.one, filter: at?.sql ?? null }) }));
       if (r.drafts[key] === typed) {
         r.drafts[key] = "";
-        if (drawnKey === `${r.sid} ${key}`) $("ask").value = "";
+        if (drawnKey === `${r.no} ${key}`) $("ask").value = "";
       }
       claude = "ready";
       if ((r.id ?? "") === key) {
@@ -2827,22 +2860,34 @@ const chat = (() => {
 
   function message(m) {
     if (m.by === "editor") return el("div", { className: "mine" }, ...refs(m.text));
-    const box = el("div", { className: "md" }, ...md(m.text));
+    const box = el("div", { className: "md" }, ...md(m.text)), r = room();
+    for (const c of m.changes) {
+      const go = c.page && !c.undone && doc?.page !== c.page && paper.has(c.page);
+      box.append(el("div", { className: "chg" }, el("span", {}, ...refs(c.text)),
+        ...(go ? [el("button", { className: "link", onclick: () => { if (narrow.matches) toggle(false, false); paper.open(c.page); } }, "열기")] : []),
+        c.undone ? el("span", {}, c.kept ? "되돌렸어요. 고쳐 둔 comment는 남겼어요" : "되돌렸어요")
+          : el("button", { className: "link", disabled: running(r) || !!c.busy, onclick: () => undo(r, c) }, "되돌리기")));
+      if (r.stuck[c.id]) box.append(el("p", { className: "bad", role: "alert" }, r.stuck[c.id]));
+    }
     if (m.filters.length) {
-      const r = room();
       box.append(el("div", { className: "shows" }, ...m.filters.map((f) => el("button", { className: "link", onclick: () => { if (narrow.matches) toggle(false); openShown(r, f); } }, "filter 열기"))));
     }
     if (m.state === "stopped") box.append(el("p", { className: "why" }, whyStopped(m)));
     return box;
   }
   function hints() {  // 지금 되는 말만 예로 든다
+    const say = (texts) => [el("p", { className: "hint" }, "이렇게 말해 보세요"), ...texts.map((t) => el("button", { className: "try", onclick: () => write(t) }, t))];
+    if (doc) {
+      const n = sources.find((s) => s.number != null && s.candidates)?.number;
+      return say([...(n ? [`#${n}에서 아직 안 정한 것을 여기 적어 줘`] : []), "여기 적힌 것을 재미있는 순서로 바꿔 줘"]);
+    }
     const kids = child(src.node, "candidates")?.kids ?? [], of = (k, key) => plain(child(k, key));
     const about = (n, text) => `#${src.number}.${n}${/[013678]$/.test(n) ? "은" : "는"} ${text}`;
     const one = src.one !== null && kidOf(src.one), group = kids.map((k) => of(k, "group")).find(Boolean);
     const unsure = kids.find((k) => of(k, "highlight") === false && typeof of(k, "number") === "number");
-    const texts = one ? [about(src.one, "왜 재미있어?"), ...(of(one, "highlight") === false ? [about(src.one, "왜 망설였어?")] : [])]
+    const texts = one ? [...(of(one, "used") === null ? [`#${src.number}.${src.one} 안 쓸래, 너무 길어서`] : []), about(src.one, "왜 재미있어?"), ...(of(one, "highlight") === false ? [about(src.one, "왜 망설였어?")] : [])]
       : [...(group ? [`'${group}'만 보여 줘`] : []), "아직 안 정한 것만 보여 줘", ...(unsure ? [about(of(unsure, "number"), "왜 망설였어?")] : [])];
-    return [el("p", { className: "hint" }, "이렇게 말해 보세요"), ...texts.map((t) => el("button", { className: "try", onclick: () => write(t) }, t))];
+    return say(texts);
   }
   function write(text) {
     const r = room();
@@ -2854,16 +2899,16 @@ const chat = (() => {
 
   let drawnKey = "";
   function paint(down = false) {
-    $("fab").hidden = !src || !!doc;  // page의 대화는 아직 없다
-    if (!src || !chatting()) return;
+    $("fab").hidden = !src && !doc;
+    if (!src && !doc || !chatting()) return;
     const r = room(), box = $("msgs"), said = $("said"), msgs = r.now?.messages ?? [];
     if (!r.asked && !r.loading) { r.loading = true; load(r); }
-    const key = `${r.sid} ${r.id ?? ""}`;
+    const key = `${r.no} ${r.id ?? ""}`;
     if (key !== drawnKey) { drawnKey = key; said.replaceChildren(); $("ask").value = r.drafts[r.id ?? ""] ?? ""; down = true; }
     const stuck = down || box.scrollHeight - box.scrollTop - box.clientHeight < 40;
     // 달라진 말만 다시 그린다. 고른 글과 누르던 단추가 그대로다
-    const parts = msgs.length ? msgs.map((m) => [JSON.stringify([m, src.cands.length, sources.length]), () => [message(m)]])
-      : r.asked && !r.id ? [[JSON.stringify([src.one, src.number, src.cands.length]), hints]] : [];
+    const parts = msgs.length ? msgs.map((m) => [JSON.stringify([m, doc ? marks.size : src.cands.length, sources.length, m.changes?.length && [running(r), doc?.page, m.changes.map((c) => [r.stuck[c.id], paper.has(c.page)])]]), () => [message(m)]])
+      : r.asked && !r.id ? [[JSON.stringify(doc ? sources.length : [src.one, src.number, src.cands.length]), hints]] : [];
     parts.forEach(([sig, make], i) => {
       if (said.children[i]?.sig === sig) return;
       const part = el("div", { sig }, ...make());

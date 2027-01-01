@@ -1136,3 +1136,75 @@ def test_chat_fills_the_open_filter(ws: tuple[Runtime, str], fake: Fake, page: P
     page.click("#send")
     page.wait("tabs.length === 1 && at.good?.kept === '2' && at.tree.where.items.length === 1")
     page.has(".tab.on", "start > 5")
+
+
+def test_chat_closes_and_undoes(ws: tuple[Runtime, str], fake: Fake, page: Page) -> None:
+    """말로 닫으면 보던 화면이 바로 바뀌고, 되돌리기를 누르면 돌아온다. 그 뒤에 고친 것은 덮지 않는다."""
+    rt, sid = ws
+    rt.write_node(sid, SummaryNode("p1", "가짜", LineRange(1, 10)))
+    assert rt.number_candidates(sid, unsifted=True)
+    rt.write_raw(sid)
+    page.js("window.old = true; history.replaceState(null, '', '#1.3'); location.reload()")
+    page.has("#one h1", "c 게임")
+    page.click("#fab")
+    page.has("#said .try", "#1.3 안 쓸래, 너무 길어서")
+    page.click("#said .try")
+    close = {"source": 1, "numbers": [3], "state": "dropped", "why": "너무 길어서"}
+    fake.answer({"call": ["close_candidates", close]}, {"say": ["#1.3을 닫았어요."]})
+    page.click("#send")
+    page.has("#said .chg", "#1.3: dropped로 닫았어요")
+    line = "getComputedStyle(document.querySelector('#said .chg > span')).textDecorationLine"
+    assert page.js(line) == "none"  # 다 한 할 일의 취소선이 옮겨 붙지 않는다
+    page.has("#state", "dropped")
+    page.has("#onelog .cm", "너무 길어서")
+    page.click("#said .chg .link", "되돌리기")
+    page.has("#said .chg", "되돌렸어요")
+    page.has("#state", "open")
+    page.wait("!document.querySelector('#onelog .cm')")
+
+    page.type("#ask", "다시 닫아 줘")
+    page.click("#send")
+    page.wait("document.querySelectorAll('#said .chg .link').length === 1")
+    page.has("#state", "dropped")
+    rt.mark_used(sid, used=["c 게임"], by="editor")
+    page.click("#said .chg .link", "되돌리기")
+    page.has("#said [role=alert]", "또 바뀌어서 되돌리지 않았어요")
+    assert rt.read_comments(sid)[-1]["used"] is True
+
+
+def test_chat_writes_on_the_open_page(ws: tuple[Runtime, str], fake: Fake, page: Page) -> None:
+    """page를 연 채로 적어 달라고 하면 그 자리에 보인다. 치던 글은 먼저 저장되고, 되돌리기가 그 글을 덮지 않는다."""
+    rt, sid = ws
+    rt.write_node(sid, SummaryNode("p1", "가짜", LineRange(1, 10)))
+    assert rt.number_candidates(sid, unsifted=True)
+    rt.write_raw(sid)
+    rt.add_page(None, "영상", "내가 쓴 글")
+    page.js(
+        "window.old = true; history.replaceState(null, '', '#/' + encodeURIComponent('영상'));"
+        "location.reload()"
+    )
+    page.wait("!window.old && typeof doc !== 'undefined' && doc?.text === '내가 쓴 글'")
+    page.click("#fab")
+    page.has("#said .hint", "이렇게 말해 보세요")
+    fake.answer(
+        {"call": ["add_to_page", {"page": "영상", "md": "- #1.3"}]},
+        {"call": ["add_page", {"name": "새 것", "md": "- #1.4"}]},
+        {"say": ["적었어요."]},
+    )
+    page.type("#ask", "게임 장면 여기 넣어 줘")
+    page.click("#send")
+    page.wait("doc.text === '내가 쓴 글\\n\\n- #1.3' && !$('running').checkVisibility()")
+    page.has("#lines", "c 게임")
+    page.wait("document.querySelectorAll('#said .chg').length === 2")
+    page.has("#pages", "새 것")
+
+    page.click("#lines .bl", "내가 쓴 글")
+    page.type("#lines textarea", "내가 더 쓴 글")
+    page.click("#said .chg .link", "되돌리기")
+    page.has("#said [role=alert]", "page가 또 바뀌어서 되돌리지 않았어요")
+    assert rt.read_page("영상")[0] == "내가 더 쓴 글\n\n- #1.3"
+
+    page.click("#said .chg .link", "열기")  # page마다 대화가 따로다
+    page.wait("doc?.page === '새 것' && !document.querySelector('#said .mine')")
+    page.js("history.back()")
+    page.has("#said .mine", "게임 장면 여기 넣어 줘")
