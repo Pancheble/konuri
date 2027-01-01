@@ -22,11 +22,12 @@ from typing import Any
 import pytest
 from test_capture import RED, make_video
 from test_filter import make
+from test_memory import person
 from test_raw import cand
 from test_materials_url import CHZZK
 from test_web_find import TITLE, Fake, serve
 
-from konuri.contract import LineRange, SummaryNode
+from konuri.contract import LineRange, MemoryPlace, SummaryNode
 from konuri.runtime import Runtime
 from konuri.web import find as find_module
 from konuri.web.conditions import to_sql
@@ -485,6 +486,9 @@ def test_find_grow_stop_resume_done(empty: Page, fake: Fake, tmp_path: Path) -> 
     page.has("#steps", "읽고 고르기 2/5")
     page.has("#sources .si", "읽기 2/5")
     wait_count(page, 2)
+    page.click("#flowtab button")
+    page.has("#flow", "아직 찾는 중이에요. 다 찾으면 흐름이 나와요.")
+    page.click("#tabs .tab button", "raw")
 
     # 늘어나도 보던 것은 그대로다: 펴 둔 줄(같은 요소), 줄의 높이, 옆의 자리
     rt, sid = found(tmp_path)
@@ -529,6 +533,8 @@ def test_find_grow_stop_resume_done(empty: Page, fake: Fake, tmp_path: Path) -> 
     page.wait("document.querySelector('#find').hidden")  # 다 되면 줄이 사라진다
     wait_count(page, 48)
     page.has("#json", "#1.48")  # 다시 열지 않아도 number가 붙는다
+    page.click("#flowtab button")
+    page.wait("document.querySelectorAll('.fl').length > 0")
     assert len(rt.list_candidates(sid)) == 48
 
 
@@ -561,6 +567,75 @@ def test_offline_says_how_to_start_again(ws: tuple[Runtime, str], tmp_path: Path
         finally:
             back.shutdown()
             back.server_close()
+
+
+FLOW = "[...document.querySelectorAll('.fl .to')].map((e) => e.innerText.split('\\n').pop())"
+HERE = (
+    "[...document.querySelectorAll('.fl.on .to')].map((e) => e.innerText.split('\\n').pop()).join()"
+)
+TRICK = "<img src=x onerror='window.ran = 1'><script>window.ran = 1</script>"
+
+
+def test_flow_tab(ws: tuple[Runtime, str], page: Page) -> None:
+    """차례로 보이고, 펴면 안의 것이 나오고, 누르면 그 시각이 재생된다. raw 탭의 JSON은 그대로다."""
+    rt, sid = ws
+    page.click("#flowtab button")
+    page.has("#flow", "이 source에는 흐름이 없어요.")
+    page.has("#flow", "가짜A")  # source memory는 흐름이 없어도 보인다
+
+    # 한 줄은 2초다: 줄 n은 2(n-1)초에 시작한다
+    rt.write_node(sid, SummaryNode("p1", "인사", LineRange(1, 2)))
+    rt.write_node(sid, SummaryNode("p2", "벌칙", LineRange(3, 5)))
+    rt.write_node(sid, SummaryNode("p3", TRICK, LineRange(6, 8)))
+    rt.write_node(sid, SummaryNode("p4", "마무리", LineRange(9, 10)))
+    rt.write_node(sid, SummaryNode("a", "앞", LineRange(1, 5), ["p1", "p2"]))
+    rt.write_node(sid, SummaryNode("b", "뒤", LineRange(6, 10), ["p3", "p4"]))
+    rt.write_memory(sid, MemoryPlace.SOURCE, replace(person("가짜A"), description=TRICK))
+    rt.write_memory(sid, MemoryPlace.STREAMER, person("다른 자리"))
+    rt.write_raw(sid)
+    page.js("window.old = true")
+    page.send("Page.reload")
+    wait_raw(page)
+    text = page.js("src.text")
+    json_text = page.text("#json")
+    page.click("#flowtab button")
+    page.wait(f"{FLOW}.length === 4")
+    assert page.js(FLOW) == ["앞", "인사", "벌칙", "뒤"]  # 맨 앞의 덩어리만 펴져 있다
+    assert page.js("document.querySelector('#json').offsetParent === null")
+    assert "가짜B" in page.text("#flow ul") and "다른 자리" not in page.text("#flow")
+
+    page.js("how = { kind: 'embed', url: 'about:blank?t=' }; true")
+    page.click(".fl.kid .to", "0:00:04")
+    page.wait("frame()?.src.endsWith('t=4')")
+    assert page.text("#at") == "0:00:04" and page.js(HERE) == "벌칙"
+    assert page.text(".cu.on").startswith("0:00:04")  # 영상 아래의 대사도 같이 간다
+    page.click('.fl .fold[aria-expanded="true"]')
+    page.wait(f"{FLOW}.length === 2")
+    assert page.js(HERE) == "앞"  # 접으면 그 덩어리가 지금이다
+    page.click(".fl:has(.to span:last-child) + div + .fl .fold")
+    page.wait(f"{FLOW}.length === 4")
+    page.js("now = { t: 17, name: '' }; paintSpot()")  # 재생이 넘어갔다
+    assert page.js(HERE) == "마무리"
+    assert page.js(FLOW)[2] == TRICK and TRICK in page.text("#flow ul")
+    assert page.js("window.ran === undefined && !document.querySelector('#flow :is(img, script)')")
+
+    # raw가 다시 만들어져도 흐름이 그대로면 그 줄이 그대로다
+    page.js("window.row = document.querySelector('.fl'); grow(src); true")
+    page.wait("!src.growing")
+    assert page.js("row.isConnected")
+    for width in (1400, 390):
+        narrow(page, width)
+        assert page.js(NO_SIDEWAYS), width
+    assert page.js(
+        "document.querySelector('aside').getBoundingClientRect().bottom"
+        " <= document.querySelector('#flow').getBoundingClientRect().top"
+    )
+    narrow(page, 1400)
+    page.click("#commenttab button")
+    page.wait("document.querySelector('#flow').hidden && !document.querySelector('#talk').hidden")
+    page.click("#tabs .tab button", "raw")
+    page.wait("!!document.querySelector('#json').offsetParent")
+    assert page.text("#json") == json_text and page.js("src.text") == text
 
 
 @pytest.mark.parametrize("missing", [True, False])
@@ -719,7 +794,7 @@ HOSTILE = """**굵게** `#2`는 그대로 [좋은 곳](https://example.com/a)
 
 > 인용
 """
-NO_SIDEWAYS = """[document.documentElement, ...document.querySelectorAll('#doc, #talk, .cm, .md')]
+NO_SIDEWAYS = """[document.documentElement, ...document.querySelectorAll('#doc, #talk, #flow, .cm, .md')]
   .every((e) => !e.offsetParent && e !== document.documentElement || e.scrollWidth <= e.clientWidth + 1)"""
 
 
