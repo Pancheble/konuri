@@ -1975,13 +1975,6 @@ class Runtime:
         with _locked(path.parent):
             saved = _read_json(path) if path.exists() else None
             state: dict[str, Any] = dict(saved or {"source": None, "read": False})
-            if saved is None:
-                # 이 기록이 없던 때에 찾은 채널이면 그때 읽었다. 그때는 조각을 읽기 전에 클립부터 읽었다.
-                for s in self.list_sources():
-                    if (s.platform, s.channel) == (source.platform, source.channel):
-                        if self._has_nodes(s.id):
-                            state = {"source": s.id, "read": True}
-                            break
             yield state
             if state != saved:
                 _write_json(path, state)
@@ -1991,13 +1984,10 @@ class Runtime:
         by = state["source"]
         if not state["read"] or by is None:
             return False
-        if self._has_nodes(by):  # 준비를 마치고 조각을 읽었다
+        if any(self.workspace.node_path(by, "_").parent.glob("*.json")):  # 조각을 읽기 시작했다
             return True
         docs = self._docs(self._memory_dir(source_id, MemoryPlace.STREAMER), MemoryPlace.STREAMER)
         return by != source_id and any(d.source == by for _, d in docs)
-
-    def _has_nodes(self, source_id: str) -> bool:
-        return any(self.workspace.node_path(source_id, "_").parent.glob("*.json"))
 
     def _clip_source(self, source: Source) -> ClipSource | None:
         return next(

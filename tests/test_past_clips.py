@@ -210,19 +210,19 @@ def test_nothing_to_read_is_tried_again_next_time(tmp_path: Path, sample: Path) 
 
 
 def test_streamers_found_before_the_record(tmp_path: Path, sample: Path) -> None:
-    """기록이 없던 때에 조각까지 읽은 streamer는 다시 읽지 않는다. 넣기만 하고 찾지 않았으면 읽는다."""
+    """기록이 없던 때에 조각까지 읽은 streamer도 다음 source에서 한 번 읽고, 그다음에는 읽지 않는다."""
     platform = Platform(sample)
     rt = runtime(tmp_path, platform)
-    record = tmp_path / "ws" / "streamers" / "chzzk-c1" / "past_clips.json"
     old = add(rt, 1)
-    record.unlink()
-    assert rt.read_clips(old, count=1).total == 4
     start_reading(rt, old)
-    record.unlink()
-    asked = len(platform.asked)
+    (tmp_path / "ws" / "streamers" / "chzzk-c1" / "past_clips.json").unlink()
+    platform.asked.clear()
     new = add(rt, 2)
-    assert rt.read_clips(new).total == rt.read_clips(old).total == 0
-    assert len(platform.asked) == asked and not has_clips(rt, new)
+    assert has_clips(rt, new) and read_all(rt, new) == 4
+    start_reading(rt, new)
+    third = add(rt, 3)
+    assert rt.read_clips(third).total == rt.read_clips(old).total == 0
+    assert len(platform.asked) == 1 and not has_clips(rt, third)
 
 
 def test_sources_without_a_channel_skip_past_clips(tmp_path: Path, sample: Path) -> None:
