@@ -51,7 +51,7 @@ def test_workspace_layout(tmp_path: Path) -> None:
 def test_unbuilt_actions_say_not_yet(tmp_path: Path) -> None:
     runtime = Runtime(tmp_path)
     actions = [m for n, m in inspect.getmembers(runtime, inspect.ismethod) if not n.startswith("_")]
-    assert len(actions) == 50
+    assert len(actions) == 57
     built = {
         "look",
         "label_source",
@@ -75,6 +75,13 @@ def test_unbuilt_actions_say_not_yet(tmp_path: Path) -> None:
         "add_comment",
         "edit_comment",
         "delete_comment",
+        "list_pages",
+        "read_page",
+        "write_page",
+        "add_page",
+        "rename_page",
+        "delete_page",
+        "restore_page",
         "read_memory_index",
         "read_memory",
         "write_memory",

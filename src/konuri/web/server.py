@@ -22,7 +22,7 @@ from konuri.contract import SourceKind
 from konuri.contract.workspace import CHAT_FILE, RAW_FILE, TRANSCRIPT_FILE, TRANSCRIPT_PARTIAL
 from konuri.materials import FileFetcher
 from konuri.materials.url import ChzzkFetcher, SoopFetcher, UrlFetcher
-from konuri.runtime import Runtime
+from konuri.runtime import PageChanged, Runtime
 from konuri.web.chat import Chats
 from konuri.web.claude import Refused, ready
 from konuri.web.conditions import columns, from_sql, to_sql
@@ -115,6 +115,8 @@ def make_server(runtime: Runtime, port: int = PORT) -> Server:
                 self._send(200, got)
             except Conflict as e:
                 self._send(409, {"error": str(e), "sql": e.sql})
+            except PageChanged as e:
+                self._send(409, {"error": str(e), "md": e.md, "v": e.v})
             except Refused as e:
                 self._send(409, {"error": str(e), "code": e.code})
             except ConnectionError:  # 영상을 옮기면 브라우저가 받던 것을 끊는다
@@ -355,6 +357,58 @@ def _delete_comment(rt: Runtime, q: dict[str, Any]) -> dict[str, Any]:
     return {}
 
 
+def _marks(rt: Runtime, _: dict[str, Any]) -> list[dict[str, Any]]:
+    """page에 적은 number 옆에 보일 것: source마다 number가 붙은 candidate의 title, group, 상태."""
+    # ponytail: 부를 때마다 raw를 다 읽는다. source가 아주 많아 느려지면 파일의 시각으로 기억해 둔다
+    out: list[dict[str, Any]] = []
+    for s in rt.list_sources():
+        path = rt.workspace.source_dir(s.id) / RAW_FILE
+        found: list[dict[str, Any]] = (
+            json.loads(path.read_bytes())["candidates"] if path.exists() else []
+        )
+        cands: list[dict[str, Any]] = [
+            {
+                "number": c["number"],
+                "title": c.get("title") or c["name"],
+                "group": c.get("group"),
+                "used": c.get("used"),
+            }
+            for c in found
+            if c.get("number") is not None
+        ]
+        out.append({"id": s.id, "candidates": cands})
+    return out
+
+
+def _pages(rt: Runtime, _: dict[str, Any]) -> list[str]:
+    return rt.list_pages()
+
+
+def _page(rt: Runtime, q: dict[str, Any]) -> dict[str, Any]:
+    md, v = rt.read_page(q["page"])
+    return {"md": md, "v": v}
+
+
+def _write_page(rt: Runtime, q: dict[str, Any]) -> dict[str, Any]:
+    return {"v": rt.write_page(q["page"], q["md"], q["v"])}
+
+
+def _add_page(rt: Runtime, q: dict[str, Any]) -> dict[str, Any]:
+    return {"page": rt.add_page(q.get("under"))}
+
+
+def _rename_page(rt: Runtime, q: dict[str, Any]) -> dict[str, Any]:
+    return {"page": rt.rename_page(q["page"], q["name"])}
+
+
+def _delete_page(rt: Runtime, q: dict[str, Any]) -> dict[str, Any]:
+    return {"gone": rt.delete_page(q["page"])}
+
+
+def _restore_page(rt: Runtime, q: dict[str, Any]) -> dict[str, Any]:
+    return {"page": rt.restore_page(q["gone"])}
+
+
 ROUTES = {
     ("GET", "/api/sources"): _sources,
     ("GET", "/api/filters"): _filters,
@@ -367,6 +421,14 @@ ROUTES = {
     ("POST", "/api/comment"): _comment,
     ("POST", "/api/comment/edit"): _edit_comment,
     ("POST", "/api/comment/delete"): _delete_comment,
+    ("GET", "/api/marks"): _marks,
+    ("GET", "/api/pages"): _pages,
+    ("GET", "/api/page"): _page,
+    ("POST", "/api/page"): _write_page,
+    ("POST", "/api/page/add"): _add_page,
+    ("POST", "/api/page/rename"): _rename_page,
+    ("POST", "/api/page/delete"): _delete_page,
+    ("POST", "/api/page/restore"): _restore_page,
     ("GET", "/api/raw"): _raw,
     ("GET", "/api/lines"): _lines,
     ("GET", "/api/video"): _video,

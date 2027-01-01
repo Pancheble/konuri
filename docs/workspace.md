@@ -48,6 +48,11 @@ runtime은 editor 컴퓨터에서 돌고 materials, candidate, memory, raw, filt
   chats/                  웹의 채팅. 받는 쪽과의 약속이 아니다
     <대화 id>.json        대화 하나(docs/web-chat.md). 방송의 글이 섞여 있으니 밖으로 내보내지 않는다
     <대화 id>.lock        답이 나오는 동안 잡는 잠금
+  pages/                  editor가 웹에서 쓰는 page. 받는 쪽과의 약속이 아니다
+    <이름>.md             page 하나. 마크다운이고 number(`#2`, `#2.3`, `#2 1:12:05`)만 적는다. title과 상태는 넣지 않는다
+    <이름>/<아래 이름>.md  그 아래에 둔 page. 위 page와 이름이 같은 폴더에 있고, 몇 겹이든 된다
+    .trash/<지운 번호>/   지운 page. 있던 자리(`where`), 글(`page.md`), 아래 page(`page/`)
+    .lock                 page를 고치는 동안 잡는 잠금
 ```
 
 - source id는 주소나 파일 경로에서 만든다(`source_id`). 같은 source를 다시 넣으면 같은 폴더를 쓰고, 이미 뽑은 materials를 다시 쓴다.
@@ -70,6 +75,8 @@ runtime은 editor 컴퓨터에서 돌고 materials, candidate, memory, raw, filt
 - filter는 파일 하나라 복사해서 남에게 건넨다. 받은 것을 `filters/`에 넣으면 그대로 돈다. 1·2단계에서 만든 작업 폴더에는 `filters/`와 `filtered/`가 없고, 처음 저장하거나 돌릴 때 생긴다.
 - `find/`는 웹에서 찾기를 시켰을 때만 생긴다. 도는 중이 아니면 지워도 찾은 것은 그대로고, 멈춘 까닭과 제목만 잃는다.
 - `chats/`는 웹에서 채팅을 했을 때만 생긴다. 답이 나오는 중이 아니면 지워도 되고, 그 대화만 잃는다.
+- `pages/`는 웹에서 page를 만들었을 때 생긴다. 파일을 직접 고치거나 넣어도 웹에 보인다. 웹은 마지막으로 본 글과 파일이 다르면 덮어쓰지 않고 알린다. 지운 page는 `.trash/`로 옮겨지고 저절로 비우지 않는다. 되살리려면 `page.md`를 `pages/`로 옮기고, 다 필요 없으면 `.trash/`를 지워도 된다. MCP 도구에는 page가 나오지 않는다.
+- page 이름의 `/`와 `\`는 `∕`(U+2215)와 `＼`(U+FF3C)로 바꿔 파일 이름에 쓴다. 점으로 시작하는 이름과 `pages/` 밖을 가리키는 심볼릭 링크는 받지 않는다.
 - source id와 summary tree 마디 id는 파일 이름이 되므로 `/`, `\`, `..`를 받지 않는다. filter 이름도 그렇다. streamer 이름과 memory 문서 이름은 `/`를 `∕`(U+2215)로, `\`를 `＼`(U+FF3C)로 바꿔 파일 이름에 쓴다(`..`와 빈 이름은 받지 않는다).
 
 ## chat의 열

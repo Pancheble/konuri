@@ -33,6 +33,8 @@ const FILES = {
   "/api/video": async () => ({ kind: "none", error: "지어낸 방송이라 영상은 없어요." }),
   "/api/filters": async () => python ? null : [],
   "/api/comments": async () => python ? null : [],  // 화면을 열 때마다 묻는다. 파이썬을 받게 하지 않는다
+  "/api/pages": async () => python ? null : [],
+  "/api/marks": async () => python ? null : [],
   "/api/lines": async (q) => {
     const rows = (await data)[q.file];
     return q.ranges ? q.ranges.split(",").flatMap((r) => { const [a, b] = r.split("-"); return rows.slice(a - 1, b); }) : rows;

@@ -52,17 +52,25 @@
   #list { flex: 1; min-height: 0; padding: 0 8px 16px; overflow: auto; }
   #list h2 { display: flex; align-items: center; justify-content: space-between; height: 32px; margin: 12px 0 0; padding-left: 8px; color: var(--dim); font-size: 12px; font-weight: 600; }
   #list p { margin: 4px 8px; color: var(--dim); font-size: 12px; }
-  #add { opacity: 0; }
-  #side:hover #add, #add:focus-visible { opacity: 1; }
-  @media (hover: none) { #add { opacity: 1; } }
+  #list h2 .ic, .pi .ic { opacity: 0; }
+  #side:hover h2 .ic, .pi:hover .ic, .pi .ic:has(+ :popover-open), #list .ic:focus-visible { opacity: 1; }
+  @media (hover: none) { #list .ic { opacity: 1; } }
   .si { display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 0 8px; border-radius: 8px; text-align: left; }
   .si:hover { background: var(--hover); }
   .si:focus-visible { outline-offset: -2px; }
   .si svg { color: var(--dim); }
   .si .cut { flex: 1; }
   .si small { flex: none; color: var(--dim); font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; }
-  .si[aria-current] { background: var(--line); font-weight: 600; }
-  .si[aria-current] svg { color: var(--blue); }
+  .si[aria-current], .si:has([aria-current]) { background: var(--line); font-weight: 600; }
+  .si[aria-current] svg, .si [aria-current] svg { color: var(--blue); }
+  /* page의 줄. 접는 화살표는 이름 바로 옆에 있다 */
+  .pi { gap: 4px; padding: 0 0 0 calc(8px + var(--d) * 24px); cursor: pointer; }
+  .pi .nm { flex: 0 1 auto; display: flex; align-items: center; gap: 8px; min-width: 0; align-self: stretch; }
+  .pi .ch { flex: none; display: flex; align-items: center; justify-content: center; width: 24px; align-self: stretch; }
+  .pi .ch svg { transition: transform .15s; }
+  .pi .ch[aria-expanded="true"] svg { transform: rotate(90deg); }
+  .pi .ic { margin-left: auto; }
+  .pi .mn { font-weight: 400; }
   #unfold { width: 0; margin-right: -4px; opacity: 0; visibility: hidden; overflow: hidden; transition: width .2s ease, opacity .2s ease; }
   .noside #unfold { width: 32px; margin-right: 0; opacity: 1; visibility: visible; }
   #shade { display: none; position: absolute; inset: 0; z-index: 2; background: rgba(0, 0, 0, .25); transition: opacity .2s ease, visibility 0s; }
@@ -251,11 +259,52 @@
   .acts .big { height: 32px; }
   #commenttab { margin-left: auto; }
 
+  /* page. 한 줄이 한 칸이고 누른 줄만 마크다운 그대로 보인다 */
+  .paged header { border-color: transparent; }
+  .paged :is(.crumb:not(#pagecrumb), .take, #tabs), body:not(.paged) #pagemore { display: none; }
+  #pagecrumb { gap: 8px; font-size: 14px; }
+  #pagecrumb a { color: var(--dim); text-decoration: none; }
+  #pagecrumb a:hover { color: var(--ink); }
+  #paper { display: block; overflow: auto; }
+  #paper > article { width: 100%; max-width: 740px; margin: 0 auto; padding: 16px 32px 100px; }
+  #pagename { display: block; width: 100%; margin: 16px 0 12px; padding: 0; border: 0; outline: none; background: none; color: inherit; font: inherit; font-size: 28px; font-weight: 600; line-height: 1.3; letter-spacing: -.5px; }
+  #pagename::placeholder { color: var(--dim); }
+  #pagenote { margin: 0 0 12px; }
+  #pagenote .link { margin-right: 8px; }
+  .bl { min-height: 32px; margin: 0 -8px; padding: 4px 8px; border-radius: 8px; font-size: 16px; line-height: 1.6; cursor: text; overflow-wrap: anywhere; }
+  .bl:hover { background: var(--side); }
+  .bl.md > * { margin: 0; }
+  .bl.md h3 { font-size: 20px; line-height: 1.6; }
+  .bl.md h4 { font-size: 16px; line-height: 1.6; }
+  .bl:has(h3) { margin-top: 16px; }
+  .bl hr { position: relative; top: 11px; }
+  .bl .dim { color: var(--dim); }
+  textarea.bl { display: block; width: calc(100% + 16px); border: 0; outline: none; background: var(--sel); color: inherit; font-family: inherit; letter-spacing: inherit; resize: none; overflow: hidden; }
+  .bl .ref { display: inline; width: auto; margin: 0; color: inherit; text-decoration: none; }
+  .bl .ref svg { margin: 0 4px 0 0; vertical-align: -3px; }
+  .bl .ref small { color: var(--dim); font-size: 14px; }
+  .md .todo { list-style: none; margin-left: -24px; display: flex; gap: 8px; }
+  .md .todo input { flex: none; width: 16px; height: 16px; margin: .3em 0 0; accent-color: var(--blue); }
+  .md .todo span { min-width: 0; }
+  .md .did > span { color: var(--dim); text-decoration: line-through; }
+  #tail { min-height: 64px; cursor: text; }
+  #kids { margin-top: 24px; padding-top: 12px; border-top: 1px solid var(--line); }
+  #kids a { display: flex; align-items: center; gap: 8px; min-height: 32px; color: inherit; text-decoration: none; }
+  #kids a:hover { color: var(--blue); }
+  #numbers .mi { cursor: pointer; }
+  #numbers .mi[aria-selected="true"] { background: var(--hover); }
+  #numbers .mi > svg { opacity: 1; color: var(--dim); }
+  #numbers .mi > .st.open { color: var(--open); } #numbers .mi > .st.used { color: var(--used); } #numbers .mi > .st.dropped { color: var(--red); }
+  #numbers .mi b { flex: none; color: var(--dim); font-weight: 400; font-variant-numeric: tabular-nums; }
+  .mn hr { margin: 4px 8px; border: 0; border-top: 1px solid var(--line); }
+  #toast { position: fixed; left: 50%; bottom: 24px; z-index: 5; display: flex; align-items: center; gap: 16px; width: max-content; max-width: calc(100vw - 32px); min-height: 40px; padding: 4px 16px; border-radius: 12px; background: #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, .07), 0 12px 32px rgba(0, 0, 0, .12); transform: translateX(-50%); overflow-wrap: anywhere; }
+  #toast .link { flex: none; min-height: 32px; }
+
   /* 채팅. 사이드바와 같은 판이 오른쪽에서 밀려 나와 덮는다 */
   #fab { position: absolute; right: 24px; bottom: 24px; z-index: 1; display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; border-radius: 999px; background: var(--blue); color: #fff; box-shadow: 0 4px 16px rgba(0, 0, 0, .16); transition: opacity .2s ease, transform .2s ease, visibility 0s; }
   #fab:hover { background: var(--deep); }
   .chatting #fab { opacity: 0; transform: scale(.6); visibility: hidden; transition-delay: 0s, 0s, .2s; }
-  .adding #fab { display: none; }
+  .adding #fab, .paged #fab { display: none; }
   #drawer { position: absolute; inset: 8px 8px 8px auto; z-index: 4; width: 432px; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 12px; background: var(--side); box-shadow: 0 8px 32px rgba(0, 0, 0, .1); overflow: hidden; transform: translateX(calc(100% + 40px)); visibility: hidden; transition: transform .2s ease, visibility 0s .2s; }
   .chatting #drawer { transform: none; visibility: visible; transition-delay: 0s; }
   .chead { flex: none; display: flex; align-items: center; min-height: 48px; padding: 0 8px; }
@@ -324,7 +373,13 @@
     .noside #side { margin-left: 8px; transform: translateX(calc(-100% - 40px)); }
     #shade { display: block; }
     .noside #shade { opacity: 0; visibility: hidden; transition-delay: 0s, .2s; }
-    #add { opacity: 1; }
+    #list .ic { opacity: 1; }
+    .pi .ch { width: 44px; }
+    #toast { bottom: 84px; }
+    #kids a, #toast .link { min-height: 44px; }
+    #paper > article { padding: 8px 16px 100px; }
+    #pagename { font-size: 20px; }
+    .bl { min-height: 44px; padding: 9px 8px; }
     .si, .seek, .ad, .ic, .out, .big, .mi, .cb, .in, #link, #who, #pill, .tab > button:first-child, .cu, .link, .cm .ad, .acts .out, .acts .big { min-height: 44px; }
     .ic, .tab .ic, .noside #unfold { min-width: 44px; }
     .jl { min-height: 44px; }
@@ -362,9 +417,9 @@
 </style>
 </head>
 <body>
-<nav id="side" aria-label="source">
-  <div class="hd"><label class="seek"><input id="seek" type="search" placeholder="검색" aria-label="source 검색" autocomplete="off" spellcheck="false"></label><button class="ic" id="shut" aria-label="목록 접기" title="목록 접기 (⌘\)"></button></div>
-  <div id="list"><h2>source<button class="ic" id="add" aria-label="source 넣기" title="source 넣기"></button></h2><div id="sources"></div></div>
+<nav id="side" aria-label="source와 page">
+  <div class="hd"><label class="seek"><input id="seek" type="search" placeholder="검색" aria-label="source와 page 검색" autocomplete="off" spellcheck="false"></label><button class="ic" id="shut" aria-label="목록 접기" title="목록 접기 (⌘\)"></button></div>
+  <div id="list"><h2>source<button class="ic" id="add" aria-label="source 넣기" title="source 넣기"></button></h2><div id="sources"></div><h2>page<button class="ic" id="addpage" aria-label="page 만들기" title="page 만들기"></button></h2><div id="pages"></div></div>
 </nav>
 <div id="shade"></div>
 <div id="mid">
@@ -374,6 +429,8 @@
     <button class="ad" id="back" hidden>돌아가기</button>
     <div class="crumb"><span id="number"></span><h1 class="cut" id="title">konuri</h1><span id="length"></span></div>
     <div class="crumb" id="onecrumb" hidden><button class="cut" id="tosource"></button>/<b id="onenumber"></b><button class="ic" id="prev" aria-label="앞 candidate" title="앞 candidate"></button><button class="ic" id="next" aria-label="다음 candidate" title="다음 candidate"></button></div>
+    <div class="crumb" id="pagecrumb" hidden></div>
+    <button class="ic" id="pagemore" aria-label="page 메뉴" title="page 메뉴"></button>
     <div class="take"><button class="ad" id="copy" disabled>복사</button><button class="ad" id="write" hidden>파일로 저장</button></div>
   </div>
   <div id="tabs" role="group" aria-label="raw와 filter"></div>
@@ -426,6 +483,13 @@
   </article></div>
   <div id="info" role="complementary" aria-label="정보"></div>
 </main>
+<main id="paper" hidden><article>
+  <input id="pagename" placeholder="제목 없음" aria-label="page 제목" autocomplete="off" spellcheck="false">
+  <p class="bad" id="pagenote" role="alert" hidden></p>
+  <div id="lines"></div>
+  <div id="tail"></div>
+  <div id="kids" hidden></div>
+</article></main>
 </div>
 <div class="mn" id="panel" popover role="dialog" aria-label="filter 조건">
   <div class="fr">
@@ -440,6 +504,8 @@
   <div id="msgs"><div id="said"></div><div id="running" role="status" hidden><span>답하는 중…</span><button class="ad" id="stopchat">멈추기</button></div><div id="chatneed"></div><p class="bad" id="chatbad" role="alert" hidden></p></div>
   <div id="askbox"><textarea id="ask" rows="2" placeholder="말로 물어보고 걸러요. #2.3은 candidate" aria-label="채팅에 할 말"></textarea><div><button class="ad" id="model"></button><button id="send" aria-label="보내기" title="보내기"></button></div></div>
 </div>
+<div class="mn" id="numbers" popover role="listbox" aria-label="number 고르기"></div>
+<div role="status"><div id="toast" hidden></div></div>
 <div class="sr" role="status" id="told"></div>
 <script>
 const $ = (id) => document.getElementById(id);
@@ -466,6 +532,8 @@ const ICONS = {
   up: '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
   sparkles: '<path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"/><path d="M20 2v4"/><path d="M22 4h-4"/><circle cx="4" cy="20" r="2"/>',
   tick: '<path d="M20 6 9 17l-5-5"/>',
+  page: '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
+  more: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
   play: '<path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/>',
   pause: '<rect x="14" y="3" width="5" height="18" rx="1"/><rect x="5" y="3" width="5" height="18" rx="1"/>',
   open: '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="12" r="10"/>',
@@ -492,7 +560,7 @@ async function call(method, path, body) {
   const text = await res.text();
   if (res.ok) return text;
   const got = JSON.parse(text);
-  throw Object.assign(new Error(got.error), { sql: got.sql, code: got.code });
+  throw Object.assign(new Error(got.error), { sql: got.sql, code: got.code, md: got.md, v: got.v });
 }
 const get = async (path, query = {}) => call("GET", `${path}?${new URLSearchParams(query)}`);
 const post = async (path, body) => call("POST", path, body);
@@ -578,6 +646,7 @@ let cols = [];     // 이 source의 열: {name, kind, values?}
 let tabs = [];     // 연 filter. 아래 "filter 탭"
 let at = null;     // 보고 있는 tab. null이면 raw
 let talking = false;  // source의 comment 탭을 보는가. 그동안 at은 null이다
+let doc = null;    // 열어 둔 page. 아래 "page". 그동안에도 src는 마지막에 보던 source다
 // src.one은 열어 둔 candidate의 number(없으면 null). 주소는 #2(source)와 #2.3(candidate)이다
 
 // JSON 그리기. 편 것만 그린다.
@@ -941,7 +1010,7 @@ function paintTitle() {
   $("number").textContent = src.number != null ? `#${src.number}` : "";
   $("title").textContent = $("title").title = src.title;
   $("length").textContent = src.total != null ? clock(src.total) : "";
-  if ($("new").hidden) document.title = `${src.title} · konuri`;
+  if ($("new").hidden && !doc) document.title = `${src.title} · konuri`;
 }
 
 // 사이드바. 줄은 source마다 하나를 계속 쓴다. 찾는 동안 숫자가 바뀌어도 누르던 줄과 포커스가 그대로다.
@@ -953,6 +1022,7 @@ function stepOf(f) {  // 찾는 중이면 어디까지 갔는지
   return f.stage === "transcribe" ? `받아쓰기 ${Math.round(Math.max(high.get(f.source)?.heard ?? 0, f.transcribed ?? 0) * 100)}%` : f.stage ? "받는 중" : "찾는 중";
 }
 function paintSide() {
+  paper.paintList();
   const word = $("seek").value.trim().toLowerCase();
   const list = sources.filter((s) => `#${s.number} ${titleOf(s)} ${s.streamer ?? ""}`.toLowerCase().includes(word)).map((s) => {
     let b = rows.get(s.id);
@@ -962,7 +1032,7 @@ function paintSide() {
     if (name.textContent !== title) name.textContent = title;
     if (more.textContent !== step) more.textContent = step;
     b.title = [title, s.streamer !== title && s.streamer, step].filter(Boolean).join(" · ");
-    if (s.id === src?.id && $("new").hidden) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current");
+    if (s.id === src?.id && $("new").hidden && !doc) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current");
     return b;
   });
   const box = $("sources");
@@ -972,6 +1042,7 @@ function paintSide() {
 $("seek").oninput = paintSide;
 function goSource(s) {
   if (s.id !== src?.id) return openSource(s);
+  paper.close();
   if (narrow.matches) side(false);
   src.one = null;
   writeUrl(true);
@@ -1001,16 +1072,19 @@ function showNew(on) {  // source 넣는 화면과 보는 화면
   document.body.classList.toggle("adding", on);
   if (on) chat.toggle(false);
   $("new").hidden = !on;
-  $("view").hidden = on;
-  $("back").hidden = !on || !src;
-  document.title = on ? "source 넣기 · konuri" : src ? `${src.title} · konuri` : "konuri";
+  $("view").hidden = on || !!doc;
+  $("paper").hidden = $("pagecrumb").hidden = on || !doc;
+  document.body.classList.toggle("paged", !on && !!doc);
+  $("back").hidden = !on || !src && !doc;
+  document.title = on ? "source 넣기 · konuri" : doc ? `${paper.nameOf(doc.page)} · konuri` : src ? `${src.title} · konuri` : "konuri";
   paintSide();
   paintOne();
 }
 
-async function openSource(s, one = null, push = true) {
+async function openSource(s, one = null, push = true, from = null) {  // from: 처음 보일 시각
   stopPlay();
-  const mine = src = { ...s, find: s.find ?? null, title: titleOf(s), cands: [], total: lengthOf(s), one };
+  paper.close();
+  const mine = src = { from, ...s, find: s.find ?? null, title: titleOf(s), cands: [], total: lengthOf(s), one };
   writeUrl(push);
   if (narrow.matches && sideOpen()) side(false);
   $("parts").replaceChildren();
@@ -1021,7 +1095,7 @@ async function openSource(s, one = null, push = true) {
   cues = [];
   cue = null;
   $("cues").replaceChildren();
-  now = { t: 0, name: "" };
+  now = { t: from ?? 0, name: "" };
   $("total").textContent = src.total != null ? clock(src.total) : "";
   retried = false;
   readAt = 0;
@@ -1252,8 +1326,11 @@ const stateOf = (used) => used === null ? "open" : used ? "used" : "dropped";
 const kidOf = (n) => child(src?.node, "candidates")?.kids.find((k) => plain(child(k, "number")) === n);
 const openOne = () => { const kid = src?.one != null && kidOf(src.one); return kid ? JSON.parse(kid.raw) : null; };
 
+const LAST = "konuri.last";  // 마지막에 보던 것의 주소. 다음에 열면 이것부터 보인다
+const store = (key, value) => { try { return value === undefined ? localStorage.getItem(key) : localStorage.setItem(key, value); } catch { return null; } };
 function writeUrl(push) {
-  const hash = src?.number != null ? `#${src.number}${src.one != null ? `.${src.one}` : ""}` : "";
+  const hash = doc ? paper.hashOf(doc.page) : src?.number != null ? `#${src.number}${src.one != null ? `.${src.one}` : ""}` : "";
+  if (hash) store(LAST, hash);
   if (location.hash !== hash) history[push ? "pushState" : "replaceState"](null, "", hash || location.pathname + location.search);
 }
 
@@ -1279,14 +1356,14 @@ function paintOne() {
   chat.paint();
   const c = openOne();
   if (src?.one != null && src.node && !c) { src.one = null; writeUrl(false); }  // 없는 number는 source를 보인다
-  const on = !!c && $("new").hidden;
+  const on = !!c && $("new").hidden && !doc;
   if (on !== document.body.classList.contains("one")) {
     stopPlay();
     if (on) { jsonTop = $("json").scrollTop; $("slot").append($("player")); $("panel").hidePopover(); }
     else $("view").querySelector("aside").prepend($("player"));
     document.body.classList.toggle("one", on);
     $("one").hidden = $("onecrumb").hidden = !on;
-    $("view").hidden = on || !$("new").hidden;
+    $("view").hidden = on || !$("new").hidden || !!doc;
     if (!on) {
       drawnOne = "";
       $("json").scrollTop = jsonTop;
@@ -1369,15 +1446,20 @@ async function setUsed(used) {
 // comment와 바뀐 기록. src.log는 source의 것 전부이고, 화면마다 on(candidate 이름, source면 null)으로 고른다
 
 // 마크다운을 DOM으로 만든다. innerHTML을 쓰지 않아 글 안의 HTML은 글자로 보이고, 링크는 http(s)와 mailto만 된다.
-// ponytail: 표와 겹친 목록은 모른다. #210, #215에서 필요하면 더한다
-// 글 속의 #2, #2.3은 누르면 열린다. 없는 number와 문장 끝의 점은 글자 그대로 둔다
+// ponytail: 표와 겹친 목록은 모른다. #215에서 필요하면 더한다
+// 글 속의 #2, #2.3, #2 1:12:05는 누르면 열린다. 없는 number와 문장 끝의 점은 글자 그대로 둔다
+let marks = new Map();  // source id마다 number가 붙은 candidate [{number, title, group, used}]. 다른 source의 것도 알려고 따로 받는다
+async function loadMarks() {
+  try { marks = new Map(JSON.parse(await get("/api/marks")).map((s) => [s.id, s.candidates])); } catch { /* 못 읽으면 보던 것을 둔다 */ }
+}
 function refs(text) {
   const out = [];
   let from = 0;
-  for (const m of text.matchAll(/(?<![\w&#\/.])#(\d+)(?:\.(\d+))?(?!\w)/g)) {
+  for (const m of text.matchAll(/(?<![\w&#\/.])#(\d+)(?:\.(\d+)| (\d{1,3}:\d{2}(?::\d{2})?)(?![\d:]))?(?!\w)/g)) {
     const s = sources.find((x) => x.number === +m[1]);
-    if (!s || m[2] && s.id === src?.id && !src.cands.some((c) => c.number === +m[2])) continue;
-    out.push(text.slice(from, m.index), el("a", { href: m[0] }, m[0]));  // 주소가 바뀌면 route가 연다
+    const has = !doc && s?.id === src?.id ? src?.cands : marks.get(s?.id);
+    if (!s || m[2] && has && !has.some((c) => c.number === +m[2])) continue;
+    out.push(text.slice(from, m.index), el("a", { href: m[0].replace(" ", "/") }, m[0]));  // 주소가 바뀌면 route가 연다
     from = m.index + m[0].length;
   }
   return [...out, text.slice(from)];
@@ -1425,7 +1507,11 @@ function md(text) {
       while (i < lines.length && (m = lines[i].match(MARK))) {
         const rows = [m[3]], deep = Math.min(m[1].length >> 1, 4);
         while (++i < lines.length && /^\s/.test(lines[i]) && !starts(lines[i])) rows.push(lines[i].trim());
-        list.append(el("li", { style: deep ? `margin-left: ${deep * 16}px` : "" }, ...broken(rows)));
+        const todo = rows[0].match(/^\[([ xX])\](?:\s+(.*))?$/);
+        if (todo) rows[0] = todo[2] ?? "";
+        const li = todo ? el("li", { className: "todo" + (todo[1] === " " ? "" : " did") }, el("input", { type: "checkbox", checked: todo[1] !== " ", disabled: true, "aria-label": "다 했어요" }), el("span", {}, ...broken(rows))) : el("li", {}, ...broken(rows));
+        if (deep) li.style.marginLeft = `${deep * 16 - (todo ? 24 : 0)}px`;
+        list.append(li);
       }
       out.push(list);
     } else {
@@ -1538,15 +1624,506 @@ const oneLog = logView(), sourceLog = logView();
 $("onelog").append(oneLog.root);
 $("talk").append(sourceLog.root);
 
-// 주소의 #2.3으로 바로 열고, 뒤로 가기가 된다
+// 주소의 #2.3, #2/1:12:05(시각), #/이름(page)으로 바로 열고, 뒤로 가기가 된다
 function route(push = false) {
-  const [, s, n] = location.hash.match(/^#(\d+)(?:\.(\d+))?$/) ?? [];
-  const to = sources.find((x) => x.number === Number(s)) ?? sources[0], one = to.number === Number(s) && n ? Number(n) : null;
-  if (to.id !== src?.id) return openSource(to, one, push);
+  const page = paper.at(location.hash);
+  if (page) return paper.open(page, push);
+  const [, s, n, t] = location.hash.match(/^#(\d+)(?:\.(\d+)|\/([\d:]+))?$/) ?? [];
+  const to = sources.find((x) => x.number === Number(s)) ?? sources[0], here = to?.number === Number(s);
+  if (!to) return openNew();
+  const one = here && n ? Number(n) : null, from = here && t ? t.split(":").reduce((a, b) => a * 60 + +b, 0) : null;
+  if (to.id !== src?.id) return openSource(to, one, push, from);
+  paper.close();
   src.one = one;
+  writeUrl(false);
   showNew(false);
+  if (from !== null) { stopPlay(); look({ t: from, name: sceneAt(from)?.name ?? "" }); }
 }
-addEventListener("popstate", () => { if (sources.length) route(); });
+addEventListener("popstate", () => route());
+
+// page(docs/workspace.md의 pages/). 글은 서버의 파일에 있고, 화면은 마지막으로 본 표시(v)를 같이 보내 다른 데서 바뀐 것을 덮어쓰지 않는다
+
+function toast(text, label, act) {  // 아래에 잠깐 뜨는 글과 단추 하나
+  clearTimeout(toast.timer);
+  const close = () => { $("toast").hidden = true; };
+  $("toast").replaceChildren(text, el("button", { className: "link", onclick: () => { close(); act(); } }, label));
+  $("toast").hidden = false;
+  toast.timer = setTimeout(close, 10000);
+}
+
+const paper = (() => {
+  const UNNAMED = /^제목 없음( \d+)?$/, ITEM = /^(\s*)(?:([-*+])|(\d{1,9})([.)]))( \[[ xX]\])?\s+/;
+  const nameOf = (page) => page.split("/").pop();
+  const hashOf = (page) => "#/" + page.split("/").map(encodeURIComponent).join("/");
+  const under = (page, top) => page === top || page.startsWith(top + "/");
+  const upOf = (page) => page.split("/").slice(0, -1).join("/");
+
+  let pages = [];           // 자리 전부. 위 page 바로 뒤에 아래 page가 온다
+  const docs = new Map();   // 열어 본 page: {page, text(지금 글. 아직 못 읽었으면 null), saved, v, clash, note, past, next}
+  let blocks = [], edit = -1;  // 열어 둔 page의 칸들과 고치는 칸
+  let job = Promise.resolve();
+  const run = (work) => { const done = job.then(work); job = done.catch(() => {}); return done; };  // 저장, 이름 바꾸기, 지우기가 서로 앞지르지 않게 한 줄로 세운다
+
+  // 저장
+
+  const dirty = (d) => d.text !== null && d.text !== d.saved;
+  const unsaved = () => [...docs.values()].some(dirty);
+  async function push(d) {
+    clearTimeout(d.timer);
+    while (dirty(d) && !d.clash) {
+      const text = d.text;
+      try {
+        d.v = JSON.parse(await post("/api/page", { page: d.page, md: text, v: d.v })).v;
+        d.saved = text;
+        d.note = "";
+      } catch (e) {
+        if (e.v !== undefined && e.md === text) { d.v = e.v; d.saved = text; continue; }
+        if (e.v !== undefined) d.clash = { md: e.md, v: e.v };
+        d.note = e.v !== undefined ? e.message : `저장하지 못했어요: ${e.message}`;
+        break;
+      }
+    }
+    if (d === doc) paintNote();
+    else if (dirty(d)) toast(`'${nameOf(d.page)}'에 저장하지 못한 글이 있어요`, "열기", () => open(d.page));
+  }
+  const save = (d) => run(() => push(d));
+  function paintNote() {
+    const d = doc, box = $("pagenote");
+    box.hidden = !d.note;
+    box.replaceChildren(d.note);
+    if (!d.note) return;
+    const again = (text, act) => box.append(" ", el("button", { className: "link", onclick: () => { d.note = ""; act(); paintNote(); } }, text));
+    if (!d.clash) { if (dirty(d)) again("다시 저장", () => save(d)); return; }
+    const { md: theirs, v } = d.clash;
+    if (theirs !== null) again("바뀐 것 열기", () => {  // 내 글은 ⌘Z로 돌아온다
+      remember(d, caret());
+      Object.assign(d, { v, clash: null });
+      d.text = d.saved = plainOf(theirs);
+      show();
+    });
+    again(theirs !== null ? "지금 것으로 덮어쓰기" : "지금 글로 다시 만들기", () => { Object.assign(d, { v, clash: null }); if (!dirty(d)) d.saved = null; save(d).then(loadList); });
+  }
+  const plainOf = (text) => text.replace(/\r\n?/g, "\n");
+
+  async function read(d) {
+    const was = d.text;
+    let got;
+    try { got = JSON.parse(await get("/api/page", { page: d.page })); } catch (e) { d.note = e.message; if (d === doc) paintNote(); return; }
+    if (d.text !== was || dirty(d) || d.clash) return;  // 그사이 고쳤다. 저장할 때 서버가 견준다
+    if (d.note) { d.note = ""; if (d === doc) paintNote(); }
+    if (got.v === d.v) return;
+    if (was !== null) remember(d, 0);
+    Object.assign(d, { text: plainOf(got.md), v: got.v });
+    d.saved = d.text;
+    if (d === doc) show();
+  }
+
+  // 글. 한 줄이 한 칸이고, 코드 칸만 여러 줄이 한 칸이다
+
+  function split(text) {
+    const out = [];
+    let code = null;
+    for (const line of text.split("\n")) {
+      if (code) { code.push(line); if (FENCE.test(line)) { out.push(code.join("\n")); code = null; } }
+      else if (FENCE.test(line)) code = [line];
+      else out.push(line);
+    }
+    return code ? [...out, code.join("\n")] : out;
+  }
+  const field = () => $("lines").querySelector("textarea");
+  const startOf = (i) => blocks.slice(0, i).reduce((n, b) => n + b.length + 1, 0);
+  const caret = () => edit < 0 ? 0 : startOf(edit) + (field()?.selectionStart ?? 0);
+
+  function show() {  // 글이 통째로 바뀌었다. 고치던 중이면 그 언저리에 남는다
+    const at = caret(), was = edit;
+    blocks = split(doc.text);
+    edit = -1;
+    if (was >= 0) enter(Math.min(at, doc.text.length)); else draw();
+  }
+  function enter(at) {  // 글 전체에서 at번째 글자가 있는 칸을 고친다
+    let i = 0;
+    while (i < blocks.length - 1 && at > blocks[i].length) at -= blocks[i++].length + 1;
+    edit = i;
+    draw();
+    const box = field();
+    fit(box);
+    box.focus();
+    box.setSelectionRange(at, at);
+  }
+  // 되돌리기. 칸을 옮겨 다니면 브라우저의 ⌘Z가 끊겨서 글 전체를 기억한다
+  function remember(d, at) {
+    d.past.push({ text: d.text, at });
+    if (d.past.length > 200) d.past.shift();
+    d.next = [];
+    d.typed = 0;
+  }
+  function change(text, at = null) {
+    if (text === doc.text) return;
+    remember(doc, caret());
+    doc.text = text;
+    if (at !== null) { blocks = split(text); enter(at); }
+    later(doc);
+  }
+  function later(d) { clearTimeout(d.timer); d.timer = setTimeout(() => save(d), 400); }
+  function undo(from, to) {
+    const back = from.pop();
+    if (!back) return;
+    to.push({ text: doc.text, at: caret() });
+    doc.text = back.text;
+    doc.typed = 0;
+    blocks = split(back.text);
+    enter(Math.min(back.at, back.text.length));
+    later(doc);
+  }
+
+  const fit = (box) => { box.style.height = "auto"; box.style.height = box.scrollHeight + "px"; };
+  function draw() {
+    picker.hide();
+    $("lines").replaceChildren(...blocks.map((b, i) => i === edit ? writer(b) : reader(b, i)));
+  }
+  const redraw = (i) => $("lines").children[i]?.replaceWith(reader(blocks[i], i));
+
+  function reader(text, i) {
+    const box = el("div", { className: "bl md", tabIndex: 0 }, ...(text.trim() ? md(text) : blocks.length === 1 ? [el("span", { className: "dim" }, "글을 쓰거나 #으로 scene을 넣어요")] : []));
+    for (const a of box.querySelectorAll('a[href^="#"]')) dress(a);
+    for (const tick of box.querySelectorAll(".todo input")) {
+      tick.disabled = false;
+      tick.onclick = () => {
+        const i = [...$("lines").children].indexOf(box);
+        blocks[i] = blocks[i].replace(/\[[ xX]\]/, tick.checked ? "[x]" : "[ ]");
+        change(blocks.join("\n"));
+        redraw(i);
+        $("lines").children[i].querySelector("input")?.focus();
+      };
+    }
+    box.onkeydown = (e) => { if (e.key === "Enter" && e.target === box) { e.preventDefault(); go([...$("lines").children].indexOf(box)); } };
+    return box;
+  }
+  function dress(a) {  // number 옆에 상태와 title, source면 이름과 닫은 수. 파일에는 number만 있다
+    const [, n, c, t] = a.getAttribute("href").match(/^#(\d+)(?:\.(\d+)|\/(.+))?$/);
+    const s = sources.find((x) => x.number === +n), all = marks.get(s?.id), one = c && all?.find((x) => x.number === +c);
+    if (!s || c && !one) return;
+    const more = one ? [" " + one.title] : [" " + titleOf(s), ...(t || !all?.length ? [] : [" ", el("small", {}, `${all.length}개 중 ${all.filter((x) => x.used !== null).length}개 closed`)])];
+    a.className = "ref";
+    a.replaceChildren(...(one ? [dot(one.used)] : []), el("b", {}, a.textContent), el("span", { className: "more" }, ...more));
+  }
+
+  function writer(text) {
+    const box = el("textarea", { className: "bl", value: text, rows: 1, "aria-label": "page 글" });
+    box.oninput = (e) => {
+      fit(box);
+      const at = caret(), whole = blocks.with(edit, box.value).join("\n"), many = split(box.value).length > 1;
+      const quick = Date.now() - (doc.typed ?? 0) < 1000 && !(many && split(blocks[edit]).length === 1);
+      // 여러 줄을 붙여 넣었다. 다 들어온 뒤에 칸을 나눈다
+      if (many && !e.isComposing) setTimeout(() => { if (box.isConnected && split(box.value).length > 1) { const at = caret(); blocks = split(doc.text); enter(at); } });
+      if (whole === doc.text) return;
+      if (!quick) remember(doc, Math.max(0, at - 1));
+      doc.typed = Date.now();
+      doc.next = [];
+      blocks[edit] = box.value;
+      doc.text = whole;
+      later(doc);
+    };
+    box.onblur = () => {
+      const done = () => setTimeout(() => { if (box.isConnected && document.activeElement !== box) leave(); });  // 다른 창에 갔다 온 것이면 그대로 둔다
+      if (pressed) addEventListener("mouseup", done, { once: true }); else done();  // 누르는 사이에 칸이 줄면 누르던 것이 밀려 빗나간다
+    };
+    box.onkeydown = (e) => { if (!e.isComposing) key(e, box); };
+    return box;
+  }
+  function key(e, box) {
+    const v = box.value, a = box.selectionStart, b = box.selectionEnd, here = startOf(edit), whole = doc.text;
+    const cmd = e.metaKey || e.ctrlKey, bare = !cmd && !e.altKey && !e.shiftKey, short = box.clientHeight < 56;
+    const put = (text, at) => { e.preventDefault(); change(text, at); };
+    const to = (i, at) => { e.preventDefault(); go(i, at); };
+    const swap = (text, at) => put(blocks.with(edit, text).join("\n"), here + at);
+    if (cmd && e.key.toLowerCase() === "z") { e.preventDefault(); if (e.shiftKey) undo(doc.next, doc.past); else undo(doc.past, doc.next); }
+    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); const i = edit; leave(); $("lines").children[i]?.focus(); }
+    else if (e.key === "Enter" && !cmd) {
+      if (FENCE.test(v)) { if (!v.includes("\n")) swap(v + "\n\n```", v.length + 1); return; }  // 코드 칸은 닫는 줄까지 넣어 주고, 안에서는 줄만 바뀐다
+      const m = v.match(ITEM);
+      if (m && !v.slice(m[0].length).trim()) return swap("", 0);  // 빈 항목에서 누르면 목록이 끝난다
+      const next = m && a >= m[0].length ? m[1] + (m[2] ?? +m[3] + 1 + m[4]) + (m[5] ? " [ ]" : "") + " " : "";
+      swap(v.slice(0, a) + "\n" + next + v.slice(b), a + 1 + next.length);
+    } else if (e.key === "Backspace" && a === 0 && b === 0 && edit > 0) put(whole.slice(0, here - 1) + whole.slice(here), here - 1);
+    else if (e.key === "Delete" && a === v.length && edit < blocks.length - 1) put(whole.slice(0, here + a) + whole.slice(here + a + 1), here + a);
+    else if (!bare || a !== b) return;
+    else if (e.key === "ArrowUp" && edit > 0 && (short || a === 0)) to(edit - 1, a);
+    else if (e.key === "ArrowDown" && edit < blocks.length - 1 && (short || a === v.length)) to(edit + 1, a);
+    else if (e.key === "ArrowLeft" && a === 0 && edit > 0) to(edit - 1);
+    else if (e.key === "ArrowRight" && a === v.length && edit < blocks.length - 1) to(edit + 1, 0);
+  }
+  function go(i, at = Infinity) { doc.typed = 0; enter(startOf(i) + Math.min(at, blocks[i].length)); }
+  function leave() {
+    if (edit < 0) return;
+    const i = edit, now = split(doc.text);
+    edit = -1;
+    picker.hide();
+    if (now.join("\0") !== blocks.join("\0")) { blocks = now; draw(); } else redraw(i);
+    save(doc);
+  }
+
+  // 누른 글자의 자리를 마크다운에서 찾는다. 보이는 글자를 앞에서부터 맞춰 가는 어림이다
+  function spotIn(box, text, x, y) {
+    const p = document.caretPositionFromPoint?.(x, y), r = document.createRange();
+    if (!p || !box.contains(p.offsetNode)) return Infinity;
+    r.setStart(box, 0);
+    r.setEnd(p.offsetNode, p.offset);
+    const part = r.cloneContents();
+    for (const more of part.querySelectorAll(".more")) more.remove();
+    let i = 0;
+    for (const c of part.textContent) { const j = text.indexOf(c, i); if (j < 0) break; i = j + c.length; }
+    return i || text.match(ITEM)?.[0].length || 0;
+  }
+  let down = null, pressed = false;
+  addEventListener("mousedown", () => { pressed = true; }, true);
+  addEventListener("mouseup", () => { pressed = false; }, true);
+  $("paper").onmousedown = (e) => { const box = e.target.closest(".bl:not(textarea)"); down = e.button || !box || e.target.closest("a, input") ? null : { i: [...$("lines").children].indexOf(box), at: spotIn(box, blocks[[...$("lines").children].indexOf(box)], e.clientX, e.clientY) }; };
+  $("lines").onclick = () => {  // 끌어서 고른 것은 그대로 둔다
+    const to = down;
+    down = null;
+    if (to && doc.text !== null && getSelection().isCollapsed) go(Math.min(to.i, blocks.length - 1), to.at);
+  };
+  $("tail").onclick = () => {  // 글 아래의 빈 데를 누르면 맨 끝에 이어 쓴다
+    if (doc.text === null) return;
+    if (blocks.at(-1).trim()) change(doc.text + "\n", doc.text.length + 1); else go(blocks.length - 1);
+  };
+
+  // 화면
+
+  async function open(page, push = true, naming = false) {
+    stopPlay();
+    if (doc) leave();
+    if (narrow.matches && sideOpen()) side(false);
+    if (chatting()) chat.toggle(false, false);
+    $("panel").hidePopover();
+    const d = doc = docs.get(page) ?? { page, text: null, saved: null, v: null, clash: null, note: "", past: [], next: [] };
+    docs.set(page, d);
+    blocks = d.text === null ? [] : split(d.text);
+    writeUrl(push);
+    showNew(false);
+    paint();
+    draw();
+    $("paper").scrollTop = 0;
+    if (naming) $("pagename").focus();
+    await Promise.all([run(() => read(d)), loadMarks()]);
+    if (d === doc) dressAll();
+  }
+  const dressAll = () => blocks.forEach((_, i) => { if (i !== edit) redraw(i); });
+  function close() { if (!doc) return; leave(); save(doc); doc = null; }
+  function paint() {  // 글 말고 나머지
+    const { page } = doc, name = nameOf(page), kids = pages.filter((p) => upOf(p) === page);
+    document.title = `${name} · konuri`;
+    if (document.activeElement !== $("pagename")) $("pagename").value = UNNAMED.test(name) ? "" : name;
+    const ups = page.split("/").slice(0, -1).map((_, i, all) => all.slice(0, i + 1).join("/"));
+    $("pagecrumb").replaceChildren(...ups.flatMap((p) => [el("a", { className: "cut", href: hashOf(p) }, nameOf(p)), el("span", {}, "/")]), el("b", { className: "cut", style: "font-weight: 400" }, name));
+    $("kids").hidden = !kids.length;
+    $("kids").replaceChildren(...kids.map((p) => el("a", { href: hashOf(p) }, icon("page"), el("span", { className: "cut" }, nameOf(p)))));
+    paintNote();
+  }
+  $("pagename").onkeydown = (e) => {
+    if (e.isComposing) return;
+    if (e.key === "Escape") { $("pagename").value = nameOf(doc.page); $("pagename").blur(); }
+    if ((e.key === "Enter" || e.key === "ArrowDown") && doc.text !== null) { e.preventDefault(); go(0, 0); }
+  };
+  $("pagename").onblur = () => { if (doc && $("pagename").value.trim()) rename(doc.page, $("pagename").value); else if (doc) paint(); };
+
+  async function loadList() {
+    try { pages = JSON.parse(await get("/api/pages")); } catch { return; }  // 못 읽으면 보던 것을 둔다
+    paintList();
+    if (doc) paint();
+  }
+  async function refresh() {  // 그사이 다른 데서 바뀐 것이 보이게
+    const d = doc;
+    if (d) run(() => read(d));
+    await Promise.all([loadList(), ...(d ? [loadMarks()] : [])]);
+    if (d && d === doc) { dressAll(); if (dirty(d)) save(d); }
+  }
+
+  // 만들고, 이름 바꾸고, 지운다
+
+  const fail = (e) => { $("told").textContent = e.message; if (doc && !$("paper").hidden) { doc.note = e.message; paintNote(); } else alert(e.message); };
+  async function add(top) {
+    try {
+      const { page } = JSON.parse(await run(() => post("/api/page/add", top ? { under: top } : {})));
+      if (top) fold(top, false);
+      await loadList();
+      await open(page, true, true);
+    } catch (e) { fail(e); }
+  }
+  async function rename(page, typed) {
+    const name = typed.trim();
+    if (!name || name === nameOf(page)) return;
+    try {
+      await run(async () => {
+        const to = JSON.parse(await post("/api/page/rename", { page, name })).page, moved = (p) => to + p.slice(page.length);
+        for (const [p, d] of [...docs]) if (under(p, page)) { docs.delete(p); d.page = moved(p); docs.set(d.page, d); }
+        for (const p of [...folded]) if (under(p, page)) { folded.delete(p); folded.add(moved(p)); }
+        store(FOLDED, JSON.stringify([...folded]));
+        if (doc) { doc.note = doc.clash ? doc.note : ""; writeUrl(false); }
+      });
+      await loadList();
+    } catch (e) { fail(e); }
+  }
+  async function remove(page) {
+    if (doc) leave();
+    const mine = () => [...docs.values()].filter((d) => under(d.page, page)), open_ = doc && under(doc.page, page) ? doc.page : null;
+    const count = pages.filter((p) => under(p, page)).length;
+    try {
+      const gone = await run(async () => {
+        for (const d of mine()) await push(d);
+        if (mine().some(dirty)) throw new Error("저장하지 못한 글이 있어서 지우지 않았어요.");
+        const { gone } = JSON.parse(await post("/api/page/delete", { page }));
+        for (const d of mine()) docs.delete(d.page);
+        return gone;
+      });
+      toast(count > 1 ? `아래 page까지 ${count}개를 지웠어요` : "page를 지웠어요", "되돌리기", () => restore(gone, page, open_));
+      if (open_) { doc = null; edit = -1; }
+      await loadList();
+      if (!open_) return;
+      const up = upOf(page);
+      if (pages.includes(up)) return open(up, false);
+      if (!src) { history.replaceState(null, "", location.pathname); return route(); }
+      writeUrl(false);
+      showNew(false);
+    } catch (e) { fail(e); }
+  }
+  async function restore(gone, was, open_) {
+    try {
+      const { page } = JSON.parse(await run(() => post("/api/page/restore", { gone })));
+      await loadList();
+      if (open_) await open(page + open_.slice(was.length));
+    } catch (e) { fail(e); }
+  }
+
+  // 사이드바의 page. 접은 것은 화면의 정리라 파일에 넣지 않는다
+
+  const FOLDED = "konuri.folded", folded = new Set(JSON.parse(store(FOLDED) ?? "[]"));
+  let drawnList = "", naming = null;
+  function fold(page, on) { folded[on ? "add" : "delete"](page); store(FOLDED, JSON.stringify([...folded])); paintList(); }
+  function menuFor(menu, page) {
+    const item = (text, act) => el("button", { className: "mi", onclick: () => { menu.hidePopover(); act(); } }, el("span", {}, text));
+    menu.append(item("아래에 page 만들기", () => add(page)), item("이름 바꾸기", () => {
+      if (sideOpen()) { naming = page; paintList(); const box = $("pages").querySelector("input"); if (box) { box.focus(); box.select(); return; } naming = null; }
+      $("pagename").focus();
+      $("pagename").select();
+    }), el("hr"), item("지우기", () => remove(page)));
+  }
+  function row(page, flat) {
+    const name = nameOf(page), d = flat ? 0 : Math.min(page.split("/").length - 1, 4), at = doc?.page === page && $("new").hidden;
+    if (page === naming) {
+      const box = el("input", { className: "in", value: name, "aria-label": "page 이름" });
+      const done = (keep) => { if (naming !== page) return; naming = null; box.onblur = null; paintList(); if (keep) rename(page, box.value); };
+      box.onblur = () => done(true);
+      box.onkeydown = (e) => { if (e.isComposing) return; if (e.key === "Enter") done(true); if (e.key === "Escape") { e.stopPropagation(); done(false); } };
+      return el("div", { style: `padding-left: ${d * 24}px` }, box);
+    }
+    const open_ = el("button", { className: "nm", ...(at && { "aria-current": "true" }) }, icon("page"), el("span", { className: "cut" }, name));
+    const more = el("button", { className: "ic", "aria-label": `${name} 메뉴` }, icon("more")), menu = menuOn(more, (m) => menuFor(m, page), 176);
+    const kids = !flat && pages.some((p) => p.startsWith(page + "/"));
+    const box = el("div", { className: "si pi", title: page.split("/").join(" / "), style: `--d: ${d}` }, open_,
+      ...(kids ? [el("button", { className: "ch", "aria-expanded": !folded.has(page), "aria-label": `${name} 아래 page 접고 펴기`, onclick: () => fold(page, !folded.has(page)) }, icon("right"))] : []), more, menu);
+    box.onclick = (e) => { if (e.target === box || open_.contains(e.target)) open(page); };
+    box.oncontextmenu = (e) => {
+      e.preventDefault();
+      if (!menu.matches(":popover-open")) menu.showPopover();
+      // 맥에서는 단추를 누른 채로 여기 온다. 떼는 순간 바깥을 누른 것으로 보고 닫히므로 다시 연다
+      if (e.buttons & 2) addEventListener("pointerup", () => setTimeout(() => { if (!menu.matches(":popover-open")) menu.showPopover(); }), { once: true });
+    };
+    box.page = page;
+    return box;
+  }
+  function paintList() {
+    const word = $("seek").value.trim().toLowerCase();
+    const list = pages.filter((p) => word ? nameOf(p).toLowerCase().includes(word) : ![...folded].some((f) => p.startsWith(f + "/")));
+    const sig = JSON.stringify([list, word, naming, doc?.page, $("new").hidden, [...folded], pages.length]);
+    if (sig === drawnList || naming && $("pages").querySelector("input")) return;
+    drawnList = sig;
+    const had = document.activeElement?.closest("#pages .pi"), kind = document.activeElement?.className;
+    $("pages").replaceChildren(...list.map((p) => row(p, !!word)));
+    if (had) [...$("pages").children].find((r) => r.page === had.page)?.querySelector("." + kind)?.focus({ preventScroll: true });
+  }
+  $("addpage").onclick = () => add();
+  $("pagemore").after(menuOn($("pagemore"), (menu) => menuFor(menu, doc.page), 176));
+  addEventListener("visibilitychange", () => { if (document.hidden && doc) save(doc); });
+
+  return { open, close, refresh, loadList, paintList, unsaved, nameOf, hashOf,
+    at(hash) {  // 주소가 가리키는 page. 없는 것이면 null
+      if (!hash.startsWith("#/")) return null;
+      try { const page = decodeURIComponent(hash.slice(2)); return pages.includes(page) ? page : null; } catch { return null; }
+    } };
+})();
+
+// 글 칸에서 #을 치면 뜨는 목록. page, comment, 채팅이 같이 쓴다. 파일에는 고른 number만 남는다
+
+const picker = (() => {
+  const menu = $("numbers");
+  let box = null, from = 0, items = [], at = -1;
+  const isOpen = () => menu.matches(":popover-open");
+  const hide = () => { if (isOpen()) menu.hidePopover(); box?.removeAttribute("aria-activedescendant"); };
+
+  function find(word) {  // word는 # 뒤에 친 글
+    const q = word.toLowerCase(), here = !doc && src?.number != null ? src : null;
+    const hit = (...texts) => texts.some((t) => t && String(t).toLowerCase().includes(q)), starts = (n) => String(n).startsWith(q), digits = /^\d[\d.]*$/.test(q);
+    const known = sources.filter((s) => s.number != null);
+    const all = known.flatMap((s) => (marks.get(s.id) ?? []).map((c) => ({ ...c, key: `${s.number}.${c.number}`, mine: s === here || s.id === here?.id })))
+      .filter((c) => digits ? starts(c.key) || c.mine && starts(c.number) || hit(c.title) : hit(c.title, c.group))
+      .sort((a, b) => (a.used !== null) - (b.used !== null));  // closed는 뒤에
+    const from = known.filter((s) => digits ? starts(s.number) || hit(titleOf(s)) : hit(titleOf(s))).map((s) => ({ key: String(s.number), source: s }));
+    // source를 열어 둔 자리에서는 #3만 쳐도 그 source의 3번이 맨 위다
+    const exact = all.filter((c) => c.mine && digits && String(c.number) === q), mine = all.filter((c) => c.mine && !exact.includes(c));
+    return [...exact, ...mine, ...from, ...all.filter((c) => !c.mine)].slice(0, 50);
+  }
+  function look(e, fresh = true) {
+    const left = e.value.slice(0, e.selectionStart), m = left.match(/(?:^|[\s(])#([^\s#]*)$/);
+    if (!m || FENCE.test(e.value) && e.classList.contains("bl")) return hide();
+    if (fresh && !isOpen()) loadMarks().then(() => { if (document.activeElement === e) look(e, false); });
+    items = find(m[1]);
+    if (!items.length) return hide();
+    box = e;
+    from = left.length - m[1].length - 1;
+    // number를 끝까지 쳤으면 골라 두지 않는다. Enter가 원래 하던 일을 한다
+    at = items.some((x) => x.key === m[1] && (x.key.includes(".") || doc || src?.number == null)) ? -1 : 0;
+    menu.replaceChildren(...items.map((x, i) => {
+      const kids = x.source ? [icon("video"), el("b", {}, "#" + x.key), el("span", { className: "cut" }, titleOf(x.source)), el("small", {}, about(x.source))] : [dot(x.used), el("b", {}, "#" + x.key), el("span", { className: "cut" }, x.title)];
+      return el("div", { className: "mi", id: `number${i}`, role: "option", onclick: () => pick(i) }, ...kids);
+    }));
+    menu.style.width = Math.min(360, innerWidth - 16) + "px";
+    if (!isOpen()) menu.showPopover();
+    place(menu, e);
+    menu.style.maxHeight = Math.min(320, parseFloat(menu.style.maxHeight)) + "px";
+    mark();
+  }
+  const about = (s) => { const all = marks.get(s.id) ?? []; return stepOf(s.find) || (all.length ? `source · ${all.filter((c) => c.used !== null).length}/${all.length}` : "source"); };
+  function mark() {
+    [...menu.children].forEach((row, i) => row.setAttribute("aria-selected", i === at));
+    if (at < 0) return box.removeAttribute("aria-activedescendant");
+    box.setAttribute("aria-activedescendant", `number${at}`);
+    menu.children[at].scrollIntoView({ block: "nearest" });
+  }
+  function pick(i) {
+    const e = box, end = e.selectionStart, text = "#" + items[i].key + (e.value[end] === " " ? "" : " ");
+    hide();
+    e.focus();
+    e.setRangeText(text, from, end, "end");
+    e.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  menu.onmousedown = (e) => e.preventDefault();  // 치던 칸이 포커스를 잃지 않게
+  document.addEventListener("input", (e) => { if (e.target.isConnected && e.target.matches("textarea.bl, textarea.field, #ask")) look(e.target); });
+  document.addEventListener("keydown", (e) => {
+    if (e.target !== box || !isOpen() || e.isComposing) return;
+    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return hide();
+    if (step) at = at < 0 ? step > 0 ? 0 : items.length - 1 : (at + step + items.length) % items.length;
+    else if (e.key === "Escape") hide();
+    else if ((e.key === "Enter" || e.key === "Tab") && at >= 0 && !e.shiftKey) pick(at);
+    else { if (e.key === "Enter") hide(); return; }
+    if (step) mark();
+    e.preventDefault();
+    e.stopPropagation();
+  }, true);
+  return { hide };
+})();
 
 // source 넣기
 
@@ -1828,7 +2405,7 @@ function closeTab(t) {
   paintAll();
 }
 
-window.onbeforeunload = (e) => { if (tabs.some((t) => t.edited && !t.err)) e.preventDefault(); };
+window.onbeforeunload = (e) => { if (tabs.some((t) => t.edited && !t.err) || paper.unsaved()) e.preventDefault(); };
 
 // 탭 줄
 
@@ -2205,7 +2782,7 @@ const chat = (() => {
 
   let drawnKey = "";
   function paint(down = false) {
-    $("fab").hidden = !src;
+    $("fab").hidden = !src || !!doc;  // page의 대화는 아직 없다
     if (!src || !chatting()) return;
     const r = room(), box = $("msgs"), said = $("said"), msgs = r.now?.messages ?? [];
     if (!r.asked && !r.loading) { r.loading = true; load(r); }
@@ -2334,7 +2911,8 @@ function paintAll() {
   }
   $("json").scrollTop = 0;
   const first = child(view?.node, "candidates")?.kids[0], spot = first?.kids && spotOf(first);
-  if (spot && src.one == null) look(spot);
+  if (src?.from != null) { look({ t: src.from, name: sceneAt(src.from)?.name ?? "" }); src.from = null; }
+  else if (spot && src.one == null) look(spot);
   drawn = null;
   if (view) {
     drawn = { src, at, root: draw(view.node, { key: null, d: 0, tail: false, spot: null, role: "root" }) };
@@ -2390,15 +2968,16 @@ $("write").onclick = async () => {
   }
 };
 
-for (const [id, name] of [["shut", "side"], ["unfold", "side"], ["add", "plus"], ["prev", "right"], ["next", "right"], ["fab", "chat"], ["chatname", "right"], ["newchat", "plus"], ["shutchat", "x"], ["send", "up"]]) $(id).append(icon(name));
+for (const [id, name] of [["shut", "side"], ["unfold", "side"], ["add", "plus"], ["addpage", "plus"], ["pagemore", "more"], ["prev", "right"], ["next", "right"], ["fab", "chat"], ["chatname", "right"], ["newchat", "plus"], ["shutchat", "x"], ["send", "up"]]) $(id).append(icon(name));
 $("whichgo").append(icon("right"));
 $("seek").before(icon("search"));
 $("play").append(icon("play", "solid"));
 side(!narrow.matches, false);
-addEventListener("focus", () => { loadSources().catch(() => {}); if (src) loadLog(src); });  // 그사이 Claude 앱에서 넣은 것이 보이게
+addEventListener("focus", () => { loadSources().catch(() => {}); if (src) loadLog(src); paper.refresh(); });  // 그사이 Claude 앱에서 넣은 것이 보이게
 paintAll();
-loadSources().then(() => {
-  if (!sources.length) return openNew();
+Promise.all([loadSources(), paper.loadList()]).then(() => {
+  const last = store(LAST);
+  if (!location.hash && last) history.replaceState(null, "", last);
   route();
   soon();
 }).catch((e) => $("json").replaceChildren(el("p", { className: "bad" }, e.message)));
