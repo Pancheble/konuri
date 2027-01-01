@@ -7,6 +7,7 @@
   editor/                 편집자 메모리. 작업 폴더에 하나다(ADR-0028)
   templates/memory/       메모리 문서의 종류마다 템플릿 하나
   templates/candidate.md  후보 템플릿
+  templates/page/         빈 page에서 고르는 템플릿, 하나마다 <이름>.md
   filters/<이름>.sql      filter(SELECT 문 하나, ADR-0021)
   find/<원고 id>.json     웹에서 시킨 찾기의 상태(ADR-0023)
   chats/<대화 id>.json    웹의 채팅에서 한 대화
@@ -112,6 +113,9 @@ class Workspace:
 
     def claim_path(self, source_id: str, piece: int) -> Path:
         return self.source_dir(source_id) / CLAIMS_DIR / str(piece)
+
+    def page_templates_dir(self) -> Path:
+        return self.root / "templates" / "page"
 
     def candidate_template_path(self) -> Path:
         return self.root / "templates" / "candidate.md"

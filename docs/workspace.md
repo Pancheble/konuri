@@ -40,6 +40,7 @@ runtime은 editor 컴퓨터에서 돌고 materials, candidate, memory, raw, filt
   templates/
     memory/               memory 문서의 종류마다 템플릿 하나(person.md, term.md, criteria.md, thread.md)
     candidate.md          candidate 템플릿(기본 칸: 무슨 일, 왜 재미있나, 근거, 앞뒤)
+    page/<이름>.md        빈 page의 "시작하기"에서 고르는 템플릿. `page/`가 없을 때만 기본 셋(영상 기획, 진척도, source 하나 정리)을 넣는다. editor가 고치고 더하고 지운 것은 덮어쓰지 않는다
   filters/
     <이름>.sql            filter: SQL SELECT 문 하나(source나 streamer에 묶이지 않는다. 쓰는 법은 docs/filter.md)
   find/                   웹에서 시킨 찾기(ADR-0023). 받는 쪽과의 약속이 아니다
