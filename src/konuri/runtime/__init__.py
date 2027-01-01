@@ -72,10 +72,14 @@ from konuri.contract.workspace import (
     FILTERS_DIR,
     JOB_FILE,
     JOB_LOCK,
+    ABOUT_FILE,
+    HISTORY_SUFFIX,
     LAST_NUMBER_FILE,
     MEASURES_FILE,
     MEDIA_DIR,
+    MEMORY_DIR,
     PAGES_DIR,
+    PAST_CLIPS_FILE,
     RAW_FILE,
     SOURCE_FILE,
     TRANSCRIPT_FILE,
@@ -91,6 +95,10 @@ from konuri.materials.capture import montage, scene_changes, write_png
 from konuri.materials.signals import LAG, NEARBY, SIGNALS, Analysis, loudness, split_pieces
 from konuri.runtime.query import query
 
+NOT_A_REPLAY = (
+    "치지직과 숲의 다시보기 링크만 넣을 수 있어요. 다른 곳에서는 chat과 후원을 가져올 수 없어요."
+)
+"""받지 않는 것을 넣었을 때의 까닭(ADR-0027). 웹과 MCP가 같은 글을 보여 준다."""
 PIECE_TOKENS = 8000
 """조각 하나에 넣는 받아쓰기 토큰 수의 기본값."""
 CAPTURE_LIMIT = 12
@@ -98,7 +106,7 @@ CAPTURE_LIMIT = 12
 QUERY_LIMIT = 200
 """재료에 묻는 SQL이 한 번에 돌려주는 줄 수의 기본값."""
 PAST_CLIPS = (50, 50)
-"""스트리머 메모리가 비어 있을 때 받는 지난 클립 수의 기본값: (인기순, 최근순)."""
+"""그 스트리머의 지난 클립을 읽은 적이 없을 때 받는 지난 클립 수의 기본값: (인기순, 최근순)."""
 READY_MARGIN = NEARBY
 """받아쓰는 동안 조각이 준비됐다고 치려면 받아쓰기가 조각 끝에서 이만큼(초) 더 가 있어야 한다.
 
@@ -166,7 +174,7 @@ class Runtime:
 
         hints: 스트리머 메모리의 고유명사(`term`, `person` 이름)를 받아쓰기 엔진에 힌트로 준다. 재 보니 없는 말을 지어내서 기본은 끈다(ADR-0008).
 
-        past_clips: 스트리머 메모리가 비어 있을 때 받는 지난 클립 수(인기순, 최근순).
+        past_clips: 그 스트리머의 지난 클립을 읽은 적이 없을 때 받는 지난 클립 수(인기순, 최근순).
         """
         Analysis([], [], signals)  # 없는 신호 이름은 여기서 알린다
         self.workspace = Workspace(workspace)
@@ -189,10 +197,14 @@ class Runtime:
 
     # 원고와 작업
 
-    def look(self, location: str) -> Looked:
-        """넣기 전에 살펴보기: 제목과 길이. 작업 폴더에 아무것도 쓰지 않고 내려받지 않는다.
+    def accepts(self, location: str) -> bool:
+        """넣을 수 있는 source인지. 전에 넣은 영상 파일과 유튜브를 웹의 목록에서 뺄 때도 이것으로 가른다(ADR-0027)."""
+        return any(f.can_fetch(location) for f in self.fetchers)
 
-        넣을 수 없으면(없는 파일, 영상이 아닌 주소, 로그인해야 하는 영상) 까닭을 담은 ValueError.
+    def look(self, location: str) -> Looked:
+        """넣기 전에 살펴보기: 제목, 길이, 채널. 작업 폴더에 아무것도 쓰지 않고 내려받지 않는다.
+
+        넣을 수 없으면(다시보기 링크가 아닌 것, 없는 영상, 로그인해야 하는 영상) 까닭을 담은 ValueError.
         """
         for f in self.fetchers:
             if f.can_fetch(location) and isinstance(f, SourceLooker):
@@ -200,7 +212,7 @@ class Runtime:
                     return f.look(location)
                 except Exception as e:
                     raise ValueError(str(e)) from e
-        raise ValueError(f"가져올 수 없는 원고예요(파일이 없거나 받을 수 없는 주소): {location}")
+        raise ValueError(NOT_A_REPLAY)
 
     def add_source(
         self,
@@ -215,20 +227,17 @@ class Runtime:
         captions_as_transcript를 true로 주면 받아쓰기 엔진 대신 그 자막을 받아쓰기로 쓴다(기본은 끔).
         자막이 없으면 엔진을 돌리고 작업 상태에 적는다. 이미 받아쓴 원고는 다시 쓰지 않는다.
         """
-        path = Path(location).expanduser()
-        if path.is_file():
-            source = Source("", SourceKind.FILE, str(path.resolve()), streamer)
-        else:
-            source = Source("", SourceKind.URL, location.strip(), streamer)
-        source = dataclasses.replace(
-            source,
-            id=source_id(source.location),
+        # 위의 글은 찾는 agent가 읽는 도구의 설명이라, 파일과 captions를 받지 않게 된 뒤에도 그대로 둔다(ADR-0027).
+        location = location.strip()
+        if not self.accepts(location):
+            raise ValueError(NOT_A_REPLAY)
+        source = Source(
+            source_id(location),
+            SourceKind.URL,
+            location,
+            streamer,
             captions_as_transcript=bool(captions_as_transcript),
         )
-        if not any(f.can_fetch(source.location) for f in self.fetchers):
-            raise ValueError(
-                f"가져올 수 없는 원고예요(파일이 없거나 받을 수 없는 주소): {location}"
-            )
         folder = self.workspace.source_dir(source.id)
         folder.mkdir(parents=True, exist_ok=True)
         if (folder / SOURCE_FILE).exists():
@@ -491,13 +500,11 @@ class Runtime:
         return Capture(image, times)
 
     def locate_video(self, source_id: str, start: float) -> LocatedVideo:
-        """source의 start초가 든 영상의 자리(파일 경로나 서명된 주소). 내려받지 않는다.
+        """source의 start초가 든 영상의 자리(서명된 주소). 내려받지 않는다.
 
         주소는 하루쯤 뒤에 만료되니 적어 두지 않는다. 찾지 못하면 까닭을 담은 ValueError.
         """
         source = self.read_source(source_id)
-        if source.kind is SourceKind.FILE:
-            return LocatedVideo(source.location)
         locator = next(
             (
                 f
@@ -507,10 +514,7 @@ class Runtime:
             None,
         )
         if locator is None:
-            raise ValueError(
-                "이 주소는 영상을 찾을 수 없어서 화면 캡처가 없어요. "
-                "영상 파일을 직접 받아 파일로 넘기면 캡처를 볼 수 있어요."
-            )
+            raise ValueError("이 주소는 영상을 찾을 수 없어서 화면 캡처가 없어요.")
         try:
             return locator.locate_video(source, start)
         except Exception as e:
@@ -1152,11 +1156,15 @@ class Runtime:
                 _write_json(path, {**data, "title": title})
 
     def _write_source(self, source_id: str, data: dict[str, Any]) -> None:
-        """source.json을 쓴다. 있던 number와 제목은 그대로 두고, number가 없으면 새로 붙인다."""
+        """source.json을 쓴다. 있던 number와 제목, 알아낸 채널은 그대로 두고, number가 없으면 새로 붙인다."""
         path = self.workspace.source_dir(source_id) / SOURCE_FILE
         with _locked(self.workspace.sources_dir()):
             had: dict[str, Any] = _read_json(path) if path.exists() else {}
             kept = {k: had[k] for k in ("number", "title") if had.get(k) is not None}
+            # 소리를 받는 동안 같은 source를 다시 넣어도, 그사이 알아낸 채널을 잃지 않는다. 잃으면 streamer memory가 끊긴다.
+            for k in ("streamer", "platform", "channel", "channel_name"):
+                if data.get(k) is None and had.get(k) is not None:
+                    kept[k] = had[k]
             _write_json(path, {**data, **kept})
             self._number_sources()
 
@@ -1245,10 +1253,9 @@ class Runtime:
         if not path.parent.is_dir():  # 읽기만 하는데 폴더를 만들지 않는다
             raise ValueError(f"없는 문서예요: {name}")
         with _locked(path.parent):  # 읽은 것을 적는 사이에 다른 쓰기가 끼어들면 안 된다
+            _history(path)  # 읽은 표시를 고치기 전에, 편집자가 직접 고치거나 지운 것을 남긴다
             if not path.exists():
-                _seen_path(path).unlink(
-                    missing_ok=True
-                )  # 편집자가 지운 것을 봤으니 다시 써도 된다.
+                _seen_path(path).unlink(missing_ok=True)
                 raise ValueError(f"없는 문서예요: {name}")
             text = path.read_text(encoding="utf-8")
             doc = _parse_memory(text, path)
@@ -1275,7 +1282,11 @@ class Runtime:
         if errors:
             raise ValueError("문서를 쓰지 않았어요. 고칠 것:\n" + "\n".join(errors))
         path = self._memory_path(source_id, place, doc.name)
+        # 위의 글은 도구의 설명이라 그대로 둔다. 다시 읽은 뒤에도 편집자의 글은 빼거나 바꾸지 못하고,
+        # 편집자가 지운 이름은 다시 쓰지 못한다(ADR-0028, #232).
         with _locked(path.parent):
+            log = _history(path)
+            _check_removed(log, doc.name)
             self._guard(path)
             if MemoryPlace(place) is not MemoryPlace.SOURCE and doc.source is None:
                 # 처음 적은 원고를 남긴다. 고쳐 쓸 때 빠뜨려도 있던 것을 지킨다.
@@ -1286,7 +1297,9 @@ class Runtime:
                 )
                 doc = dataclasses.replace(doc, source=first)
             text = _render_memory(doc)
-            _write_seen(path, text)
+            _check_mine(_mine(log), _parts(path, text))
+            with _recorded(path, text, "agent", _mine(log)):
+                _write_seen(path, text)
         return path
 
     def add_memory(self, source_id: str, doc: MemoryDoc) -> Path:
@@ -1299,7 +1312,9 @@ class Runtime:
         """
         path = self._memory_path(source_id, MemoryPlace.SOURCE, doc.name)
         with _locked(path.parent):
+            log = _history(path)
             if not path.exists():
+                _check_removed(log, doc.name)
                 errors = self._check_memory(doc)
                 if errors:
                     raise ValueError("문서를 쓰지 않았어요. 고칠 것:\n" + "\n".join(errors))
@@ -1317,10 +1332,12 @@ class Runtime:
                     raise ValueError(
                         "덧붙일 글이 없어요. body에 `## 칸 이름`과 그 아래 글을 써 주세요"
                     )
-                text = _render_memory(dataclasses.replace(old, body=_joined(old.body, doc.body)))
+                body, _ = _merged(old.body, _mine(log), doc.body, {})
+                text = _render_memory(dataclasses.replace(old, body=body))
                 # 편집자가 직접 고친 문서면 읽지 않은 채로 둔다. 덧붙이기는 고친 것을 덮지 않는다.
                 clean = _is_seen(path)
-            (_write_seen if clean else _write_text)(path, text)
+            with _recorded(path, text, "agent", _mine(log)):
+                (_write_seen if clean else _write_text)(path, text)
         return path
 
     def merge_memory(self, source_id: str, into: str, names: list[str]) -> Path:
@@ -1363,6 +1380,13 @@ class Runtime:
                 )
             for p in paths:
                 self._guard(p)
+            # 한 줄 설명은 이어 붙일 수 없다. 편집자가 쓴 것이 둘이면 하나를 잃게 되니 합치지 않는다.
+            told = {d for p in paths if (d := _mine(_history(p)).get("description")) is not None}
+            if len(told) > 1:
+                raise ValueError(
+                    "편집자가 쓴 한 줄 설명이 서로 달라서 합치지 않았어요: "
+                    + ", ".join(sorted(map(repr, told)))
+                )
             # 링크부터 고친다. 중간에 죽어도 새 이름은 있는 문서고 옛 문서도 그대로라 다시 불러 끝낼 수 있다.
             # 메모리 → 후보 순서로만 잡는다(후보 잠금 안에서 메모리 잠금을 잡는 곳은 없다).
             # ponytail: 원고 메모리와 이 원고의 후보만 고친다. 스트리머·편집자 메모리의 링크는 다른 원고의 것일 수 있다.
@@ -1370,18 +1394,21 @@ class Runtime:
                 cands = self.workspace.candidate_path(source_id, "_").parent
                 self._relink(cands, set(gone), into)
                 self._rename_people(cands, set(gone), into)
-            self._relink(folder, set(gone), into)
+            self._relink_memory(folder, set(gone), into)
             docs = [_parse_memory(p.read_text(encoding="utf-8"), p) for p in paths]
-            body = docs[0].body
-            for d in docs[1:]:
-                body = _joined(body, d.body)
-            text = _render_memory(dataclasses.replace(docs[0], body=body))
-            _write_seen(paths[0], text)
+            body, mine = docs[0].body, _mine(_history(paths[0]))
+            for p, d in zip(paths[1:], docs[1:]):
+                body, mine = _merged(body, mine, d.body, _mine(_history(p)))
+            description = mine.get("description", docs[0].description)
+            text = _render_memory(dataclasses.replace(docs[0], description=description, body=body))
+            with _recorded(paths[0], text, "agent", mine):
+                _write_seen(paths[0], text)
             # 지우기 전에 다 표시하고, 표시는 문서를 다 지운 뒤에 지운다. 어디서 꺼져도 표시가 하나는 남는다.
             for p in paths[1:]:
                 _mark_removing(p)
             for p in paths[1:]:
-                p.unlink()
+                with _recorded(p, None, "agent", {}):
+                    p.unlink()
             for p in paths[1:]:
                 _seen_path(p).unlink(missing_ok=True)
         return paths[0]
@@ -1393,6 +1420,20 @@ class Runtime:
             text = _LINK.sub(lambda m: f"[[{new}]]" if m[1].strip() in old else m[0], was)
             if text != was:
                 _write_kept(path, text)
+
+    def _relink_memory(self, folder: Path, old: set[str], new: str) -> None:
+        """`_relink`와 같되 메모리 폴더의 것. 편집자의 글 안의 링크도 고치고, 어디까지가 편집자의 글인지도 따라 고친다."""
+
+        def fix(text: str) -> str:
+            return _LINK.sub(lambda m: f"[[{new}]]" if m[1].strip() in old else m[0], text)
+
+        for path in folder.glob("*.md"):
+            was = path.read_text(encoding="utf-8")
+            text = fix(was)
+            if text != was:
+                mine = {fix(k): fix(v) for k, v in _mine(_history(path)).items()}
+                with _recorded(path, text, "agent", mine):
+                    _write_kept(path, text)
 
     def _rename_people(self, folder: Path, old: set[str], new: str) -> None:
         """후보 파일 머리의 people 칸에서 옛 이름을 새 이름으로 바꾼다(겹치면 하나만). 편집자가 고친 파일은 읽지 않은 채로 둔다."""
@@ -1415,8 +1456,16 @@ class Runtime:
         with _locked(path.parent):
             if not path.exists():
                 raise ValueError(f"없는 문서예요: {name}")
+            log = _history(path)
             self._guard(path)
-            path.unlink()
+            if _mine(log):
+                raise ValueError(
+                    f"편집자가 쓴 글이 있는 문서라 지우지 않았어요: {name}. "
+                    "틀린 곳이 있으면 그 글은 그대로 두고 뒤에 덧붙이거나 편집자에게 알려 주세요."
+                )
+            _mark_removing(path)  # 지운 뒤에 꺼져도 편집자가 지운 것으로 보지 않는다
+            with _recorded(path, None, "agent", {}):
+                path.unlink()
             _seen_path(path).unlink(missing_ok=True)
 
     def promote_memory(self, source_id: str, name: str) -> Path:
@@ -1434,6 +1483,8 @@ class Runtime:
                     _seen_path(here).unlink()
                     return there
                 raise ValueError(f"원고 메모리에 없는 문서예요: {name}")
+            _check_removed(_history(there), name)
+            mine = _mine(_history(here))
             doc = _parse_memory(here.read_text(encoding="utf-8"), here)
             text = _render_memory(dataclasses.replace(doc, source=source_id))
             # 올린 것이 그대로일 때만 마저 한다. 그 뒤에 누가 고쳤으면 덮지 않는다.
@@ -1443,19 +1494,188 @@ class Runtime:
                     "원고 메모리의 것은 delete_memory로 지워 주세요."
                 )
             _mark_removing(here)
-            _write_seen(there, text)
-            here.unlink()
+            with _recorded(there, text, "agent", mine):
+                _write_seen(there, text)
+            with _recorded(here, None, "agent", {}):
+                here.unlink()
             _seen_path(here).unlink(missing_ok=True)
         return there
 
+    # 편집자가 웹에서 메모리와 about을 보고, 적고, 고치고, 지우고, 되돌리기(ADR-0028, #232). MCP의 도구로 내보내지 않는다.
+    # 자리는 place와 key로 가리킨다: 스트리머 메모리의 key는 스트리머 폴더의 이름, 원고 메모리는 원고 id, 편집자 메모리는 "".
+
+    def see_memory(self, place: MemoryPlace, key: str, name: str) -> dict[str, Any]:
+        """문서 하나를 화면에 보여 줄 것과 함께 읽는다. 에이전트가 읽은 것으로 치지 않는다.
+
+        version은 고칠 때 돌려줄 것이고, mine은 편집자의 글이다(`_parts`의 이름마다 하나. 칸의 글이 이것으로
+        시작하고, 그 뒤는 에이전트가 덧붙인 것이다). changes는 이 문서가 바뀐 기록이다(`memory_changes`).
+        """
+        path = self._spot(place, key) / f"{file_name(name)}.md"
+        with _reading(path):
+            log = _history(path)
+            doc = _parse_memory(path.read_text(encoding="utf-8"), path)
+        return {
+            "name": doc.name,
+            "kind": doc.kind,
+            "description": doc.description,
+            "body": doc.body,
+            "source": doc.source,
+            **_shown(path, log),
+        }
+
+    def memory_changes(self, place: MemoryPlace, key: str) -> list[dict[str, Any]]:
+        """이 자리의 문서들이 바뀐 기록 전부, 시간 순. 지운 문서의 것도 있다.
+
+        name은 문서의 파일 이름(.md를 뺀 것), by는 "editor"나 "agent", before와 after는 바뀌기 전과 뒤의 글이다
+        (없었거나 지웠으면 None). 이름을 고친 것이면 새 문서에 from, 옛 문서에 to가 있다. can_undo면 지금 되돌릴 수 있다.
+        """
+        folder = self._spot(place, key)
+        if not folder.is_dir():
+            return []
+        with _locked(folder):
+            found = {p for p in folder.glob("*.md")}
+            found |= {
+                p.with_name(p.name.removesuffix(HISTORY_SUFFIX))
+                for p in folder.glob(f"*.md{HISTORY_SUFFIX}")
+            }
+            changes = [c for p in sorted(found) for c in _changes(p, _history(p))]
+        return sorted(changes, key=lambda c: c["at"])
+
+    def edit_memory(
+        self, place: MemoryPlace, key: str, name: str | None, doc: MemoryDoc, was: str | None
+    ) -> dict[str, Any]:
+        """편집자가 새로 적거나(name이 None) 고친다. 빈 칸이 있어도 받는다. 바뀐 칸은 편집자의 글이 된다.
+
+        was는 화면이 마지막으로 본 version(새로 적으면 None)이다. 그 뒤에 바뀌었으면 쓰지 않고 MemoryChanged로 알린다.
+        doc.name이 name과 다르면 이름도 고친다. 다른 글의 `[[옛 이름]]`은 고치지 않는다.
+        """
+        if errors := self._check_memory(doc, blanks=True):
+            raise ValueError("문서를 쓰지 않았어요. 고칠 것:\n" + "\n".join(errors))
+        folder = self._spot(place, key)
+        path = folder / f"{file_name(doc.name)}.md"
+        old = path if name is None else folder / f"{file_name(name)}.md"
+        with _locked(folder):
+            # 대소문자만 고쳤으면 디스크에 따라 같은 파일이다. 옮기고 지우면 문서가 사라진다.
+            if old != path and old.exists() and path.exists() and old.samefile(path):
+                path = old
+            now, log = _text_or_none(old), _history(old)
+            if doc.source is None and now is not None:
+                with contextlib.suppress(ValueError):  # 머리가 깨진 파일도 고쳐 쓸 수 있다
+                    doc = dataclasses.replace(doc, source=_parse_memory(now, old).source)
+            text = _render_memory(doc)
+            if old == path:
+                if now != text:  # 같으면 쓰다 꺼진 뒤에 다시 부른 것이다
+                    _check_version(old, was)
+                    with _recorded(path, text, "editor", _edited(path, log, text)):
+                        _write_text(path, text)
+            else:
+                # 새 이름으로 다 쓴 뒤에 옛것을 지운다. 그 사이에 꺼져도 다시 부르면 마저 한다.
+                there = _history(path)
+                moved = bool(there) and there[-1].get("from") == old.stem
+                if not (moved and there[-1]["text"] == text):
+                    _check_version(old, was)
+                    if now is None:
+                        raise ValueError(f"없는 문서예요: {name}")
+                    if path.exists():
+                        raise ValueError(f"'{doc.name}'이 이미 있어요. 다른 이름으로 적어 주세요.")
+                    with _recorded(
+                        path, text, "editor", _edited(old, log, text), **{"from": old.stem}
+                    ):
+                        _write_text(path, text)
+                if now is not None:
+                    _check_version(old, was)
+                    with _recorded(old, None, "editor", {}, to=path.stem):
+                        old.unlink()
+        return self.see_memory(place, key, path.stem)
+
+    def remove_memory(self, place: MemoryPlace, key: str, name: str, was: str) -> None:
+        """편집자가 지운다. 에이전트는 이 이름을 다시 쓰지 못하고, 편집자가 다시 적거나 되돌리면 풀린다."""
+        _remove(self._spot(place, key) / f"{file_name(name)}.md", was)
+
+    def undo_memory(self, place: MemoryPlace, key: str, name: str, change: str) -> None:
+        """바뀐 것 하나를 되돌린다(change는 기록의 id). 되돌린 것도 기록이라 다시 되돌릴 수 있다.
+
+        그 뒤에 또 바뀌었으면 덮어쓰지 않고 MemoryChanged로 알린다. 이름을 고친 것이면 옛 이름으로 돌아간다.
+        """
+        _undo(self._spot(place, key) / f"{file_name(name)}.md", change)
+
+    def see_about(self, streamer: str) -> dict[str, Any] | None:
+        """streamer(스트리머 폴더의 이름)를 소개하는 글. text 말고는 `see_memory`와 같다. 글이 없으면 None."""
+        path = self.workspace.streamer_folder(streamer) / ABOUT_FILE
+        if not path.exists():
+            return None
+        with _reading(path):
+            log = _history(path)
+            return {"text": path.read_text(encoding="utf-8"), **_shown(path, log)}
+
+    def about_changes(self, streamer: str) -> list[dict[str, Any]]:
+        """소개하는 글이 바뀐 기록. 모양은 `memory_changes`와 같고, 지운 뒤에도 남는다."""
+        path = self.workspace.streamer_folder(streamer) / ABOUT_FILE
+        if not path.parent.is_dir():
+            return []
+        with _locked(path.parent):
+            return _changes(path, _history(path))
+
+    def write_about(self, streamer: str, text: str, was: str | None, by: str = "editor") -> None:
+        """소개하는 글을 통째로 쓴다. was는 마지막으로 본 version이고, 그 뒤에 바뀌었으면 MemoryChanged로 알린다.
+
+        by가 "editor"면 바뀐 문단(제목 하나와 그 아래 글)이 편집자의 글이 된다. "agent"면 편집자의 글을 빼거나
+        바꾸지 못하고 문단 뒤에 덧붙이기만 한다.
+        """
+        _check_by(by)
+        if not text.strip():
+            raise ValueError("글이 비어 있어요")
+        text = _plain_lines(text).strip("\n") + "\n"
+        path = self.workspace.streamer_folder(streamer) / ABOUT_FILE
+        with _locked(path.parent):
+            log = _history(path)
+            if _text_or_none(path) == text:
+                return
+            if by == "agent":
+                _check_removed(log, "about")
+                _check_mine(_mine(log), _parts(path, text))
+            _check_version(path, was)
+            mine = _mine(log) if by == "agent" else _edited(path, log, text)
+            with _recorded(path, text, by, mine):
+                _write_text(path, text)
+
+    def remove_about(self, streamer: str, was: str) -> None:
+        """편집자가 소개하는 글을 지운다."""
+        _remove(self.workspace.streamer_folder(streamer) / ABOUT_FILE, was)
+
+    def undo_about(self, streamer: str, change: str) -> None:
+        """소개하는 글이 바뀐 것 하나를 되돌린다. `undo_memory`와 같다."""
+        _undo(self.workspace.streamer_folder(streamer) / ABOUT_FILE, change)
+
+    def _spot(self, place: MemoryPlace, key: str) -> Path:
+        match MemoryPlace(place):
+            case MemoryPlace.STREAMER:
+                return self.workspace.streamer_folder(key) / MEMORY_DIR
+            case MemoryPlace.EDITOR:
+                return self.workspace.editor_memory_dir()
+            case MemoryPlace.SOURCE:
+                return self._memory_dir(key, MemoryPlace.SOURCE)
+
     def _places(self, source_id: str) -> list[MemoryPlace]:
-        if self.read_source(source_id).streamer:
-            return list(MemoryPlace)
-        return [MemoryPlace.SOURCE]
+        """이 원고가 쓰는 자리. 채널을 모르면(소리를 받는 중이거나 전에 넣은 파일과 유튜브) 스트리머 메모리가 없다."""
+        source = self.read_source(source_id)
+        known = source.platform and source.channel
+        return [p for p in MemoryPlace if known or p is not MemoryPlace.STREAMER]
 
     def _memory_dir(self, source_id: str, place: MemoryPlace) -> Path:
-        streamer = self.read_source(source_id).streamer
-        return self.workspace.memory_dir(MemoryPlace(place), source_id, streamer)
+        source = self.read_source(source_id)
+        match MemoryPlace(place):
+            case MemoryPlace.SOURCE:
+                return self.workspace.source_dir(source_id) / MEMORY_DIR
+            case MemoryPlace.EDITOR:
+                return self.workspace.editor_memory_dir()
+            case MemoryPlace.STREAMER:
+                if not source.platform or not source.channel:
+                    raise ValueError(
+                        "아직 채널을 모르는 원고라 스트리머 메모리를 쓸 수 없어요. "
+                        "방송을 받는 중이면 다 받은 뒤에 다시 해 주세요."
+                    )
+                return self.workspace.streamer_dir(source.platform, source.channel) / MEMORY_DIR
 
     def _memory_path(self, source_id: str, place: MemoryPlace, name: str) -> Path:
         return self._memory_dir(source_id, place) / f"{file_name(name)}.md"
@@ -1482,10 +1702,12 @@ class Runtime:
                 f"이것을 고치는 것이면 {reread}로 다시 읽고 그 위에 고쳐 써 주세요."
             )
 
-    def _check_memory(self, doc: MemoryDoc) -> list[str]:
+    def _check_memory(self, doc: MemoryDoc, blanks: bool = False) -> list[str]:
+        """고칠 것을 말로 돌려준다. blanks면 한 줄 설명과 칸이 비어 있어도 된다(편집자가 쓸 때)."""
         errors: list[str] = []
         for what, value in [("이름", doc.name), ("한 줄 설명", doc.description)]:
-            if not value.strip() or "\n" in value:
+            empty = not value.strip() and not (blanks and what == "한 줄 설명")
+            if empty or len(value.splitlines()) > 1 or value.endswith(("\n", "\r")):
                 errors.append(f"{what}은 비우지 말고 한 줄로 써 주세요: {value!r}")
         if "[[" in doc.name or "]]" in doc.name:
             errors.append(f"이름에 [[ ]]를 쓸 수 없어요: {doc.name}")
@@ -1494,6 +1716,8 @@ class Runtime:
         except ValueError:
             kinds = ", ".join(MemoryKind)
             return [*errors, f"종류는 {kinds} 중 하나예요: {doc.kind}"]
+        if blanks:
+            return errors
         sections = _sections(doc.body)
         for name in _sections(self._template(kind)):
             if not sections.get(name, "").strip():
@@ -1836,8 +2060,13 @@ class Runtime:
         이 원고에서 나온 클립은 런타임이 빼고 준다. 채널이 없는 원고(파일, 어댑터가 없는 사이트)나 받지 못한 때는
         total이 0이고 note에 까닭이 있다. 그러면 이 단계를 건너뛴다.
         """
+        # 위의 글은 도구의 설명이라 그대로 둔다. 읽을지는 메모리가 비었나가 아니라 읽은 적이 있나로 정한다(#246).
         if first < 1 or count < 1:
             raise ValueError(f"first와 count는 1부터예요: {first}, {count}")
+        with self._clips_state(source_id) as state:
+            if state is not None and self._clips_read(source_id, state):
+                note = "이 스트리머의 지난 클립은 전에 읽었어요. 이 단계는 건너뛰어요."
+                return PastClips(0, [], note)
         running = self._clips.get(source_id)
         if running:
             running.join()  # 작업이 뒤에서 받는 중이면 같이 받지 않고 기다린다
@@ -1848,6 +2077,12 @@ class Runtime:
                 return PastClips(0, [], note)
         with open(path, encoding="utf-8") as f:
             rows = [json.loads(row) for row in f]
+        if not rows:
+            return PastClips(0, [], "이 채널에는 지난 클립이 없어요. 이 단계는 건너뛰어요.")
+        if first + count > len(rows):
+            with self._clips_state(source_id) as state:
+                if state is not None:
+                    state.update(source=source_id, read=True)
         clips = [
             PastClip(
                 n,
@@ -1860,6 +2095,31 @@ class Runtime:
             if first <= n < first + count
         ]
         return PastClips(len(rows), clips)
+
+    @contextlib.contextmanager
+    def _clips_state(self, source_id: str) -> Generator[dict[str, Any] | None]:
+        """그 스트리머의 지난 클립을 읽은 기록을 잠그고 준다. 안에서 고치면 나갈 때 쓴다. 채널이 없거나 아직 모르면 None."""
+        source = self.read_source(source_id)
+        if not (source.platform and source.channel and self._clip_source(source)):
+            yield None
+            return
+        path = self.workspace.streamer_dir(source.platform, source.channel) / PAST_CLIPS_FILE
+        with _locked(path.parent):
+            saved = _read_json(path) if path.exists() else None
+            state: dict[str, Any] = dict(saved or {"source": None, "read": False})
+            yield state
+            if state != saved:
+                _write_json(path, state)
+
+    def _clips_read(self, source_id: str, state: dict[str, Any]) -> bool:
+        """이 원고에서 지난 클립을 읽지 않아도 되나. 끝까지 넘겨 보기만 하고 적기 전에 멈춘 것은 읽은 것으로 치지 않는다."""
+        by = state["source"]
+        if not state["read"] or by is None:
+            return False
+        if any(self.workspace.node_path(by, "_").parent.glob("*.json")):  # 조각을 읽기 시작했다
+            return True
+        docs = self._docs(self._memory_dir(source_id, MemoryPlace.STREAMER), MemoryPlace.STREAMER)
+        return by != source_id and any(d.source == by for _, d in docs)
 
     def _clip_source(self, source: Source) -> ClipSource | None:
         return next(
@@ -1875,7 +2135,7 @@ class Runtime:
         """지난 클립을 받아 원고 폴더에 둔다. 받지 못했으면 파일을 두지 않고 까닭을 돌려준다."""
         source = self.read_source(source_id)
         fetcher = self._clip_source(source)
-        if source.kind is SourceKind.FILE or fetcher is None:
+        if fetcher is None:
             return "채널이 없는 원고라 지난 클립이 없어요. 이 단계는 건너뛰어요."
         try:
             clips = fetcher.past_clips(source, *self.past_clips)
@@ -1912,16 +2172,13 @@ class Runtime:
         transcript = folder / TRANSCRIPT_FILE
         audio = folder / MEDIA_DIR / AUDIO_FILE
         if not transcript.exists():
-            if self.extractor is None and not source.captions_as_transcript:
+            if self.extractor is None:
                 raise RuntimeError("받아쓰기 엔진이 끼워져 있지 않아요")
             if not audio.exists():
                 self._save_job(Job(job_id, job_id, JobState.RUNNING, "소리 뽑기"))
                 fetcher = next((f for f in self.fetchers if f.can_fetch(source.location)), None)
                 if fetcher is None:
-                    raise RuntimeError(
-                        f"원고를 가져올 수 없어요(파일이 사라졌거나 받을 수 없는 주소): "
-                        f"{source.location}. 원고 파일이 그대로 있는지 확인하고 다시 넣어 주세요."
-                    )
+                    raise RuntimeError(NOT_A_REPLAY)
                 fetched = fetcher.fetch(source, folder / MEDIA_DIR)
                 # 채팅과 플랫폼 정보는 소리를 뽑기 전에 남긴다. 소리가 있으면 가져오기를 건너뛰기 때문이다.
                 if fetched.chat is not None:
@@ -1932,9 +2189,7 @@ class Runtime:
                             for m in fetched.chat
                         ),
                     )
-                if (
-                    fetched.platform
-                ):  # 파일 원고는 알아낼 것이 없다(add_source와 같은 파일을 안 건드린다)
+                if fetched.platform:
                     # 작업 도중 add_source가 스트리머를 바꿨을 수 있어서 지금 파일을 읽어 그 위에 더한다.
                     now = _read_json(folder / SOURCE_FILE)
                     now.update(
@@ -1943,81 +2198,43 @@ class Runtime:
                         channel_name=fetched.channel_name,
                         title=fetched.title,
                     )
-                    # 편집자가 스트리머를 말하지 않았으면 채널에서 알아낸 이름으로 메모리를 잇는다.
-                    # ponytail: 채널 이름이 바뀌면 새 메모리가 생긴다. 필요해지면 채널 id로 잇는다.
+                    # streamer는 보여 주는 이름이다. 메모리는 플랫폼과 채널 id로 잇는다(_memory_dir).
                     now["streamer"] = (
                         now.get("streamer") or fetched.streamer or fetched.channel_name
                     )
                     self._write_source(job_id, now)
-                if fetched.captions:
-                    _write_text(
-                        folder / CAPTIONS_FILE,
-                        "".join(
-                            json.dumps(
-                                {"start": c.start, "end": c.end, "text": c.text}, ensure_ascii=False
-                            )
-                            + "\n"
-                            for c in fetched.captions
-                        ),
-                    )
-                    now = _read_json(folder / SOURCE_FILE)
-                    self._write_source(job_id, {**now, "captions": fetched.captions_kind})
                 extract_audio(fetched.media, audio)
 
             clips = self._start_clips(job_id)  # 받아쓰기와 겹쳐 받는다
-            captions = folder / CAPTIONS_FILE
-            per_minute = _captions_per_minute(captions, audio) if captions.exists() else None
-            use_captions = (
-                source.captions_as_transcript
-                and per_minute is not None
-                and per_minute >= CAPTIONS_MIN_PER_MINUTE
-            )
-            if not source.captions_as_transcript or use_captions:
-                fallback = ""
-            elif per_minute is None:
-                fallback = "자막이 없어 받아쓰기 엔진으로 했어요"
-            else:
-                fallback = f"자막이 드물어(분당 {per_minute:.1f}줄) 받아쓰기 엔진으로 했어요"
             last = ""
 
             def progress(done: float) -> None:
                 nonlocal last
-                step = f"받아쓰기 {done:.0%}" + (f"({fallback})" if fallback else "")
+                step = f"받아쓰기 {done:.0%}"
                 if clips and clips.is_alive():
                     step += ", 지난 클립 받기"
                 if step != last:
                     last = step
                     self._save_job(Job(job_id, job_id, JobState.RUNNING, step))
 
-            notes: list[str] = [fallback] if fallback else []
-            if use_captions:
-                kind = (
-                    "사람이 올린"
-                    if _read_json(folder / SOURCE_FILE).get("captions") == "manual"
-                    else "자동"
-                )
-                notes.append(f"{kind} 자막을 받아쓰기로 썼어요")
-                with open(captions, encoding="utf-8") as f:
-                    lines = [
-                        TranscriptLine(0, r["start"], r["end"], r["text"])
-                        for r in map(json.loads, f)
-                    ]
-            else:
-                if self.extractor is None:
-                    raise RuntimeError("받아쓰기 엔진이 끼워져 있지 않아요")
-                progress(0)
-                hints = self._hints(job_id)
-                # 굳은 줄은 받아쓰는 대로 남겨, 에이전트가 끝나기 전에 앞 조각부터 읽는다(#77).
-                with open(folder / TRANSCRIPT_PARTIAL, "w", encoding="utf-8") as out:
-                    count = 0
+            notes: list[str] = []
+            if (
+                source.captions_as_transcript
+            ):  # 도구의 설명대로 알린다. 다시보기에는 captions가 없다
+                notes.append("자막이 없어 받아쓰기 엔진으로 했어요")
+            progress(0)
+            hints = self._hints(job_id)
+            # 굳은 줄은 받아쓰는 대로 남겨, 에이전트가 끝나기 전에 앞 조각부터 읽는다(#77).
+            with open(folder / TRANSCRIPT_PARTIAL, "w", encoding="utf-8") as out:
+                count = 0
 
-                    def keep(found: list[TranscriptLine]) -> None:
-                        nonlocal count
-                        out.write(_rows(found, count + 1))
-                        out.flush()
-                        count += len(found)
+                def keep(found: list[TranscriptLine]) -> None:
+                    nonlocal count
+                    out.write(_rows(found, count + 1))
+                    out.flush()
+                    count += len(found)
 
-                    lines = self.extractor.transcribe(audio, hints, progress, notes.append, keep)
+                lines = self.extractor.transcribe(audio, hints, progress, notes.append, keep)
             _write_text(transcript, _rows(lines, 1))
             (folder / TRANSCRIPT_PARTIAL).unlink(missing_ok=True)
         else:
@@ -2038,23 +2255,36 @@ class Runtime:
         self._save_job(Job(job_id, job_id, JobState.DONE, done))
 
     def _start_clips(self, job_id: str) -> _ClipsFetch | None:
-        """스트리머의 원고를 처음 넣었으면 메모리를 채울 지난 클립을 뒤에서 받기 시작한다(ADR-0011)."""
-        folder = self.workspace.source_dir(job_id)
-        source = self.read_source(job_id)
-        if not (
-            source.streamer
-            and self._clip_source(source)
-            and not (folder / CLIPS_FILE).exists()
-            and not self.read_memory_index(job_id, MemoryPlace.STREAMER)
-        ):
-            return None
-        fetch = _ClipsFetch(lambda: self._fetch_clips(job_id))
+        """그 스트리머의 지난 클립을 읽은 적이 없으면 뒤에서 받기 시작한다(ADR-0011, ADR-0028).
+
+        같은 스트리머의 다른 원고가 이미 받아 두었거나 받는 중이면 받지 않는다. 그쪽이 끝까지 읽지 않으면
+        이 원고를 찾을 때 read_clips가 받는다.
+        """
+        path = self.workspace.source_dir(job_id) / CLIPS_FILE
+        with self._clips_state(job_id) as state:
+            if state is None or path.exists() or self._clips_read(job_id, state):
+                return None
+            if state["source"] not in (None, job_id):
+                return None
+            state["source"] = job_id
+
+        def run() -> str:
+            note = self._fetch_clips(job_id)
+            if (
+                note or not path.stat().st_size
+            ):  # 읽을 것이 없으니 다음 원고가 다시 받아 보게 내놓는다
+                with self._clips_state(job_id) as state:
+                    if state and state["source"] == job_id:
+                        state["source"] = None
+            return note
+
+        fetch = _ClipsFetch(run)
         self._clips[job_id] = fetch
         fetch.start()
         return fetch
 
     def _hints(self, source_id: str) -> list[str]:
-        """힌트를 껐거나 스트리머가 없는 원고면 비어 있다."""
+        """힌트를 껐거나 채널을 모르는 원고면 비어 있다."""
         if not self.hints or MemoryPlace.STREAMER not in self._places(source_id):
             return []
         return hint_words(self.read_memory_index(source_id, MemoryPlace.STREAMER))
@@ -2497,14 +2727,21 @@ def _render_memory(doc: MemoryDoc) -> str:
     head = [f"name: {doc.name}", f"kind: {doc.kind}", f"description: {doc.description}"]
     if doc.source:
         head.append(f"source: {doc.source}")
-    return "---\n" + "\n".join(head) + "\n---\n\n" + doc.body.strip("\n") + "\n"
+    return "---\n" + "\n".join(head) + "\n---\n\n" + _plain_lines(doc.body).strip("\n") + "\n"
+
+
+def _plain_lines(text: str) -> str:
+    """줄바꿈을 \\n으로 맞춘다. 파일에서 읽으면 \\r이 \\n으로 바뀌어서, 두면 쓴 것과 읽은 것이 달라 보인다."""
+    return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
 def _parse_memory(text: str, path: Path) -> MemoryDoc:
     lines = text.split("\n")
     try:
         end = lines.index("---", 1) if lines[0] == "---" else -1
-        head = dict(line.split(": ", 1) for line in lines[1:end] if line.strip())
+        # 한 줄 설명이 비면 "description:"만 남을 수 있다
+        pairs = (line.split(":", 1) for line in lines[1:end] if line.strip())
+        head = {k: v.removeprefix(" ") for k, v in pairs}
         return MemoryDoc(
             name=head["name"],
             kind=MemoryKind(head["kind"]),
@@ -2518,28 +2755,241 @@ def _parse_memory(text: str, path: Path) -> MemoryDoc:
         ) from e
 
 
-def _joined(old: str, new: str) -> str:
-    """메모리 문서의 칸마다 새 글을 뒤에 이어 붙인다(첫 칸 앞의 글도). 줄째로 이미 그대로 있는 글은 다시 붙이지 않는다."""
+def _titled(body: str) -> dict[str, str]:
+    """본문을 제목 하나와 그 아래 글로 나눈다. 이름은 `## 제목`이고, 첫 제목 앞의 글은 ""다."""
+    first = "\n".join(takewhile(lambda x: not x.startswith("## "), body.splitlines())).strip("\n")
+    parts = {"": first} if first else {}
+    return parts | {f"## {k}": v.strip("\n") for k, v in _sections(body).items()}
 
-    def head(text: str) -> str:
-        return "\n".join(takewhile(lambda x: not x.startswith("## "), text.splitlines())).strip(
-            "\n"
+
+def _appended(a: str, b: str) -> str:
+    # 줄 경계에서 비교한다(줄 120에 줄 12가 들어 있지 않다)
+    if not b.strip() or f"\n{b}\n" in f"\n{a}\n":
+        return a
+    return f"{a}\n{b}" if a.strip() else b
+
+
+def _merged(
+    old: str, old_mine: dict[str, str], new: str, new_mine: dict[str, str]
+) -> tuple[str, dict[str, str]]:
+    """본문의 칸마다 새 글을 뒤에 이어 붙인다(첫 칸 앞의 글도). 줄째로 이미 그대로 있는 글은 다시 붙이지 않는다.
+
+    편집자의 글은 칸의 맨 앞에 모은다. 그래야 어디까지가 편집자의 글인지 하나로 말할 수 있다.
+    """
+    was, add = _titled(old), _titled(new)
+    out: list[str] = []
+    mine = new_mine | old_mine
+    for k in sorted(was | add, key=bool):  # 첫 제목 앞의 글이 맨 앞이다
+        a, b = old_mine.get(k, ""), new_mine.get(k, "")
+        text = owned = _appended(a, b)
+        for rest in (was.get(k, "").removeprefix(a), add.get(k, "").removeprefix(b)):
+            text = _appended(text, rest.strip("\n"))
+        if k in mine:
+            mine[k] = owned
+        out.append(f"{k}\n{text}" if k else text)
+    if "name" in mine and "name" not in old_mine:
+        del mine["name"]  # 합쳐서 없어진 문서의 이름이다
+    return "\n".join(out), mine
+
+
+# 메모리 문서와 about의 바뀐 기록(ADR-0028). 문서 옆의 `<이름>.md.history`에 바뀐 것마다 한 줄이다:
+# id, by, at, text(바뀐 뒤의 글, 지웠으면 null), mine(그때 편집자의 글, `_parts`의 이름마다). 전의 글은 앞줄의 text다.
+# 아래 것들은 모두 폴더의 잠금을 잡고 부른다.
+# ponytail: 바뀔 때마다 기록을 통째로 다시 쓰고 줄이지 않는다. 문서가 작아서다. 커지면 옛 줄을 덜어 낸다.
+
+
+class MemoryChanged(ValueError):
+    """마지막으로 본 뒤에 문서가 또 바뀌어서 덮어쓰지 않았다."""
+
+    def __init__(self) -> None:
+        super().__init__("그 뒤에 글이 또 바뀌어서 덮어쓰지 않았어요. 지금 글을 다시 봐 주세요.")
+
+
+def _history_path(path: Path) -> Path:
+    return path.with_name(path.name + HISTORY_SUFFIX)
+
+
+def _write_history(path: Path, log: list[dict[str, Any]]) -> None:
+    rows = "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in log)
+    _write_text(_history_path(path), rows)
+
+
+def _change(by: str, text: str | None, mine: dict[str, str], **more: Any) -> dict[str, Any]:
+    return {"id": uuid.uuid4().hex[:12], "by": by, "at": _now(), "text": text, "mine": mine, **more}
+
+
+def _history(path: Path) -> list[dict[str, Any]]:
+    """바뀐 기록. 런타임 밖에서 바뀐 것이 있으면 편집자가 직접 고친 것으로 더해 남긴다."""
+    log = saved = _read_comments(_history_path(path))
+    now = _text_or_none(path)
+    if log and log[-1].get("pending"):  # 쓰다 꺼졌다. 쓰기 전이면 없던 일이고, 아니면 쓴 것이다
+        before = log[-2]["text"] if len(log) > 1 else None
+        last = {k: v for k, v in log[-1].items() if k != "pending"}
+        log = log[:-1] if now == before != last["text"] else [*log[:-1], last]
+    if not log:
+        # 기록이 없던 때의 문서. 읽은 표시와 다르면 편집자가 고쳤는데 어디인지는 모르니, 모두 편집자의 글로 본다.
+        if not _is_seen(path):
+            log = [_change("editor", now, _parts(path, now), base=True)]
+        elif now is not None:
+            log = [_change("agent", now, {}, base=True)]
+    elif log[-1]["text"] != now:
+        log = [*log, _change("editor", now, _edited(path, log, now))]
+    if log != saved:
+        if now is not None and (not saved or len(log) > len(saved)):
+            log[-1]["at"] = datetime.fromtimestamp(path.stat().st_mtime, UTC).isoformat(
+                timespec="seconds"
+            )
+        _write_history(path, log)
+    return log
+
+
+def _mine(log: list[dict[str, Any]]) -> dict[str, str]:
+    return log[-1]["mine"] if log else {}
+
+
+def _parts(path: Path, text: str | None) -> dict[str, str]:
+    """글을 지키는 단위로 나눈다: 메모리 문서는 머리의 세 줄과 칸마다, about은 문단마다."""
+    if text is None:
+        return {}
+    if path.name == ABOUT_FILE and path.parent.name != MEMORY_DIR:
+        return _titled(text)
+    try:
+        doc = _parse_memory(text, path)
+    except ValueError:  # 편집자가 머리를 깨뜨린 문서도 지킨다
+        return _titled(text)
+    head = {"name": doc.name, "kind": str(doc.kind), "description": doc.description}
+    return head | _titled(doc.body)
+
+
+def _edited(path: Path, log: list[dict[str, Any]], text: str | None) -> dict[str, str]:
+    """편집자가 text로 고친 뒤의 편집자의 글. 바뀐 칸은 통째로 편집자의 것이 되고 안 바뀐 칸은 그대로다."""
+    was, mine = _parts(path, log[-1]["text"] if log else None), _mine(log)
+    now = _parts(path, text)
+    return {
+        k: v if was.get(k) != v else mine[k] for k, v in now.items() if was.get(k) != v or k in mine
+    }
+
+
+def _check_mine(mine: dict[str, str], new: dict[str, str]) -> None:
+    """에이전트가 쓸 글에 편집자의 글이 그대로 있는지 본다. 칸과 문단은 뒤에 덧붙일 수 있고 머리는 그대로여야 한다."""
+
+    def kept(k: str, v: str) -> bool:
+        if k and not k.startswith("## "):
+            return new.get(k) == v
+        return k in new and (not v or f"{new[k]}\n".startswith(f"{v}\n")) or (not k and not v)
+
+    if lost := [f"{k or '첫머리'}: {v}" for k, v in mine.items() if not kept(k, v)]:
+        raise ValueError(
+            "편집자가 쓴 글은 빼거나 바꿀 수 없어서 쓰지 않았어요. "
+            "아래 글을 그대로 두고, 더할 것은 그 칸에서 이 글 바로 뒤에 덧붙여 주세요:\n"
+            + "\n".join(lost)
         )
 
-    def appended(a: str, b: str) -> str:
-        if (
-            not b.strip() or f"\n{b}\n" in f"\n{a}\n"
-        ):  # 줄 경계에서 비교한다(줄 120에 줄 12가 들어 있지 않다)
-            return a
-        return f"{a}\n{b}" if a.strip() else b
 
-    was, add = _sections(old), _sections(new)
-    first = appended(head(old), head(new))
-    out = [first] if first else []
-    for name in [*was, *(n for n in add if n not in was)]:
-        a = appended(was.get(name, "").strip("\n"), add.get(name, "").strip("\n"))
-        out.append(f"## {name}\n{a}")
-    return "\n".join(out)
+def _check_removed(log: list[dict[str, Any]], name: str) -> None:
+    if log and log[-1]["text"] is None and log[-1]["by"] == "editor":
+        raise ValueError(
+            f"편집자가 '{name}'을 지웠어요. 다시 적지 않아요. 꼭 있어야 하면 편집자에게 물어봐 주세요."
+        )
+
+
+def _check_version(path: Path, was: str | None) -> None:
+    if (None if (now := _text_or_none(path)) is None else _sha(now)) != was:
+        raise MemoryChanged
+
+
+@contextlib.contextmanager
+def _recorded(
+    path: Path, text: str | None, by: str, mine: dict[str, str], **more: Any
+) -> Generator[None]:
+    """안에서 path를 text로 바꾼다(None이면 지운다). 바꾸기 전에 기록부터 해서, 어디서 꺼져도 전의 글과 표시가 남는다."""
+    log = _history(path)
+    if (log[-1]["text"] if log else None) == text and _mine(log) == mine:
+        yield
+        return
+    change = _change(by, text, mine, **more)
+    _write_history(path, [*log, {**change, "pending": True}])
+    yield
+    _write_history(path, [*log, change])
+
+
+@contextlib.contextmanager
+def _reading(path: Path) -> Generator[None]:
+    """있는 문서를 잠그고 읽는다. 읽기만 하는데 폴더를 만들지 않는다."""
+    if not path.parent.is_dir():
+        raise ValueError(f"없는 문서예요: {path.stem}")
+    with _locked(path.parent):
+        if not path.exists():
+            _history(path)
+            raise ValueError(f"없는 문서예요: {path.stem}")
+        yield
+
+
+def _shown(path: Path, log: list[dict[str, Any]]) -> dict[str, Any]:
+    return {"version": _sha(log[-1]["text"]), "mine": _mine(log), "changes": _changes(path, log)}
+
+
+def _changes(path: Path, log: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """화면에 줄 기록. 기록이 없던 때부터 있던 글은 바뀐 것이 아니라 뺀다."""
+    return [
+        {
+            "id": e["id"],
+            "name": path.stem,
+            "by": e["by"],
+            "at": e["at"],
+            "before": log[n - 1]["text"] if n else None,
+            "after": e["text"],
+            "can_undo": n == len(log) - 1 and "to" not in e,
+            **{k: e[k] for k in ("from", "to", "undo") if k in e},
+        }
+        for n, e in enumerate(log)
+        if not e.get("base")
+    ]
+
+
+def _remove(path: Path, was: str) -> None:
+    with _reading(path):
+        _history(path)
+        _check_version(path, was)
+        with _recorded(path, None, "editor", {}):
+            path.unlink()
+
+
+def _undo(path: Path, change: str) -> None:
+    if not path.parent.is_dir():
+        raise ValueError(f"없는 문서예요: {path.stem}")
+    with _locked(path.parent):
+        log = _history(path)
+        if not any(e["id"] == change and not e.get("base") for e in log):
+            raise ValueError("없는 기록이에요")
+        last = log[-1]
+        if last.get("undo") == change:
+            return  # 되돌리다 꺼진 뒤에 다시 부른 것이다
+        if last["id"] != change:
+            raise MemoryChanged
+        if "to" in last:
+            raise ValueError(f"이름을 고친 문서예요. '{last['to']}'에서 되돌려 주세요.")
+        if "from" in last:
+            # 이름을 되돌린다. 옛 이름으로 다 쓴 뒤에 지금 것을 지운다.
+            old = path.with_name(f"{last['from']}.md")
+            there = _history(old)
+            if not (there and there[-1].get("undo") == change):
+                if not there or there[-1].get("to") != path.stem:
+                    raise MemoryChanged
+                back: str = there[-2]["text"]
+                with _recorded(
+                    old, back, "editor", _mine(there[:-1]), undo=change, **{"from": path.stem}
+                ):
+                    _write_text(old, back)
+            with _recorded(path, None, "editor", {}, undo=change, to=old.stem):
+                path.unlink()
+            return
+        text: str | None = log[-2]["text"] if len(log) > 1 else None
+        with _recorded(path, text, "editor", _mine(log[:-1]), undo=change):
+            if text is None:
+                path.unlink()
+            else:
+                _write_text(path, text)
 
 
 @contextlib.contextmanager
@@ -2728,8 +3178,6 @@ _TIME_PARAMS = {
 
 def _time_link(source: Source, start: float) -> str | None:
     """원고의 그 시각으로 가는 링크. 플랫폼 주소가 아니면 None."""
-    if source.kind is not SourceKind.URL:
-        return None
     url = urlsplit(source.location)
     param = _TIME_PARAMS.get(url.hostname or "")
     if param is None:
@@ -2762,22 +3210,6 @@ def _rows(lines: Sequence[TranscriptLine], first: int) -> str:
         json.dumps(dataclasses.asdict(dataclasses.replace(x, number=n)), ensure_ascii=False) + "\n"
         for n, x in enumerate(lines, first)
     )
-
-
-CAPTIONS_MIN_PER_MINUTE = (
-    2.0  # 자막 줄 수가 분당 이보다 적으면 드문 것으로 보고 엔진으로 받아쓴다(#106)
-)
-
-
-def _captions_per_minute(captions: Path, audio: Path) -> float:
-    """자막 줄 수를 원고 길이(분, 뽑은 소리의 길이)로 나눈다."""
-    with wave.open(str(audio), "rb") as w:
-        minutes = w.getnframes() / w.getframerate() / 60
-    with open(captions, encoding="utf-8") as f:
-        lines = sum(1 for _ in f)
-    return (
-        lines / minutes if minutes > 0 else math.inf
-    )  # ponytail: 길이를 모르면 자막을 그대로 쓴다
 
 
 def _write_text(path: Path, text: str) -> None:

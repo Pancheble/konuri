@@ -5,14 +5,13 @@
 이름과 값으로 준다.
 
 작업 폴더의 find/에 source마다 <source id>.json(상태), <source id>.jsonl(Claude Code의 기록, 방송의 글이 들어
-있다), <source id>.err, 파일 source면 <source id>(그 영상을 가리키는 심볼릭 링크)를 둔다.
+있다), <source id>.err을 둔다.
 """
 
 import contextlib
 import json
 import os
 import re
-import shutil
 import subprocess
 import threading
 import unicodedata
@@ -28,11 +27,10 @@ from konuri.contract.workspace import (
     MEDIA_DIR,
     RAW_FILE,
     TRANSCRIPT_FILE,
-    file_name,
     source_id,
 )
 from konuri.mcp import raw_prompt
-from konuri.runtime import Runtime
+from konuri.runtime import NOT_A_REPLAY, Runtime
 from konuri.web.claude import (
     Launched,
     Refused,
@@ -48,7 +46,6 @@ from konuri.web.claude import (
 
 TICK = 3.0
 """찾는 동안 candidate가 바뀌었는지 보고 raw를 다시 만드는 간격(초)."""
-STREAMER_LONGEST = 50
 
 
 @dataclass(kw_only=True)
@@ -62,14 +59,13 @@ class _Run(Launched):
 
 class Finder:
     def __init__(self, runtime: Runtime) -> None:
-        self._asked = runtime  # 살펴보기만 한다
+        self._asked = runtime  # 살펴보고, 받는 source인지 본다
         root = runtime.workspace.root.resolve()
         # raw를 만드는 동안 화면의 다른 요청이 기다리지 않게 따로 둔다. job_status와 add_source는 작업을
         # 돌리니 부르지 않는다(받아쓰기는 띄운 Claude Code에 붙은 konuri가 한다).
         self._runtime = Runtime(root, piece_tokens=runtime.piece_tokens)
         self.folder = root / FIND_DIR
         self._lock = threading.Lock()
-        self._picking = threading.Lock()
         self._run: _Run | None = None
         self._looked: dict[str, dict[str, Any]] = {}
         for path in self.folder.glob("*.json"):  # 제목을 source에 남기지 않던 때 찾은 것
@@ -80,45 +76,34 @@ class Finder:
 
     def look(self, location: str) -> dict[str, Any]:
         """넣은 것이 무엇인지. 아무것도 띄우거나 내려받지 않는다. 넣을 수 없으면 까닭을 담은 ValueError."""
-        kind, place = _place(location)
+        place = _place(location)
         got = self._asked.look(place)
         looked: dict[str, Any] = {
             "source": source_id(place),
-            "kind": kind,
             "location": place,
             "title": got.title,
             "duration": got.duration,
             "streamer": got.streamer,
+            "platform": got.platform,
         }
         self._looked[looked["source"]] = looked
         return looked
 
-    def pick(self) -> dict[str, Any]:
-        """맥의 파일 고르는 창. 고른 경로만 주고 영상을 복사하지 않는다. 취소하면 path가 None."""
-        osascript = shutil.which("osascript")
-        if osascript is None:
-            raise Refused("unsupported", "파일 고르는 창은 맥에서만 떠요. 파일 경로를 넣어 주세요")
-        if not self._picking.acquire(blocking=False):
-            raise Refused("busy", "파일 고르는 창이 이미 떠 있어요")
-        try:
-            script = ["-e", "activate", "-e", "POSIX path of (choose file)"]
-            got = subprocess.run([osascript, *script], capture_output=True, text=True)
-        finally:
-            self._picking.release()
-        if got.returncode == 0:
-            return {"path": got.stdout.removesuffix("\n")}
-        if "-128" in got.stderr:  # 취소
-            return {"path": None}
-        raise ValueError(f"파일 고르는 창을 띄우지 못했어요: {got.stderr.strip()[:300]}")
-
     # 찾기
 
-    def start(self, location: str, streamer: str) -> dict[str, Any]:
+    def start(self, location: str) -> dict[str, Any]:
         """찾기. 띄우고 바로 돌아온다."""
-        _, place = _place(location)
-        streamer = _streamer(streamer)
+        place = _place(location)
         looked = self._looked.get(source_id(place)) or self.look(place)
-        return self._launch({**looked, "streamer": streamer or None, "channel": looked["streamer"]})
+        return self._launch(
+            {
+                "source": looked["source"],
+                "title": looked["title"],
+                "duration": looked["duration"],
+                "channel": looked["streamer"],
+                "location": place,
+            }
+        )
 
     def resume(self, source: str) -> dict[str, Any]:
         """이어서 찾기. 웹에서 찾은 적이 없고 MCP로 넣은 source도 된다."""
@@ -129,14 +114,15 @@ class Finder:
                 "source": source,
                 "title": None,
                 "duration": None,
-                "streamer": None,  # source.json에 있는 이름을 runtime이 그대로 쓴다
                 "channel": known.channel_name,
                 "location": known.location,
             }
-        kind, place = _place(record["location"])
+        place = _place(record["location"])
+        if not self._asked.accepts(place):  # 전에 넣은 유튜브
+            raise ValueError(NOT_A_REPLAY)
         if source_id(place) != source:
             raise ValueError(f"source의 주소가 달라졌어요: {place}")
-        return self._launch({**record, "kind": kind, "location": place})
+        return self._launch({**record, "location": place})
 
     def stop(self, source: str) -> dict[str, Any]:
         """멈추기. 띄운 것이 자식까지 다 꺼진 뒤에 돌아온다."""
@@ -157,9 +143,13 @@ class Finder:
             run.thread.join()
 
     def finds(self) -> list[dict[str, Any]]:
-        """웹에서 시킨 찾기 전부, 나중에 시작한 것부터. 진행은 find로 하나씩 본다."""
+        """웹에서 시킨 찾기, 나중에 시작한 것부터. 이제 받지 않는 source의 것은 뺀다. 진행은 find로 하나씩 본다."""
         self._settle()
-        found = [r for p in self.folder.glob("*.json") if (r := self._read(p.stem))]
+        found = [
+            r
+            for p in self.folder.glob("*.json")
+            if (r := self._read(p.stem)) and self._asked.accepts(r["location"])
+        ]
         return sorted(found, key=lambda r: r["started_at"], reverse=True)
 
     def find(self, source: str) -> dict[str, Any]:
@@ -194,12 +184,6 @@ class Finder:
                 raise Refused("busy", "이미 찾고 있어요. 한 번에 하나만 찾아요")
             try:
                 claude = program()
-                if record["kind"] == "file":
-                    # 파일 이름은 절차에 넣지 않는다. add_source가 링크를 따라가 원래 경로를 적으니 source id도 같다.
-                    link = self.folder / source
-                    link.unlink(missing_ok=True)
-                    link.symlink_to(place)
-                    place = str(link)
                 record = {
                     **record,
                     "state": "running",
@@ -216,7 +200,7 @@ class Finder:
                 with open(log, "ab") as out, open(errlog, "ab") as err:
                     proc, lifeline = launch(
                         self._command(claude),
-                        raw_prompt(place, record["streamer"] or ""),
+                        raw_prompt(place),
                         lock,
                         self.folder,
                         out,
@@ -277,8 +261,8 @@ class Finder:
             run.lock.close()
 
     def _keep_title(self, record: dict[str, Any]) -> None:
-        """살펴볼 때 안 제목을 source에 남긴다. 파일의 것은 파일 이름이라 제목이 아니다."""
-        if record["title"] and record["kind"] != "file":
+        """살펴볼 때 안 제목을 source에 남긴다. 전에 넣은 파일의 것은 파일 이름이라 제목이 아니다."""
+        if record["title"] and self._asked.accepts(record["location"]):
             self._runtime.title_source(record["source"], record["title"])
 
     def _grow(self, source: str, seen: object) -> object:
@@ -338,7 +322,7 @@ class Finder:
         return out
 
     def _fetched(self, source: str) -> int | None:
-        """지금까지 받은 소리의 크기(바이트). 전체 크기는 모른다. 파일 source는 받지 않으니 None."""
+        """지금까지 받은 소리의 크기(바이트). 전체 크기는 모른다. 아직 없으면 None."""
         folder = self._runtime.workspace.source_dir(source) / MEDIA_DIR
         try:
             sizes = [
@@ -383,31 +367,17 @@ class Finder:
         write_json(self._runtime.workspace.find_path(record["source"]), record)
 
 
-def _place(location: Any) -> tuple[str, str]:
-    """화면에서 온 source를 (kind, 주소나 경로)로. 영상 주소나 있는 파일이 아니면 거절한다."""
+def _place(location: Any) -> str:
+    """화면에서 온 주소. 주소의 모양만 보고, 받는 다시보기 링크인지는 runtime이 본다."""
     if not isinstance(location, str) or _control(location):
         raise ValueError("줄바꿈이나 제어 문자가 든 것은 넣을 수 없어요")
-    if re.match(r"https?://", location.strip()):
-        url = location.strip()
-        # 주소는 절차의 끝에 그대로 들어간다. 빈칸이나 따옴표, 한글로 말을 이어 붙이지 못하게 한다.
-        if len(url) > 2000 or not re.fullmatch(r"https?://[!#-&(-;=?-\[\]_a-z~]+", url):
-            raise ValueError("주소에 쓸 수 없는 글자가 있어요")
-        return "url", url
-    path = Path(location).expanduser()
-    if not path.is_absolute():
-        raise ValueError("http(s) 영상 주소나 파일의 전체 경로를 넣어 주세요")
-    if not path.is_file():
-        raise ValueError(f"파일이 없어요: {location}")
-    return "file", str(path.resolve())
-
-
-def _streamer(name: Any) -> str:
-    if not isinstance(name, str) or _control(name) or len(name.strip()) > STREAMER_LONGEST:
-        raise ValueError(f"streamer 이름은 {STREAMER_LONGEST}자 안쪽의 한 줄로 적어 주세요")
-    name = name.strip()
-    if name:
-        file_name(name)  # 폴더 이름으로 쓸 수 없는 것(..)
-    return name
+    url = location.strip()
+    if not re.match(r"https?://", url):
+        raise ValueError(NOT_A_REPLAY)
+    # 주소는 절차의 끝에 그대로 들어간다. 빈칸이나 따옴표, 한글로 말을 이어 붙이지 못하게 한다.
+    if len(url) > 2000 or not re.fullmatch(r"https?://[!#-&(-;=?-\[\]_a-z~]+", url):
+        raise ValueError("주소에 쓸 수 없는 글자가 있어요")
+    return url
 
 
 def _control(text: str) -> bool:

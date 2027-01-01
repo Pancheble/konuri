@@ -312,3 +312,46 @@ def test_typing_before_the_page_is_read(two: tuple[Runtime, str], page: Page) ->
     page.wait("document.activeElement.matches('textarea.bl')")
     assert page.js("document.activeElement.value") == "있던 글"
     assert rt.list_pages() == ["글", "새 이름"]
+
+
+def test_flow_tab_and_page(two: tuple[Runtime, str], page: Page) -> None:
+    """흐름 탭을 보다가 page를 열고 돌아와도 그대로고, 시각을 적은 number는 흐름에서도 그 줄을 보여 준다."""
+    rt, sid = two
+    # 한 줄은 2초다. 요약에 적힌 number는 글자 그대로다
+    rt.write_node(sid, SummaryNode("q1", "인사", LineRange(1, 5)))
+    rt.write_node(sid, SummaryNode("q2", "벌칙 #1.2 " + "긴 요약 " * 400, LineRange(6, 8)))
+    rt.write_node(sid, SummaryNode("q3", "마무리", LineRange(9, 10)))
+    rt.write_node(sid, SummaryNode("p1", "전체", LineRange(1, 10), ["q1", "q2", "q3"]))
+    rt.write_raw(sid)
+    reload(page)
+    wait_raw(page)
+    flowing = (
+        "!document.querySelector('#flow').hidden && !!document.querySelector('#flow').offsetParent"
+    )
+    here = "document.querySelector('.fl.on .to')?.innerText"
+    page.click("#flowtab button")
+    page.wait("document.querySelectorAll('.fl').length === 4")
+    page.has("#flow", "벌칙 #1.2")
+    assert not page.js("!!document.querySelector('#flow a')")
+
+    new(page, "글")
+    put(page, "#1 0:00:17 마지막. #1.3 도")
+    press(page, "Escape")
+    saved(page, rt, "글", "#1 0:00:17 마지막. #1.3 도")
+    assert not page.js(flowing)
+    page.click("#sources .si", "양말 켤레")
+    page.wait(f"location.hash === '#1' && {flowing}")
+    page.js("history.back()")
+    page.click('#lines a[href="#1/0:00:17"]')
+    page.wait(f"{flowing} && now.t === 17 && {here}?.includes('마무리')")
+    seen = """(() => { const a = document.querySelector('.fl.on').getBoundingClientRect(),
+      b = document.querySelector('#flow').getBoundingClientRect(); return a.top >= b.top - 1 && a.top < b.bottom; })()"""
+    page.wait(seen)  # 화면 밖에 있던 줄이면 보이게 온다
+
+    page.js("history.back()")
+    page.click('#lines a[href="#1.3"]')  # candidate를 열었다 source로 가면 흐름이 그대로다
+    page.has("#doc h1", "#1.3")
+    page.click("#tosource")
+    page.wait(flowing)
+    page.click("#tabs .tab button", "raw")
+    page.wait("!!document.querySelector('#json').offsetParent")

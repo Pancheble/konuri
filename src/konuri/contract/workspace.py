@@ -2,7 +2,9 @@
 
 <작업 폴더>/
   sources/<원고 id>/      원고마다 폴더 하나
-  streamers/<스트리머>/   스트리머 메모리(memory/)와 편집자 메모리(editor/)
+  streamers/<플랫폼>-<채널 id>/memory/   스트리머 메모리
+  streamers/<플랫폼>-<채널 id>/about.md  스트리머를 소개하는 글(about)
+  editor/                 편집자 메모리. 작업 폴더에 하나다(ADR-0028)
   templates/memory/       메모리 문서의 종류마다 템플릿 하나
   templates/candidate.md  후보 템플릿
   filters/<이름>.sql      filter(SELECT 문 하나, ADR-0021)
@@ -28,7 +30,7 @@ TRANSCRIPT_PARTIAL = "transcript.partial.jsonl"
 """받아쓰는 동안 굳은 줄. 받아쓰기가 끝나면 transcript.jsonl이 생기고 지운다."""
 CHAT_FILE = "chat.jsonl"
 CAPTIONS_FILE = "captions.jsonl"
-"""유튜브가 영상에 붙여 둔 한국어 자막(`start`, `end`, `text`)."""
+"""전에 넣은 유튜브 원고의 한국어 자막(`start`, `end`, `text`). 이제 만들지 않고 raw가 가리키기만 한다(ADR-0027)."""
 MEASURES_FILE = "measures.jsonl"
 """런타임이 30초마다 잰 숫자(채팅을 올린 사람 수, 후원, 소리 크기와 그 평소값). 재료에 묻는 도구가 읽는다."""
 SUMMARY_DIR = "summary"
@@ -36,11 +38,17 @@ CAPTURES_DIR = "captures"
 RAW_FILE = "raw.json"
 """raw: 원고 하나에서 찾은 것을 빠짐없이 담은 JSON 하나(ADR-0018, 모양은 docs/raw.md). 런타임이 통째로 다시 쓴다."""
 CLIPS_FILE = "clips.jsonl"
-"""지난 클립(제목과 그 구간의 채팅). 스트리머 메모리가 비어 있을 때 받아 둔다. 이 원고에서 나온 클립은 없다."""
+"""지난 클립(제목과 그 구간의 채팅). 그 스트리머의 지난 클립을 읽은 적이 없을 때 받아 둔다. 이 원고에서 나온 클립은 없다."""
 MEMORY_DIR = "memory"
 """원고 폴더 안의 원고 메모리, 스트리머 폴더 안의 스트리머 메모리."""
 EDITOR_MEMORY_DIR = "editor"
-"""스트리머 폴더 안의 편집자 메모리."""
+"""작업 폴더 안의 편집자 메모리."""
+PAST_CLIPS_FILE = "past_clips.json"
+"""스트리머 폴더 안의 지난 클립을 읽은 기록: `source`(맡은 원고 id)와 `read`(끝까지 읽었나)."""
+ABOUT_FILE = "about.md"
+"""스트리머 폴더 안의 소개하는 글(ADR-0028). 메모리 문서가 아니라서 목차와 raw에 나오지 않는다."""
+HISTORY_SUFFIX = ".history"
+"""메모리 문서와 about 옆의 바뀐 기록. 문서의 파일 이름 뒤에 붙는다. 편집자의 글이 어디까지인지도 여기에 있다."""
 CANDIDATES_DIR = "candidates"
 """원고 폴더 안의 후보, 후보마다 <이름>.md 하나."""
 FILTERS_DIR = "filters"
@@ -83,19 +91,18 @@ class Workspace:
     def node_path(self, source_id: str, node_id: str) -> Path:
         return self.source_dir(source_id) / SUMMARY_DIR / f"{_safe_name(node_id)}.json"
 
-    def streamer_dir(self, streamer: str) -> Path:
-        # 채널 이름에 /나 \\가 있을 수 있어서, 모양이 비슷한 다른 글자로 바꿔 파일 이름으로 쓴다(서로 다른 이름은 계속 다른 파일).
-        return self.root / "streamers" / file_name(streamer)
+    def streamer_dir(self, platform: str, channel: str) -> Path:
+        """채널 이름은 바뀌고 겹치기도 해서 플랫폼과 채널 id로 가른다(ADR-0027). id도 밖에서 온 글이라 파일 이름으로 바꿔 쓴다."""
+        if not platform or not channel:
+            raise ValueError("채널을 모르면 스트리머 폴더가 없어요")
+        return self.streamer_folder(file_name(f"{platform}-{channel}"))
 
-    def memory_dir(self, place: str, source_id: str, streamer: str | None) -> Path:
-        """자리("streamer", "editor", "source")의 메모리 폴더. 스트리머 자리는 streamer가 있어야 한다."""
-        if place == "source":
-            return self.source_dir(source_id) / MEMORY_DIR
-        if not streamer:
-            raise ValueError("스트리머가 없는 원고라 원고 메모리만 써요")
-        return self.streamer_dir(streamer) / (
-            MEMORY_DIR if place == "streamer" else EDITOR_MEMORY_DIR
-        )
+    def streamer_folder(self, key: str) -> Path:
+        """폴더 이름(`streamer_dir`의 끝)으로 찾는 스트리머 폴더. 웹이 streamer를 가리킬 때 쓴다."""
+        return self.root / "streamers" / _safe_name(key)
+
+    def editor_memory_dir(self) -> Path:
+        return self.root / EDITOR_MEMORY_DIR
 
     def template_path(self, kind: str) -> Path:
         return self.root / "templates" / MEMORY_DIR / f"{_safe_name(kind)}.md"

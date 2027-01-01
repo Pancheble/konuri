@@ -7,8 +7,6 @@
 
 import argparse
 import json
-import mimetypes
-import re
 import threading
 import webbrowser
 from collections.abc import Callable, Sequence
@@ -16,12 +14,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, quote, urlsplit
+from urllib.parse import parse_qs, urlsplit
 
-from konuri.contract import SourceKind
 from konuri.contract.workspace import CHAT_FILE, RAW_FILE, TRANSCRIPT_FILE, TRANSCRIPT_PARTIAL
-from konuri.materials import FileFetcher
-from konuri.materials.url import ChzzkFetcher, SoopFetcher, UrlFetcher
+from konuri.materials.url import ChzzkFetcher, SoopFetcher
 from konuri.runtime import PageChanged, Runtime
 from konuri.web.chat import Chats
 from konuri.web.claude import Refused, ready
@@ -30,7 +26,6 @@ from konuri.web.find import Finder
 from konuri_platforms.soop import video_no as soop_no
 
 PORT = 8130
-CHUNK = 1 << 18
 
 
 class Conflict(ValueError):
@@ -60,10 +55,9 @@ def make_server(runtime: Runtime, port: int = PORT) -> Server:
     finds: dict[tuple[str, str], Callable[[dict[str, Any]], Any]] = {
         ("POST", "/api/ready"): lambda _: ready(),  # 프로그램을 띄우니 GET으로 받지 않는다
         ("POST", "/api/look"): lambda q: finder.look(q["location"]),
-        ("POST", "/api/pick"): lambda _: finder.pick(),
         ("GET", "/api/finds"): lambda _: finder.finds(),
         ("GET", "/api/find"): lambda q: finder.find(q["source"]),
-        ("POST", "/api/find/start"): lambda q: finder.start(q["location"], q.get("streamer") or ""),
+        ("POST", "/api/find/start"): lambda q: finder.start(q["location"]),
         ("POST", "/api/find/resume"): lambda q: finder.resume(q["source"]),
         ("POST", "/api/find/stop"): lambda q: finder.stop(q["source"]),
         ("POST", "/api/number"): lambda q: finder.number(q["source"]),
@@ -92,8 +86,6 @@ def make_server(runtime: Runtime, port: int = PORT) -> Server:
                 if method == "GET" and url.path == "/":
                     page = files("konuri.web").joinpath("index.html").read_bytes()
                     return self._send(200, page, "text/html; charset=utf-8")
-                if method == "GET" and url.path == "/api/media":
-                    return self._media(parse_qs(url.query)["source"][0])
                 route = ROUTES.get((method, url.path))
                 find = finds.get((method, url.path))
                 if route is None and find is None:
@@ -119,44 +111,10 @@ def make_server(runtime: Runtime, port: int = PORT) -> Server:
                 self._send(409, {"error": str(e), "md": e.md, "v": e.v})
             except Refused as e:
                 self._send(409, {"error": str(e), "code": e.code})
-            except ConnectionError:  # 영상을 옮기면 브라우저가 받던 것을 끊는다
+            except ConnectionError:  # 받던 창이 닫혔다
                 self.close_connection = True
             except (ValueError, KeyError, TypeError, OSError) as e:
                 self._send(400, {"error": str(e)})
-
-        def _media(self, source_id: str) -> None:
-            """파일 source의 영상. source.json에 적힌 그 파일 하나만 준다. 건너뛰어 틀도록 범위 요청을 받는다."""
-            source = runtime.read_source(source_id)
-            if source.kind is not SourceKind.FILE:
-                raise ValueError("파일 source가 아니에요")
-            with open(source.location, "rb") as f:
-                size = f.seek(0, 2)
-                first, last = 0, size - 1
-                asked = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range", ""))
-                ranged = asked is not None and asked.group(0) != "bytes=-"
-                if asked and ranged:
-                    a, b = asked.groups()
-                    first = int(a) if a else max(0, size - int(b))
-                    last = min(int(b), last) if a and b else last
-                self.send_response(416 if first > last and ranged else 206 if ranged else 200)
-                if first > last:
-                    self.send_header("Content-Range", f"bytes */{size}")
-                    self.send_header("Content-Length", "0")
-                    return self.end_headers()
-                if ranged:
-                    self.send_header("Content-Range", f"bytes {first}-{last}/{size}")
-                kind = mimetypes.guess_type(source.location)[0] or "video/mp4"
-                self.send_header("Content-Type", kind)
-                self.send_header("Content-Length", str(last - first + 1))
-                self.send_header("Accept-Ranges", "bytes")
-                self.send_header("Cross-Origin-Resource-Policy", "same-origin")
-                self.send_header("X-Content-Type-Options", "nosniff")
-                self.end_headers()
-                f.seek(first)
-                left = last - first + 1
-                while left and (data := f.read(min(CHUNK, left))):
-                    self.wfile.write(data)
-                    left -= len(data)
 
         def _local(self) -> bool:
             here = {f"127.0.0.1:{port_now()}", f"localhost:{port_now()}"}
@@ -187,8 +145,11 @@ def make_server(runtime: Runtime, port: int = PORT) -> Server:
 
 
 def _sources(rt: Runtime, _: dict[str, Any]) -> list[dict[str, Any]]:
+    """목록에 보일 source. 전에 넣은 영상 파일과 유튜브는 파일을 그대로 두고 여기서만 뺀다(ADR-0027)."""
     out: list[dict[str, Any]] = []
     for s in rt.list_sources():
+        if not rt.accepts(s.location):
+            continue
         raw_path = rt.workspace.source_dir(s.id) / RAW_FILE
         raw = json.loads(raw_path.read_text(encoding="utf-8")) if raw_path.exists() else None
         number, title = rt.label_source(s.id)
@@ -199,7 +160,6 @@ def _sources(rt: Runtime, _: dict[str, Any]) -> list[dict[str, Any]]:
                 "title": title,
                 "streamer": s.streamer,
                 "location": s.location,
-                "kind": s.kind.value,
                 "raw": raw is not None,
                 "duration": raw["source"]["duration"] if raw else None,
                 "candidates": raw["counts"]["candidates"] if raw else None,
@@ -269,22 +229,11 @@ def _lines(rt: Runtime, q: dict[str, Any]) -> bytes:
 def _video(rt: Runtime, q: dict[str, Any]) -> dict[str, Any]:
     """영상을 트는 법: video(<video>에 넣을 주소), embed(<iframe>, 끝에 초를 붙인다), link(새 탭), none."""
     source = rt.read_source(q["source"])
-    if source.kind is SourceKind.FILE:
-        if not Path(source.location).is_file():
-            return {"kind": "none", "error": f"영상 파일이 없어요: {source.location}"}
-        return {"kind": "video", "url": f"/api/media?source={quote(source.id)}"}
-    url = urlsplit(source.location)
-    host = url.hostname or ""
-    if host == "chzzk.naver.com":
+    if urlsplit(source.location).hostname == "chzzk.naver.com":
         try:
             return {"kind": "video", "url": rt.locate_video(source.id, 0).media}
         except ValueError as e:
             return {"kind": "link", "error": str(e)}
-    if host == "youtu.be" or host == "youtube.com" or host.endswith(".youtube.com"):
-        found = parse_qs(url.query).get("v") or [url.path.rstrip("/").split("/")[-1]]
-        if re.fullmatch(r"[\w-]{11}", found[0]):
-            base = f"https://www.youtube.com/embed/{found[0]}"
-            return {"kind": "embed", "url": f"{base}?autoplay=1&start="}
     try:
         base = f"https://vod.sooplive.com/player/{soop_no(source.location)}/embed"
         return {"kind": "embed", "url": f"{base}?change_second="}
@@ -449,7 +398,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--workspace", type=Path, default=Path.home() / "konuri", help="작업 폴더")
     parser.add_argument("--port", type=int, default=PORT, help="포트")
     args = parser.parse_args(argv)
-    fetchers = [FileFetcher(), ChzzkFetcher(), SoopFetcher(), UrlFetcher()]
+    fetchers = [ChzzkFetcher(), SoopFetcher()]
     server = make_server(Runtime(args.workspace, fetchers=fetchers), args.port)
     url = f"http://127.0.0.1:{server.server_address[1]}/"
     print(f"konuri web: {url} (끄려면 Ctrl+C)", flush=True)

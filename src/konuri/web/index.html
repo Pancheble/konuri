@@ -96,17 +96,14 @@
   .adding header { border-color: transparent; }
   .adding :is(.crumb, .take, #tabs) { display: none; }
   #new { flex-direction: column; overflow: auto; padding: 16px 32px 32px; }
-  #form { width: 100%; max-width: 560px; margin: 12vh auto 0; }
+  #form { width: 100%; max-width: 716px; margin: 0 auto; }  /* candidate의 화면(780, 양쪽 여백 32)과 글의 폭이 같다 */
   #form h1 { margin: 0 0 24px; font-size: 28px; line-height: 1.3; font-weight: 600; letter-spacing: -.5px; }
-  .ask { display: flex; align-items: center; gap: 8px; }
-  #link { flex: 1; min-width: 0; }
-  #link, #who { height: 40px; padding: 0 12px; }
-  #who { margin-top: 16px; }
+  #link { height: 40px; padding: 0 12px; border-radius: 12px; }
   #card { margin-top: 24px; color: var(--dim); }
   #card b { display: block; margin-bottom: 4px; color: var(--ink); font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
   #card i { display: block; width: 200px; height: 16px; margin: 4px 0; border-radius: 8px; background: var(--line); }
   #card i + i { width: 120px; height: 12px; margin-top: 12px; }
-  .act { display: flex; word-break: keep-all; align-items: center; gap: 16px; margin-top: 24px; color: var(--dim); }
+  .act { display: flex; word-break: keep-all; align-items: center; justify-content: space-between; gap: 16px; margin-top: 24px; color: var(--dim); }
   .need { margin-top: 24px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; }
   .need b { font-weight: 600; }
   .need p { margin: 4px 0 12px; color: var(--mid); }
@@ -187,7 +184,7 @@
 
   /* candidate의 화면. 영상(#player)은 source의 화면과 하나를 옮겨 쓴다 */
   .one header { border-color: transparent; }
-  .one :is(.crumb:not(#onecrumb), .take, #tabs), .talking :is(.take, #unnumbered, #bar, #json) { display: none; }
+  .one :is(.crumb:not(#onecrumb), .take, #tabs), .talking :is(.take, #unnumbered, #bar, #json), .flowing :is(#unnumbered, #bar, #json) { display: none; }
   #onecrumb { align-items: center; gap: 8px; font-size: 14px; color: var(--dim); }
   #tosource { min-width: 0; min-height: 32px; text-align: left; color: var(--dim); }
   #tosource:hover { color: var(--ink); }
@@ -257,7 +254,27 @@
   .acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 8px; }
   .acts .out { display: flex; align-items: center; gap: 4px; height: 32px; padding: 0 12px; }
   .acts .big { height: 32px; }
-  #commenttab { margin-left: auto; }
+  #flowtab { margin-left: auto; }
+
+  /* 흐름 탭: 방송의 흐름과 source memory */
+  #flow { flex: 1; min-height: 0; overflow: auto; padding: 12px 12px 100px; line-height: 24px; overflow-wrap: anywhere; }
+  #flow > p { margin: 12px; color: var(--dim); }
+  .fl { display: flex; padding-left: calc(var(--d) * 24px); border-radius: 8px; }
+  .fl:hover, .fl.on { background: var(--hover); }
+  .fl .fold { position: static; flex: none; }
+  .fl > :first-child { width: 28px; }
+  .fl > .to { flex: 1; min-width: 0; display: flex; gap: 12px; padding: 8px 8px 8px 0; text-align: left; font-weight: 500; }
+  .fl > .to:focus-visible { outline-offset: -2px; }
+  .fl .to span:first-child { flex: none; width: 54px; color: var(--blue); font-weight: 400; font-variant-numeric: tabular-nums; }
+  .fl .to span:last-child { min-width: 0; }
+  .fl.kid > .to { padding-block: 4px; color: var(--mid); font-weight: 400; }
+  #flow h2 { margin: 32px 12px 8px; color: var(--dim); font-size: 12px; font-weight: 600; }
+  #flow h2 + p { margin: 0 12px 8px; }
+  #flow ul { margin: 0; padding: 0 12px; list-style: none; }
+  #flow li { display: flex; gap: 8px; padding: 8px 0; }
+  #flow li + li { margin-top: 8px; }
+  #flow li b { flex: 0 1 auto; min-width: 0; font-weight: 500; }
+  #flow li span { flex: 1; min-width: 0; color: var(--dim); }
 
   /* page. 한 줄이 한 칸이고 누른 줄만 마크다운 그대로 보인다 */
   .paged header { border-color: transparent; }
@@ -327,7 +344,7 @@
   #askbox { flex: none; margin: 0 12px 12px; border: 1px solid var(--strong); border-radius: 12px; background: #fff; }
   #askbox:focus-within { border-color: var(--focus); }
   #ask { display: block; width: 100%; max-height: 200px; padding: 12px 12px 4px; border: 0; outline: none; background: none; color: inherit; font: inherit; line-height: 1.5; resize: none; field-sizing: content; }
-  #ask::placeholder { color: var(--dim); }
+  #ask::placeholder, #link::placeholder { color: var(--dim); }
   #askbox > div { display: flex; align-items: center; justify-content: flex-end; gap: 4px; padding: 0 4px 4px; }
   #model { color: var(--dim); font-size: 12px; }
   #send { flex: none; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 999px; background: var(--blue); color: #fff; }
@@ -381,7 +398,7 @@
     #paper > article { padding: 8px 16px 100px; }
     #pagename { font-size: 20px; }
     .bl { min-height: 44px; padding: 9px 8px; }
-    .si, .seek, .ad, .ic, .out, .big, .mi, .cb, .in, #link, #who, #pill, .tab > button:first-child, .cu, .link, .cm .ad, .acts .out, .acts .big { min-height: 44px; }
+    .si, .seek, .ad, .ic, .out, .big, .mi, .cb, .in, #link, #pill, .tab > button:first-child, .cu, .link, .cm .ad, .acts .out, .acts .big { min-height: 44px; }
     .ic, .tab .ic, .noside #unfold { min-width: 44px; }
     .jl { min-height: 44px; }
     .cu { align-items: center; }
@@ -390,11 +407,14 @@
     #length, .jl:not([aria-expanded]) .say + small { display: none; }
     main { flex-direction: column; }
     #new { padding: 16px 16px 32px; }
-    #form { margin-top: 0; }
     #find, #bar { padding: 12px 16px 0; }
     #unnumbered { margin: 12px 16px 0; }
     #json { padding: 12px 4px 88px; }
     #talk > .log { padding-bottom: 100px; }
+    #flow { padding-inline: 4px; }
+    .fl > .to { min-height: 44px; align-items: center; }
+    .fl .fold { min-width: 44px; margin-left: -4px; }
+    .fl > :first-child { width: 40px; }
     #drawer { inset: 0; width: auto; border: 0; border-radius: 0; box-shadow: none; }
     .try { min-height: 44px; }
     #send { width: 44px; height: 44px; }
@@ -439,10 +459,9 @@
 <main id="new" hidden>
   <div id="form">
     <h1>source 넣기</h1>
-    <div class="ask"><input class="in" id="link" placeholder="방송 링크 붙여 넣기" aria-label="방송 링크" autocomplete="off" spellcheck="false"><button class="out" id="pick">파일 고르기</button></div>
+    <input class="in" id="link" placeholder="치지직이나 숲의 다시보기 링크" aria-label="방송 링크" autocomplete="off" spellcheck="false">
     <p class="bad" id="badlink" role="alert" hidden></p>
     <div id="card" role="status" hidden></div>
-    <input class="in" id="who" placeholder="streamer 이름 (비워도 돼요)" aria-label="streamer 이름" maxlength="50" autocomplete="off" hidden>
     <div id="act"></div>
   </div>
 </main>
@@ -460,6 +479,7 @@
     </div>
     <div id="json"></div>
     <div id="talk" hidden></div>
+    <div id="flow" role="group" aria-label="방송의 흐름" hidden></div>
   </div>
   <aside aria-label="영상">
     <div id="player">
@@ -646,7 +666,7 @@ let src = null;    // {id, title, text, node, number, cands: [{name, number, tit
 let cols = [];     // 이 source의 열: {name, kind, values?}
 let tabs = [];     // 연 filter. 아래 "filter 탭"
 let at = null;     // 보고 있는 tab. null이면 raw
-let talking = false;  // source의 comment 탭을 보는가. 그동안 at은 null이다
+let talking = false;  // raw와 filter가 아닌 탭을 보면 그 이름: "flow"나 "comment". 그동안 at은 null이다
 let doc = null;    // 열어 둔 page. 아래 "page". 그동안에도 src는 마지막에 보던 source다
 // src.one은 열어 둔 candidate의 number(없으면 null). 주소는 #2(source)와 #2.3(candidate)이다
 
@@ -814,7 +834,7 @@ $("json").addEventListener("focusin", (e) => { const row = e.target.closest(".jl
 
 let now = { t: 0, name: "" };
 let how = null;     // /api/video가 준 것: {kind, url?, error?}
-let video = null;   // <video>. 숲과 유튜브는 없다
+let video = null;   // <video>. 숲은 없다
 let cues = [];      // {start, text, row}
 let cue = null, seekTimer = null, retried = false;
 let played = null;  // 재생을 누른 자리. 그 JSON 줄이 파랗게 보인다
@@ -832,7 +852,7 @@ function paintPlayed() {
 // JSON 줄을 눌렀을 때: 재생하고, 다시 누르면 멈춘다. 멈춘 뒤 다른 줄을 보지 않았으면 멈춘 데서 이어진다.
 function toggle(spot) {
   if (spot !== played) return play(spot);
-  if (frame()) { frame().remove(); $("play").hidden = false; paintPlayed(); }  // 유튜브와 숲은 밖에서 멈출 수 없어 닫는다
+  if (frame()) { frame().remove(); $("play").hidden = false; paintPlayed(); }  // 숲은 밖에서 멈출 수 없어 닫는다
   else if (playing()) video.pause();
   else if (video) video.play().catch(() => {});
   else play(spot);
@@ -904,7 +924,7 @@ async function loadVideo(s) {
   how = got;
   $("play").hidden = how.kind === "none";
   if (how.kind === "none" || how.kind === "link") return videoNote(how.error ?? "이 영상은 화면 안에서 틀 수 없어요.", how.kind === "link");
-  if (how.kind !== "video" || !/^(https?:\/\/|\/api\/media\?)/.test(how.url)) return;
+  if (how.kind !== "video" || !/^https?:\/\//.test(how.url)) return;
   const v = video = el("video", { preload: "metadata", playsInline: true, src: how.url });
   v.currentTime = now.t;
   v.ontimeupdate = () => {
@@ -921,9 +941,9 @@ async function loadVideo(s) {
     if (!retried) { retried = true; return loadVideo(s); }  // 서명된 주소는 하루쯤 뒤 만료된다. 한 번 새로 받는다
     v.remove();
     video = null;
-    how = { kind: s.kind === "url" ? "link" : "none" };
-    $("play").hidden = how.kind === "none";
-    videoNote("이 영상은 브라우저에서 틀 수 없어요.", how.kind === "link");
+    how = { kind: "link" };
+    $("play").hidden = false;
+    videoNote("이 영상은 브라우저에서 틀 수 없어요.", true);
   };
   $("screen").prepend(v);
 }
@@ -938,6 +958,7 @@ function paintSpot() {
   if ($("which").dataset.of !== which) { $("which").dataset.of = which; $("which").replaceChildren(...(c ? tagOf(c) : [])); }
   $("whichgo").disabled = !(src?.number != null && typeof c?.number === "number");
   $("whichgo").onclick = () => openCand(c.number);
+  paintHere();
   const said = [...$("parts").querySelectorAll(".cu")];
   const here = said.findLast((b) => b.start <= now.t + .01);
   for (const b of said) b.classList.toggle("on", b === here);
@@ -976,14 +997,13 @@ async function loadCues(s, more = false) {
 // source
 
 const site = (s) => {  // 같은 streamer의 source를 가르는 짧은 말
-  if (s.kind === "file") return s.location.split(/[/\\]/).pop();
-  try { const u = new URL(s.location); return u.host.replace(/^www\./, "") + u.pathname + (u.searchParams.has("v") ? "?v=" + u.searchParams.get("v") : ""); } catch { return s.location; }
+  try { const u = new URL(s.location); return u.host.replace(/^www\./, "") + u.pathname; } catch { return s.location; }
 };
-// 방송 제목. 없으면 파일 이름이나 "streamer · 영상 번호", streamer도 모르면 주소
+// 방송 제목. 없으면 "streamer · 영상 번호", streamer도 모르면 주소
 const titleOf = (s) => {
-  const who = s.streamer || s.find?.streamer || s.find?.channel, known = s.title || s.kind !== "file" && s.find?.title;
-  if (known || s.kind === "file" || !who) return known || site(s);
-  try { const u = new URL(s.location); return `${who} · ${u.searchParams.get("v") || u.pathname.split("/").filter(Boolean).pop() || u.host}`; } catch { return who; }
+  const who = s.streamer || s.find?.channel, known = s.title || s.find?.title;
+  if (known || !who) return known || site(s);
+  try { const u = new URL(s.location); return `${who} · ${u.pathname.split("/").filter(Boolean).pop() || u.host}`; } catch { return who; }
 };
 const lengthOf = (s) => s.duration ?? s.find?.duration;
 // 웹에서 시킨 것이 나중에 시킨 순으로 먼저, 그다음이 MCP로 넣은 것. 막 시킨 것은 아직 /api/sources에 없다.
@@ -993,7 +1013,7 @@ async function getSources() {
   const asked = all.map((find) => ({ ...(known.get(find.source) ?? blankSource(find)), find }));
   return [...asked, ...list.filter((s) => !all.some((f) => f.source === s.id))];
 }
-const blankSource = (find) => ({ id: find.source, number: null, title: null, streamer: null, location: find.location, kind: find.kind, raw: false, duration: null, candidates: null });
+const blankSource = (find) => ({ id: find.source, number: null, title: null, streamer: null, location: find.location, raw: false, duration: null, candidates: null });
 
 let sources = [];
 async function loadSources() {
@@ -1243,6 +1263,7 @@ function whyStopped(f) {
 }
 
 function paintFind() {
+  paintFlow();
   const f = src?.find;
   $("find").hidden = !f || f.state === "done" || !f.stage;
   if ($("find").hidden) return;
@@ -1638,7 +1659,10 @@ function route(push = false) {
   src.one = one;
   writeUrl(false);
   showNew(false);
-  if (from !== null) { stopPlay(); look({ t: from, name: sceneAt(from)?.name ?? "" }); }
+  if (from === null) return;
+  stopPlay();
+  look({ t: from, name: sceneAt(from)?.name ?? "" });
+  $("flow").querySelector(".fl.on")?.scrollIntoView({ block: "nearest" });  // 흐름 탭을 보던 중이면 그 줄이 보이게
 }
 addEventListener("popstate", () => route());
 
@@ -2134,7 +2158,7 @@ const picker = (() => {
 
 // source 넣기
 
-const cost = () => ["방송 하나에 Claude 사용량이 13~28달러어치쯤 들어요.", el("br"), "구독이면 한도에서 빠져요."];
+const cost = () => ["방송 하나에 Claude 사용량이 13~28달러어치쯤 들어요. 구독이면 한도에서 빠져요."];
 let looked = null;    // 살펴본 것: /api/look이 준 것에 이미 넣은 source면 had
 let looking = 0, starting = false, typing = null;
 
@@ -2142,41 +2166,36 @@ function openNew() {
   stopPlay();
   if (narrow.matches && sideOpen()) side(false);
   showNew(true);
-  $("link").value = $("who").value = "";
+  $("link").value = "";
   lookAt("");
   checkClaude();
   soon();
 }
 $("back").onclick = () => { showNew(false); paintAll(); };
 
-const NOT_LINK = "방송 링크가 아니에요. 주소를 통째로 붙여 넣어 주세요.";
-const isPath = (text) => /^[/~]/.test(text);
-function whyNot(message, path) {
-  if (/로그인해야|sign in|log in|members-only/i.test(message)) return "로그인해야 볼 수 있는 방송이라 가져올 수 없어요. 영상 파일이 있으면 파일로 넣어 주세요.";
-  if (path) return message;
-  if (/쓸 수 없는 글자|가져올 수 없는/.test(message)) return NOT_LINK;
+const PLATFORM = { chzzk: "치지직", soop: "숲" };
+function whyNot(message) {
+  if (/로그인해야|sign in|log in|members-only/i.test(message)) return "로그인해야 볼 수 있는 방송이라 가져올 수 없어요.";
   if (/에 없는 원고/.test(message)) return "없는 방송이에요. 주소를 다시 확인해 주세요.";
-  if (/열 수 없어요|받지 못했어요/.test(message)) return "이 주소에서 방송을 찾지 못했어요. 주소와 인터넷 연결을 확인해 주세요.";  // 뒤에 붙는 글은 영어이거나 길다
+  if (/받지 못했어요/.test(message)) return "이 주소에서 방송을 찾지 못했어요. 주소와 인터넷 연결을 확인해 주세요.";  // 뒤에 붙는 글은 영어이거나 길다
   return message;
 }
 
-// 넣은 것이 무엇인지 살펴본다. 링크든 파일 경로든 같은 칸으로 받는다.
+// 넣은 것이 무엇인지 살펴본다. 받지 않는 것이면 runtime이 준 까닭을 그대로 보여 준다.
 async function lookAt(text) {
   const mine = ++looking;
   looked = null;
-  const place = /^[\w-]+(\.[\w-]+)+\//.test(text) ? "https://" + text : text, path = isPath(place);
+  const place = /^[\w-]+(\.[\w-]+)+\//.test(text) ? "https://" + text : text;
   const show = (busy, bad = "") => {
     $("badlink").hidden = !bad;
     $("badlink").textContent = bad;
     $("card").hidden = !busy && !looked;
     if (busy) $("card").setAttribute("aria-label", "살펴보는 중"); else $("card").removeAttribute("aria-label");
     $("card").replaceChildren(...(busy ? [el("i"), el("i")] : looked ? [el("b", {}, looked.title),
-      [looked.streamer, looked.duration != null && clock(looked.duration)].filter(Boolean).join(" · ")] : []));
-    $("who").hidden = looked?.kind !== "file" || !!looked.had;
+      [looked.streamer, PLATFORM[looked.platform], looked.duration != null && clock(looked.duration)].filter(Boolean).join(" · ")] : []));
     paintAct();
   };
   if (!text) return show(false);
-  if (!path && !/^https?:\/\/\S+\.\S+/i.test(place)) return show(false, NOT_LINK);
   show(true);
   try {
     const got = JSON.parse(await post("/api/look", { location: place }));
@@ -2184,7 +2203,7 @@ async function lookAt(text) {
     if (mine !== looking) return;
     looked = { ...got, had };
     show(false);
-  } catch (e) { if (mine === looking) show(false, whyNot(e.message, path)); }
+  } catch (e) { if (mine === looking) show(false, whyNot(e.message)); }
 }
 $("link").oninput = () => {
   clearTimeout(typing);
@@ -2193,19 +2212,7 @@ $("link").oninput = () => {
   if (looked || !text) lookAt("");
   if (text) typing = setTimeout(() => lookAt(text), 400);
 };
-$("link").onkeydown = $("who").onkeydown = (e) => { if (e.key === "Enter" && !e.isComposing) $("act").querySelector(".big:enabled")?.click(); };
-$("pick").onclick = async () => {
-  $("pick").disabled = true;
-  try {
-    const { path } = JSON.parse(await post("/api/pick", {}));
-    if (path) { clearTimeout(typing); $("link").value = $("who").value = ""; await lookAt(path); }
-  } catch (e) {
-    $("badlink").hidden = false;
-    $("badlink").textContent = e.code === "unsupported" ? "파일 고르는 창은 맥에서만 떠요. 왼쪽 칸에 영상 파일의 전체 경로를 붙여 넣어 주세요." : e.message;
-  }
-  $("pick").disabled = false;
-};
-
+$("link").onkeydown = (e) => { if (e.key === "Enter" && !e.isComposing) $("act").querySelector(".big:enabled")?.click(); };
 let acted = "";  // 지금 그려 둔 모습. 같으면 다시 그리지 않아 누르던 단추가 사라지지 않는다
 function paintAct() {
   const other = runningNow(), had = looked?.had;
@@ -2213,7 +2220,7 @@ function paintAct() {
   const key = [is, looked?.source, other?.source, checking, starting].join();
   if (key === acted && $("act").hasChildNodes() === !!is) return;
   acted = key;
-  const row = (button, ...text) => [el("div", { className: "act" }, button, el("span", {}, ...text))];
+  const row = (button, ...text) => [el("div", { className: "act" }, el("span", {}, ...text), button)];
   const big = (text, onclick, disabled = false) => el("button", { className: "big", onclick, disabled }, text);
   $("act").replaceChildren(...{
     "": () => [],
@@ -2230,7 +2237,7 @@ async function startFind() {
   starting = true;
   paintAct();
   let find = null;
-  try { find = await ask("/api/find/start", { location: looked.location, streamer: looked.kind === "file" ? $("who").value.trim() : "" }); }
+  try { find = await ask("/api/find/start", { location: looked.location }); }
   catch (e) { $("badlink").hidden = false; $("badlink").textContent = e.message; }
   starting = false;
   if (find) return openSource({ ...blankSource(find), find });
@@ -2450,15 +2457,18 @@ function paintTabs() {
     if (t === at) one.append(el("button", { className: "ic", "aria-label": "이 filter 닫기", onclick: () => closeTab(t) }, icon("x")));
     return one;
   });
-  commentTab.classList.toggle("on", talking);
-  commentTab.firstChild.setAttribute("aria-pressed", talking);
-  box.replaceChildren(raw, ...rest, plus, plusMenu, commentTab);
+  for (const [tab, name] of [[flowTab, "flow"], [commentTab, "comment"]]) {
+    tab.classList.toggle("on", talking === name);
+    tab.firstChild.setAttribute("aria-pressed", talking === name);
+  }
+  box.replaceChildren(raw, ...rest, plus, plusMenu, flowTab, commentTab);
   tabKey = key;
   tabCounts = counts;
 }
 function startNaming(t) { naming = t; at = t; talking = false; paintAll(); const i = $("tabs").querySelector("input"); i.focus(); i.select(); }
 
-const commentTab = el("span", { className: "tab", id: "commenttab" }, el("button", { onclick: () => { at = null; talking = true; paintAll(); loadLog(src); } }, "comment", el("small", { id: "commentcount" })));
+const flowTab = el("span", { className: "tab", id: "flowtab" }, el("button", { onclick: () => { at = null; talking = "flow"; paintAll(); } }, "흐름"));
+const commentTab = el("span", { className: "tab", id: "commenttab" }, el("button", { onclick: () => { at = null; talking = "comment"; paintAll(); loadLog(src); } }, "comment", el("small", { id: "commentcount" })));
 const plus = el("button", { className: "ic", id: "plus", "aria-label": "filter 더하기" }, icon("plus"));
 const plusMenu = menuOn(plus, (menu) => {
   choices(menu, [{ label: "새 filter", pick: () => addTab() }, ...savedNames.map((n) => ({ label: n, on: tabs.some((t) => t.name === n), pick: () => openFilter(n) }))], { find: savedNames.length > 8 });
@@ -2890,6 +2900,52 @@ const chat = (() => {
   return { paint, toggle, askFilter };
 })();
 
+// 흐름 탭: raw의 flow와 source memory. 자료가 같으면 다시 그리지 않아 펴 둔 것과 포커스가 그대로다
+
+let flowKey = null, flowOf = null;  // 지금 그려 둔 것과 그 source
+function paintFlow() {
+  const box = $("flow");
+  box.hidden = talking !== "flow";
+  if (box.hidden || !src) return;
+  const finding = src.find?.state === "running", tree = child(src.node, "flow"), memory = child(src.node, "memory");
+  const key = finding ? "finding" : src.node ? `${tree?.raw} ${memory?.raw}` : src.error ?? (src.raw ? "reading" : "none");
+  if (flowOf === src && flowKey === key) return;
+  if (flowOf !== src) box.scrollTop = 0;
+  flowOf = src;
+  flowKey = key;
+  const say = (text) => box.replaceChildren(el("p", {}, text));
+  if (finding) return say("아직 찾는 중이에요. 다 찾으면 흐름이 나와요.");
+  if (!src.node && (src.error || src.raw)) return say(src.error ?? "읽는 중…");
+  const { top = [], nodes = [] } = tree ? JSON.parse(tree.raw) : {}, known = new Map(nodes.map((n) => [n.id, n]));
+  const pick = (ids) => ids.map((id) => known.get(id)).filter(Boolean);
+  const list = pick(top), kept = (memory ? JSON.parse(memory.raw) : []).filter((d) => d.place === "source");
+  src.unfolded ??= new Set(list.slice(0, 1).map((n) => "/" + n.id));  // 맨 앞의 덩어리만 처음부터 펴져 있다
+  box.replaceChildren(...(list.length ? flowRows(list, pick, src.unfolded) : [el("p", {}, "이 source에는 흐름이 없어요.")]),
+    ...(list.length || kept.length ? [el("h2", {}, "source memory"), el("p", {}, kept.length ? "이 방송에서만 이어지는 것이에요." : "없어요"),
+      el("ul", {}, ...kept.map((d) => el("li", {}, el("b", {}, d.name), el("span", {}, d.description))))] : []));
+  paintHere();
+}
+function flowRows(list, pick, open, d = 0, path = "", until = Infinity) {
+  return list.flatMap((n, i) => {
+    const end = list[i + 1]?.start ?? until, mine = `${path}/${n.id}`, kids = pick(n.children), inner = el("div");
+    const fold = kids.length ? el("button", { className: "fold", "aria-label": "안의 것 펴고 접기" }, icon("right")) : el("span");
+    const row = el("div", { className: "fl" + (d ? " kid" : ""), style: `--d: ${d}` }, fold,
+      el("button", { className: "to", onclick: () => play({ t: n.start, name: sceneAt(n.start)?.name ?? "" }) }, el("span", {}, clock(n.start)), el("span", {}, n.summary)));
+    Object.assign(row, { from: n.start, until: end });
+    const paint = () => {
+      if (kids.length) fold.setAttribute("aria-expanded", open.has(mine));
+      inner.replaceChildren(...(open.has(mine) ? flowRows(kids, pick, open, d + 1, mine, end) : []));
+    };
+    fold.onclick = kids.length ? () => { if (!open.delete(mine)) open.add(mine); paint(); paintHere(); } : null;
+    paint();
+    return [row, inner];
+  });
+}
+function paintHere() {  // 지금 나오는 줄. 펴 두었으면 그 안의 줄이다
+  const rows = [...$("flow").querySelectorAll(".fl")], here = rows.findLast((r) => r.from <= now.t + .01 && now.t + .01 < r.until);
+  for (const r of rows) r.classList.toggle("on", r === here);
+}
+
 // 전체 그리기
 
 let shown = null;  // 지금 그려 둔 JSON
@@ -2897,9 +2953,11 @@ let drawn = null;  // 그것을 그린 자리: {src, at, root}
 function paintAll() {
   paintOne();
   paintTabs();
-  document.body.classList.toggle("talking", talking);
-  $("talk").hidden = !talking;
-  if (talking) sourceLog.paint(src.log, { sid: src.id, on: null });
+  document.body.classList.toggle("talking", talking === "comment");
+  document.body.classList.toggle("flowing", talking === "flow");
+  $("talk").hidden = talking !== "comment";
+  paintFlow();
+  if (talking === "comment") sourceLog.paint(src.log, { sid: src.id, on: null });
   $("bar").hidden = !at;
   $("write").hidden = !at;
   if (at) { paintRulesIfIdle(); paintSql(); } else $("panel").hidePopover();

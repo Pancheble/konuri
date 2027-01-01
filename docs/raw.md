@@ -37,13 +37,13 @@ raw는 source 하나에서 찾은 것을 빠짐없이 닿게 하는 JSON 파일 
 |---|---|
 | `id` | source id |
 | `number` | source의 number(`#2`의 2). 작업 폴더에 넣은 순서로 붙고 바뀌지 않는다. 그 작업 폴더 안에서만 통한다 |
-| `title` | 방송 제목. 플랫폼에서 받거나 웹에서 찾을 때 안 것이다. 모르면 `null`(영상 파일, 제목을 남기지 않던 때 넣은 source, MCP로 넣은 유튜브). `CONTRACT_VERSION` 11부터 있다 |
+| `title` | 방송 제목. 플랫폼에서 받거나 웹에서 찾을 때 안 것이다. 모르면 `null`(제목을 남기지 않던 때 넣은 source). `CONTRACT_VERSION` 11부터 있다 |
 | `kind` | `url`(주소) 또는 `file`(파일) |
-| `location` | 주소나 파일 경로 |
+| `location` | 다시보기 링크. 전에 넣은 source면 영상 파일의 경로나 유튜브 주소일 수 있다 |
 | `streamer` | streamer. 모르면 `null` |
 | `platform` | 플랫폼 주소면 `chzzk`나 `soop` |
 | `channel`, `channel_name` | 플랫폼 채널 id와 이름 |
-| `captions_as_transcript`, `captions` | 유튜브 captions를 transcript로 썼는지, 받아 둔 captions의 종류 |
+| `captions_as_transcript`, `captions` | 전에 넣은 유튜브 source의 값: captions를 transcript로 쓰라고 했는지, 받아 둔 captions의 종류. 이제 captions를 받지 않아서 새 source의 `captions`는 `null`이다(ADR-0027) |
 | `duration` | source 길이(초). 뽑은 소리의 길이이고, 소리 파일이 없으면 마지막 transcript 줄의 끝 |
 
 ## 흐름
@@ -79,7 +79,7 @@ candidate 구간 밖의 앞뒤 맥락은 같은 파일의 앞뒤 줄을 읽는�
 | `chat` | `chat.jsonl` | chat: `docs/workspace.md`의 "chat의 열". 시각 순이다 |
 | `measures` | `measures.jsonl` | 30초 창: `docs/workspace.md`의 "잰 숫자". 시각 순이다. `write_raw`가 부를 때 다시 잴 수 있어 raw와 같이 맞춰진다 |
 | `clips` | `clips.jsonl` | 지난 clip: 제목, 만든 날, 길이, 그 구간의 chat(`docs/workspace.md`). 이 source에서 나온 clip은 없다 |
-| `captions` | `captions.jsonl` | 유튜브 captions: `start`, `end`, `text` |
+| `captions` | `captions.jsonl` | 전에 넣은 유튜브 source의 captions: `start`, `end`, `text`. 새 source에는 없다 |
 | `audio` | `media/audio.wav` | 뽑은 소리(16kHz 모노) |
 | `captures` | `captures/` | 아래 |
 

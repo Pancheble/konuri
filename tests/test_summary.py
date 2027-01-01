@@ -6,12 +6,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from local import LocalFetcher
 from test_runtime import FakeEngine, runtime, wait_done
 
 from konuri.contract import Candidate, ChatMessage, LineRange, Source, SummaryNode
 from konuri.contract.plugins import Fetched
 from konuri.contract.workspace import CHAT_FILE
-from konuri.materials import FileFetcher
 from konuri.runtime import Runtime
 
 # 가짜 엔진의 받아쓰기: 줄 n은 "말 {n-1}", 시각 2(n-1)초 ~ 2(n-1)+1.5초.
@@ -72,7 +72,7 @@ def test_platform_source_gets_time_links(tmp_path: Path, sample: Path) -> None:
         def fetch(self, source: Source, folder: Path) -> Fetched:
             return Fetched(media=sample)
 
-    rt = Runtime(tmp_path / "ws", fetchers=[Chzzk(), FileFetcher()], extractor=FakeEngine())
+    rt = Runtime(tmp_path / "ws", fetchers=[Chzzk(), LocalFetcher()], extractor=FakeEngine())
     sid = wait_done(rt, rt.add_source("https://chzzk.naver.com/video/123").id).source_id
     got = rt.write_candidate(sid, cand("a", 3, 4))
     assert got.link == "https://chzzk.naver.com/video/123?currentTime=4"

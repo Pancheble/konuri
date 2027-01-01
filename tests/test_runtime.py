@@ -21,11 +21,11 @@ from konuri.contract.workspace import (
     TRANSCRIPT_FILE,
     TRANSCRIPT_PARTIAL,
 )
-from konuri.materials import FileFetcher
 from konuri.mcp import build_server
 import konuri.mcp
 import konuri.runtime
 from konuri.runtime import Runtime
+from local import LocalFetcher
 
 
 class FakeEngine:
@@ -58,7 +58,7 @@ def runtime(
     tmp_path: Path, engine: "FakeEngine | StreamEngine", piece_tokens: int = 8000
 ) -> Runtime:
     return Runtime(
-        tmp_path / "ws", fetchers=[FileFetcher()], extractor=engine, piece_tokens=piece_tokens
+        tmp_path / "ws", fetchers=[LocalFetcher()], extractor=engine, piece_tokens=piece_tokens
     )
 
 
@@ -221,7 +221,7 @@ def test_asking_together_runs_a_stopped_job_once(
 
 def test_unknown_source_and_job(tmp_path: Path) -> None:
     rt = runtime(tmp_path, FakeEngine())
-    with pytest.raises(ValueError, match="가져올 수 없는"):
+    with pytest.raises(ValueError, match="다시보기 링크만"):
         rt.add_source(str(tmp_path / "없는 파일.mp4"))
     with pytest.raises(ValueError, match="없는 작업"):
         rt.job_status("0123456789abcdef")
@@ -241,7 +241,7 @@ def test_job_status_tool_waits_while_fetching(
     """소리를 받는 동안 바로 답하면 agent가 되풀이해 묻다가 끝내 버린다. 도구는 단계가 바뀔 때까지 기다린다."""
     fetching = threading.Event()
 
-    class Slow(FileFetcher):
+    class Slow(LocalFetcher):
         def fetch(self, source: Source, folder: Path) -> Fetched:
             fetching.wait(10)
             return super().fetch(source, folder)
@@ -470,7 +470,7 @@ def test_vanished_file_fails_with_reason(tmp_path: Path, sample: Path) -> None:
     rt._save_job(Job(job.id, job.source_id, JobState.QUEUED, "기다리는 중"))  # pyright: ignore[reportPrivateUsage]
     failed = wait_done(rt, job.id)
     assert failed.state is JobState.FAILED
-    assert failed.error and "다시 넣어" in failed.error
+    assert failed.error and "다시보기 링크만" in failed.error
 
 
 class StreamEngine:

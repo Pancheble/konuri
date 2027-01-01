@@ -1,4 +1,4 @@
-"""지난 클립: 스트리머 메모리가 비어 있을 때 받아 두고, 제목과 그 구간의 줄인 채팅을 나눠 읽는다(ADR-0011).
+"""지난 클립: 그 스트리머의 것을 읽은 적이 없을 때 받아 두고, 제목과 그 구간의 줄인 채팅을 나눠 읽는다(ADR-0011, ADR-0028).
 
 네트워크를 타지 않는다. 채팅의 이름은 모두 가짜다.
 """
@@ -8,14 +8,23 @@ import threading
 import time
 from pathlib import Path
 
+import pytest
+from local import LocalFetcher
 from test_memory import term
 from test_platforms_clips import API, CARD, CLIPS, REPLAY, rec
 from test_runtime import FakeEngine, wait_done
 
-from konuri.contract import ChatMessage, JobState, MemoryPlace, Source, SourceKind
+from konuri.contract import (
+    ChatMessage,
+    JobState,
+    LineRange,
+    MemoryPlace,
+    Source,
+    SourceKind,
+    SummaryNode,
+)
 from konuri.contract.plugins import Fetched, FetchedClip
 from konuri.contract.workspace import CLIPS_FILE, TRANSCRIPT_FILE
-from konuri.materials import FileFetcher
 from konuri.materials.url import ChzzkFetcher
 from konuri.runtime import Runtime
 from konuri_platforms.chzzk import Chzzk
@@ -29,18 +38,22 @@ class Platform:
     def __init__(self, sample: Path, fail: bool = False) -> None:
         self.sample = sample
         self.fail = fail
+        self.empty = False
+        self.channel = "c1"
         self.asked: list[tuple[int, int]] = []
 
     def can_fetch(self, location: str) -> bool:
         return location.startswith("https://chzzk.naver.com/")
 
     def fetch(self, source: Source, folder: Path) -> Fetched:
-        return Fetched(media=self.sample, platform="chzzk", channel="c1", channel_name="곰")
+        return Fetched(media=self.sample, platform="chzzk", channel=self.channel, channel_name="곰")
 
     def past_clips(self, source: Source, popular: int, recent: int) -> list[FetchedClip]:
         self.asked.append((popular, recent))
         if self.fail:
             raise RuntimeError("막혔어요")
+        if self.empty:
+            return []
         laugh = [ChatMessage(float(i), f"가짜{i}", "ㅋㅋㅋㅋ") for i in range(5)]
         talk = [
             ChatMessage(7.0, "가짜A", "밥 하 또 나왔네"),
@@ -53,7 +66,7 @@ class Platform:
 
 
 def runtime(tmp_path: Path, platform: Platform, **kw: object) -> Runtime:
-    return Runtime(tmp_path / "ws", [platform, FileFetcher()], FakeEngine(), **kw)  # type: ignore[arg-type]
+    return Runtime(tmp_path / "ws", [platform, LocalFetcher()], FakeEngine(), **kw)  # type: ignore[arg-type]
 
 
 def test_first_source_of_a_streamer_gets_past_clips(tmp_path: Path, sample: Path) -> None:
@@ -73,15 +86,143 @@ def test_first_source_of_a_streamer_gets_past_clips(tmp_path: Path, sample: Path
     assert platform.asked == [(3, 7)]  # 받아 둔 것을 읽는다
 
 
-def test_streamer_with_memory_does_not_fetch_clips_again(tmp_path: Path, sample: Path) -> None:
+def read_all(rt: Runtime, sid: str) -> int:
+    """에이전트처럼 끝까지 넘겨 읽는다. 읽은 개수를 준다."""
+    got, total = 0, rt.read_clips(sid, count=3).total
+    while got < total:
+        got += len(rt.read_clips(sid, first=got + 1, count=3).clips)
+    return got
+
+
+def start_reading(rt: Runtime, sid: str) -> None:
+    """준비를 마치고 첫 조각을 읽었다."""
+    rt.write_node(sid, SummaryNode("a", "첫 조각", LineRange(1, 1)))
+
+
+def add(rt: Runtime, n: int) -> str:
+    job = wait_done(rt, rt.add_source(f"{URL}{n}").id)
+    assert job.state is JobState.DONE, job.error
+    return job.source_id
+
+
+def has_clips(rt: Runtime, sid: str) -> bool:
+    return (rt.workspace.source_dir(sid) / CLIPS_FILE).exists()
+
+
+def test_knowing_something_first_does_not_skip_clips(tmp_path: Path, sample: Path) -> None:
+    """위키 글이나 한 줄을 먼저 넣은 처음 보는 streamer도 지난 클립을 읽는다."""
     platform = Platform(sample)
     rt = runtime(tmp_path, platform)
-    first = wait_done(rt, rt.add_source(URL).id).source_id
+    rt.edit_memory(MemoryPlace.STREAMER, "chzzk-c1", None, term(), None)
+    rt.write_about("chzzk-c1", "곰은 노래를 한다.", None)
+    sid = add(rt, 1)
+    assert has_clips(rt, sid) and len(platform.asked) == 1
+    assert read_all(rt, sid) == 4
+
+
+def test_clips_are_read_once_per_streamer(tmp_path: Path, sample: Path) -> None:
+    """source 둘을 잇달아 넣어도 한 번 받고 한 번 읽는다. 다른 채널은 따로다."""
+    platform = Platform(sample)
+    rt = runtime(tmp_path, platform)
+    first, second = add(rt, 1), add(rt, 2)
+    assert (has_clips(rt, first), has_clips(rt, second)) == (True, False)
+    assert read_all(rt, first) == 4
+    start_reading(rt, first)
+    again = runtime(tmp_path, platform)  # 다른 세션이어도 같다
+    third = add(again, 3)
+    for sid in (first, second, third):
+        got = again.read_clips(sid)
+        assert (got.total, got.clips) == (0, []) and "전에 읽었어요" in got.note
+    assert len(platform.asked) == 1 and not has_clips(again, third)
+    platform.channel = "c2"
+    assert read_all(again, add(again, 4)) == 4
+
+
+def test_sources_added_together_fetch_clips_once(tmp_path: Path, sample: Path) -> None:
+    platform = Platform(sample)
+    rts = [runtime(tmp_path, platform) for _ in range(5)]
+    ids = [rt.add_source(f"{URL}{n}").id for n, rt in enumerate(rts)]
+    for rt, sid in zip(rts, ids):
+        assert wait_done(rt, sid).state is JobState.DONE
+    assert len(platform.asked) == 1
+    assert sum(has_clips(rts[0], sid) for sid in ids) == 1
+
+
+def test_the_source_read_first_takes_the_clips(tmp_path: Path, sample: Path) -> None:
+    """먼저 넣은 source를 두고 나중 것부터 찾아도 읽고, 그 뒤에 먼저 넣은 것은 읽지 않는다."""
+    rt = runtime(tmp_path, Platform(sample))
+    first, second = add(rt, 1), add(rt, 2)
+    assert read_all(rt, second) == 4
+    start_reading(rt, second)
+    assert rt.read_clips(first).total == 0
+
+
+def test_stopped_reading_is_read_again(tmp_path: Path, sample: Path) -> None:
+    rt = runtime(tmp_path, Platform(sample))
+    first, second = add(rt, 1), add(rt, 2)
+    assert len(rt.read_clips(first, count=3).clips) == 3  # 끝까지 못 읽고 멈췄다
+    rt = runtime(tmp_path, Platform(sample))
+    assert rt.read_clips(first).total == rt.read_clips(second, count=1).total == 4
+    # 끝까지 넘겨 봤지만 아무것도 적지 못하고 멈췄다
+    assert read_all(rt, first) == 4
+    assert rt.read_clips(first).total == rt.read_clips(second, count=1).total == 4
+    # 적다가 멈췄으면 그 source만 이어서 읽고, 다음 source는 읽지 않는다
     rt.write_memory(first, MemoryPlace.STREAMER, term())
-    second = wait_done(rt, rt.add_source(URL + "4").id).source_id
-    assert len(platform.asked) == 1  # 스트리머 메모리가 있으면 작업이 클립을 받지 않는다
-    assert not (tmp_path / "ws" / "sources" / second / CLIPS_FILE).exists()
-    assert rt.read_clips(second).total == 4  # 에이전트가 물으면 그때 받는다
+    assert (rt.read_clips(second).total, rt.read_clips(first).total) == (0, 4)
+
+
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
+def test_killed_while_fetching_clips(tmp_path: Path, sample: Path) -> None:
+    """받다가 꺼지면 이어서 찾을 때 받는다. 꺼진 source를 두고 다음 것을 찾아도 받는다."""
+
+    class Killed(Platform):
+        def past_clips(self, source: Source, popular: int, recent: int) -> list[FetchedClip]:
+            raise SystemExit
+
+    dead = runtime(tmp_path, Killed(sample))
+    first = dead.add_source(f"{URL}1").id
+    dead._threads[first].join(10)  # pyright: ignore[reportPrivateUsage]
+    assert not has_clips(dead, first)
+    platform = Platform(sample)
+    rt = runtime(tmp_path, platform)
+    second = add(rt, 2)
+    assert rt.read_clips(second, count=1).total == 4
+    assert wait_done(rt, first).state is JobState.DONE  # 이어서 도는 작업이 마저 받는다
+    assert has_clips(rt, first) and read_all(rt, first) == 4
+
+
+def test_nothing_to_read_is_tried_again_next_time(tmp_path: Path, sample: Path) -> None:
+    """받지 못했거나 clip이 없으면 까닭을 알리고 넘어간다. 읽은 것으로 치지 않아 다음 source에서 다시 받아 본다."""
+    platform = Platform(sample, fail=True)
+    rt = runtime(tmp_path, platform)
+    failed = add(rt, 1)
+    assert "받지 못했어요" in rt.read_clips(failed).note
+    start_reading(rt, failed)
+    platform.fail, platform.empty = False, True
+    none = add(rt, 2)
+    assert (rt.read_clips(none).total, "지난 클립이 없어요" in rt.read_clips(none).note) == (
+        0,
+        True,
+    )
+    start_reading(rt, none)
+    platform.empty = False
+    assert read_all(rt, add(rt, 3)) == 4
+
+
+def test_streamers_found_before_the_record(tmp_path: Path, sample: Path) -> None:
+    """기록이 없던 때에 조각까지 읽은 streamer도 다음 source에서 한 번 읽고, 그다음에는 읽지 않는다."""
+    platform = Platform(sample)
+    rt = runtime(tmp_path, platform)
+    old = add(rt, 1)
+    start_reading(rt, old)
+    (tmp_path / "ws" / "streamers" / "chzzk-c1" / "past_clips.json").unlink()
+    platform.asked.clear()
+    new = add(rt, 2)
+    assert has_clips(rt, new) and read_all(rt, new) == 4
+    start_reading(rt, new)
+    third = add(rt, 3)
+    assert rt.read_clips(third).total == rt.read_clips(old).total == 0
+    assert len(platform.asked) == 1 and not has_clips(rt, third)
 
 
 def test_sources_without_a_channel_skip_past_clips(tmp_path: Path, sample: Path) -> None:
@@ -136,7 +277,7 @@ def test_chzzk_past_clips_leave_out_this_source() -> None:
 def test_past_clips_arrive_while_transcribing(tmp_path: Path, sample: Path) -> None:
     platform = Platform(sample)
     gate = threading.Event()
-    rt = Runtime(tmp_path / "ws", [platform, FileFetcher()], FakeEngine(gate=gate))
+    rt = Runtime(tmp_path / "ws", [platform, LocalFetcher()], FakeEngine(gate=gate))
     sid = rt.add_source(URL).id
     folder = tmp_path / "ws" / "sources" / sid
     try:
@@ -160,7 +301,7 @@ def test_progress_survives_clips_fetch(tmp_path: Path, sample: Path) -> None:
             return super().past_clips(source, popular, recent)
 
     release, gate = threading.Event(), threading.Event()
-    rt = Runtime(tmp_path / "ws", [Slow(sample), FileFetcher()], FakeEngine(gate=gate))
+    rt = Runtime(tmp_path / "ws", [Slow(sample), LocalFetcher()], FakeEngine(gate=gate))
     sid = rt.add_source(URL).id
     try:
         for _ in range(500):
