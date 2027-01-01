@@ -111,7 +111,8 @@ Notion의 필터에 있는 조건을 다 쓴다. 날짜 조건은 없다(시각�
 | | 크다, 작다 | `start > 600`, `start < 600` |
 | | 크거나 같다, 작거나 같다 | `"measures.chat_surge" >= 2`, `"end" - start <= 60` |
 | 참·거짓 | 참, 거짓 | `highlight = 1`, `highlight = 0` |
-| | 판정 | `used = 1`(씀), `used = 0`(뺌), `used IS NULL`(판정 없음), `used IS NOT 0`(뺀 것만 빼기). 화면의 "아니다"는 `IS NOT`이라 판정 없는 것을 남긴다 |
+| | 판정 | `used = 1`(씀), `used = 0`(뺌), `used IS NULL`(판정 없음), `used IS NOT 0`(뺀 것만 빼기). 웹에서는 상태(open은 `used IS NULL`, used는 `used = TRUE`, dropped는 `used = FALSE`)이고 "같지 않음"은 `IS NOT`이라 판정 없는 것을 남긴다 |
+| 다음 중 하나 | group, 상태 | `"group" IN ('벌칙 받기', '노래 자랑')`, `(used IS NULL OR used = TRUE)` |
 | 여러 값 | 들어 있다 | `has(people, '별이')` |
 | | 들어 있지 않다 | `NOT has(people, '별이')` |
 | 모두 | 비어 있다 | `is_empty(people)`, `used IS NULL` |
@@ -121,7 +122,7 @@ Notion의 필터에 있는 조건을 다 쓴다. 날짜 조건은 없다(시각�
 
 - `LIKE`는 영어 대소문자를 가리지 않고 `%`와 `_`를 아무 글자로 읽는다. 글자 그대로 찾으려면 `instr(quote, '50%') > 0`을 쓴다.
 - 빈 값(`NULL`)은 `=`, `>`로 견주면 참도 거짓도 아니라 걸러진다. `used != 0`은 판정 없는 candidate도 뺀다. 남기려면 `used IS NOT 0`을 쓴다.
-- 웹의 조건은 숫자·참·거짓 열의 `IS NULL`과 `IS NOT NULL`을 "비어 있다"와 "비어 있지 않다"로 읽는다. 다시 저장하면 `is_empty(used)`처럼 적히는데, 숫자·참·거짓 열에는 빈 글이 없어서 뜻이 같다. 글·여러 값 열(`quote`, `people`)의 `IS NULL`은 없는 값만 잡고 `is_empty`는 빈 글과 빈 목록도 잡으니 뜻이 다르다. 웹은 `IS NULL`을 읽지 않는다("코드로만", `is_empty(quote)`를 쓴다).
+- 웹의 조건은 숫자·참·거짓 열의 `IS NULL`과 `IS NOT NULL`을 "비어 있다"와 "비어 있지 않다"로 읽는다(`used`는 상태 open과 "open이 아님"이다). 다시 저장하면 `is_empty(highlight)`처럼 적히는데, 숫자·참·거짓 열에는 빈 글이 없어서 뜻이 같다. 글·여러 값 열(`quote`, `people`)의 `IS NULL`은 없는 값만 잡고 `is_empty`는 빈 글과 빈 목록도 잡으니 뜻이 다르다. 웹은 `IS NULL`을 읽지 않는다("코드로만", `is_empty(quote)`를 쓴다).
 - `title`과 `group`은 다 찾은 뒤에 붙는다. 제목이 없으면 이름으로 받으려면 `ifnull(title, name) AS label`처럼 쓴다.
 
 ## 결과의 모양
