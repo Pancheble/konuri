@@ -2,7 +2,8 @@
 
 <작업 폴더>/
   sources/<원고 id>/      원고마다 폴더 하나
-  streamers/<스트리머>/   스트리머 메모리(memory/)와 편집자 메모리(editor/)
+  streamers/<플랫폼>-<채널 id>/memory/   스트리머 메모리
+  editor/                 편집자 메모리. 작업 폴더에 하나다(ADR-0028)
   templates/memory/       메모리 문서의 종류마다 템플릿 하나
   templates/candidate.md  후보 템플릿
   filters/<이름>.sql      filter(SELECT 문 하나, ADR-0021)
@@ -39,7 +40,7 @@ CLIPS_FILE = "clips.jsonl"
 MEMORY_DIR = "memory"
 """원고 폴더 안의 원고 메모리, 스트리머 폴더 안의 스트리머 메모리."""
 EDITOR_MEMORY_DIR = "editor"
-"""스트리머 폴더 안의 편집자 메모리."""
+"""작업 폴더 안의 편집자 메모리."""
 CANDIDATES_DIR = "candidates"
 """원고 폴더 안의 후보, 후보마다 <이름>.md 하나."""
 FILTERS_DIR = "filters"
@@ -78,19 +79,14 @@ class Workspace:
     def node_path(self, source_id: str, node_id: str) -> Path:
         return self.source_dir(source_id) / SUMMARY_DIR / f"{_safe_name(node_id)}.json"
 
-    def streamer_dir(self, streamer: str) -> Path:
-        # 채널 이름에 /나 \\가 있을 수 있어서, 모양이 비슷한 다른 글자로 바꿔 파일 이름으로 쓴다(서로 다른 이름은 계속 다른 파일).
-        return self.root / "streamers" / file_name(streamer)
+    def streamer_dir(self, platform: str, channel: str) -> Path:
+        """채널 이름은 바뀌고 겹치기도 해서 플랫폼과 채널 id로 가른다(ADR-0027). id도 밖에서 온 글이라 파일 이름으로 바꿔 쓴다."""
+        if not platform or not channel:
+            raise ValueError("채널을 모르면 스트리머 폴더가 없어요")
+        return self.root / "streamers" / file_name(f"{platform}-{channel}")
 
-    def memory_dir(self, place: str, source_id: str, streamer: str | None) -> Path:
-        """자리("streamer", "editor", "source")의 메모리 폴더. 스트리머 자리는 streamer가 있어야 한다."""
-        if place == "source":
-            return self.source_dir(source_id) / MEMORY_DIR
-        if not streamer:
-            raise ValueError("스트리머가 없는 원고라 원고 메모리만 써요")
-        return self.streamer_dir(streamer) / (
-            MEMORY_DIR if place == "streamer" else EDITOR_MEMORY_DIR
-        )
+    def editor_memory_dir(self) -> Path:
+        return self.root / EDITOR_MEMORY_DIR
 
     def template_path(self, kind: str) -> Path:
         return self.root / "templates" / MEMORY_DIR / f"{_safe_name(kind)}.md"

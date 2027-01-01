@@ -235,6 +235,8 @@ class SummaryNode:
 class MemoryPlace(StrEnum):
     """메모리의 자리. 스트리머 메모리와 편집자 메모리는 원고의 스트리머마다 따로 있다."""
 
+    # 위의 글은 찾는 agent가 읽는 도구의 설명에 들어가서 그대로 둔다(#231). 지금 편집자 메모리는 작업 폴더에 하나다(ADR-0028).
+
     STREAMER = "streamer"
     EDITOR = "editor"
     SOURCE = "source"

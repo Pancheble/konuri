@@ -31,9 +31,9 @@ runtime은 editor 컴퓨터에서 돌고 materials, candidate, memory, raw, filt
       last_number         마지막으로 준 candidate number. 다 찾은 source에만 있다
       claims/             맡은 piece, piece마다 <piece 번호> 하나(안에 맡은 agent의 이름. 여러 agent가 나눠 읽을 때만 생긴다)
   streamers/
-    <streamer>/
+    <플랫폼>-<채널 id>/   채널마다 폴더 하나(예: `chzzk-<채널 id>`)
       memory/             streamer memory, 문서마다 <이름>.md 하나
-      editor/             editor memory(이 streamer의 source에서 editor가 원하는 것), 문서마다 <이름>.md 하나
+  editor/                 editor memory, 문서마다 <이름>.md 하나. streamer마다 두지 않고 작업 폴더에 하나다(ADR-0028)
   templates/
     memory/               memory 문서의 종류마다 템플릿 하나(person.md, term.md, criteria.md, thread.md)
     candidate.md          candidate 템플릿(기본 칸: 무슨 일, 왜 재미있나, 근거, 앞뒤)
@@ -51,6 +51,9 @@ runtime은 editor 컴퓨터에서 돌고 materials, candidate, memory, raw, filt
 ```
 
 - source id는 넣은 링크에서 만든다(`source_id`). 같은 source를 다시 넣으면 같은 폴더를 쓰고, 이미 뽑은 materials를 다시 쓴다.
+- 어느 streamer memory를 쓸지는 `source.json`의 `platform`과 `channel`(채널 id)로 정한다(ADR-0027). 채널 이름이 바뀌어도 이어지고, 이름이 같은 다른 채널이나 다른 플랫폼의 같은 id와 섞이지 않는다. `streamer`는 보여 주는 이름일 뿐이라 editor가 말한 이름도 memory를 바꾸지 않는다.
+- 채널은 방송을 받으면서 알게 된다. 그 전에는 목차와 raw에 streamer memory가 나오지 않고, streamer memory를 읽거나 쓰거나 올리려고 하면 runtime이 까닭을 알려 주며 멈춘다. source memory와 editor memory는 그때도 쓴다. 전에 넣은 파일과 유튜브 source는 채널이 없어서 늘 이렇다.
+- 전에는 streamer의 이름으로 폴더를 만들고 그 안에 editor memory도 두었다(`streamers/<streamer 이름>/memory/`, `streamers/<streamer 이름>/editor/`). runtime은 이것들을 읽지도 옮기지도 지우지도 않는다(#231).
 - candidate와 memory는 마크다운이라 editor가 직접 열어 고친다. raw는 runtime이 candidate에서 만든 것이라, 남길 것은 candidate 파일에서 고친다(raw를 직접 고쳐도 다음에 만들 때 덮어쓴다).
 - 받는 쪽(raw로 무언가를 만드는 사람, 웹)은 source 폴더를 통째로 받는다(ADR-0019). raw가 가리키는 파일(`transcript.jsonl`, `chat.jsonl`, `measures.jsonl`, `clips.jsonl`, `captions.jsonl`, `media/audio.wav`, `captures/`, `candidates/`)의 모양과 줄 순서는 받는 쪽과의 약속이라, 바꾸면 `CONTRACT_VERSION`을 올리고 docs/raw.md도 고친다. 나머지 파일은 약속이 아니다.
 - 1단계에서 만든 작업 폴더에는 정리 파일(`digest.md`, `digest.seen`)과 정리 템플릿(`templates/digest.md`)이 남아 있을 수 있다. runtime은 이것들을 지우지도 읽지도 않는다(#114).
@@ -70,7 +73,7 @@ runtime은 editor 컴퓨터에서 돌고 materials, candidate, memory, raw, filt
 - filter는 파일 하나라 복사해서 남에게 건넨다. 받은 것을 `filters/`에 넣으면 그대로 돈다. 1·2단계에서 만든 작업 폴더에는 `filters/`와 `filtered/`가 없고, 처음 저장하거나 돌릴 때 생긴다.
 - `find/`는 웹에서 찾기를 시켰을 때만 생긴다. 도는 중이 아니면 지워도 찾은 것은 그대로고, 멈춘 까닭과 제목만 잃는다.
 - `chats/`는 웹에서 채팅을 했을 때만 생긴다. 답이 나오는 중이 아니면 지워도 되고, 그 대화만 잃는다.
-- source id와 summary tree 마디 id는 파일 이름이 되므로 `/`, `\`, `..`를 받지 않는다. filter 이름도 그렇다. streamer 이름과 memory 문서 이름은 `/`를 `∕`(U+2215)로, `\`를 `＼`(U+FF3C)로 바꿔 파일 이름에 쓴다(`..`와 빈 이름은 받지 않는다).
+- source id와 summary tree 마디 id는 파일 이름이 되므로 `/`, `\`, `..`를 받지 않는다. filter 이름도 그렇다. 채널 id로 만든 폴더 이름과 memory 문서 이름은 `/`를 `∕`(U+2215)로, `\`를 `＼`(U+FF3C)로 바꿔 파일 이름에 쓴다(`..`와 빈 이름은 받지 않는다).
 
 ## chat의 열
 

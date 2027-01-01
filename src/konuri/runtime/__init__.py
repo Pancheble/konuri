@@ -75,6 +75,7 @@ from konuri.contract.workspace import (
     LAST_NUMBER_FILE,
     MEASURES_FILE,
     MEDIA_DIR,
+    MEMORY_DIR,
     RAW_FILE,
     SOURCE_FILE,
     TRANSCRIPT_FILE,
@@ -1020,11 +1021,15 @@ class Runtime:
                 _write_json(path, {**data, "title": title})
 
     def _write_source(self, source_id: str, data: dict[str, Any]) -> None:
-        """source.json을 쓴다. 있던 number와 제목은 그대로 두고, number가 없으면 새로 붙인다."""
+        """source.json을 쓴다. 있던 number와 제목, 알아낸 채널은 그대로 두고, number가 없으면 새로 붙인다."""
         path = self.workspace.source_dir(source_id) / SOURCE_FILE
         with _locked(self.workspace.sources_dir()):
             had: dict[str, Any] = _read_json(path) if path.exists() else {}
             kept = {k: had[k] for k in ("number", "title") if had.get(k) is not None}
+            # 소리를 받는 동안 같은 source를 다시 넣어도, 그사이 알아낸 채널을 잃지 않는다. 잃으면 streamer memory가 끊긴다.
+            for k in ("streamer", "platform", "channel", "channel_name"):
+                if data.get(k) is None and had.get(k) is not None:
+                    kept[k] = had[k]
             _write_json(path, {**data, **kept})
             self._number_sources()
 
@@ -1317,13 +1322,25 @@ class Runtime:
         return there
 
     def _places(self, source_id: str) -> list[MemoryPlace]:
-        if self.read_source(source_id).streamer:
-            return list(MemoryPlace)
-        return [MemoryPlace.SOURCE]
+        """이 원고가 쓰는 자리. 채널을 모르면(소리를 받는 중이거나 전에 넣은 파일과 유튜브) 스트리머 메모리가 없다."""
+        source = self.read_source(source_id)
+        known = source.platform and source.channel
+        return [p for p in MemoryPlace if known or p is not MemoryPlace.STREAMER]
 
     def _memory_dir(self, source_id: str, place: MemoryPlace) -> Path:
-        streamer = self.read_source(source_id).streamer
-        return self.workspace.memory_dir(MemoryPlace(place), source_id, streamer)
+        source = self.read_source(source_id)
+        match MemoryPlace(place):
+            case MemoryPlace.SOURCE:
+                return self.workspace.source_dir(source_id) / MEMORY_DIR
+            case MemoryPlace.EDITOR:
+                return self.workspace.editor_memory_dir()
+            case MemoryPlace.STREAMER:
+                if not source.platform or not source.channel:
+                    raise ValueError(
+                        "아직 채널을 모르는 원고라 스트리머 메모리를 쓸 수 없어요. "
+                        "방송을 받는 중이면 다 받은 뒤에 다시 해 주세요."
+                    )
+                return self.workspace.streamer_dir(source.platform, source.channel) / MEMORY_DIR
 
     def _memory_path(self, source_id: str, place: MemoryPlace, name: str) -> Path:
         return self._memory_dir(source_id, place) / f"{file_name(name)}.md"
@@ -1806,8 +1823,7 @@ class Runtime:
                         channel_name=fetched.channel_name,
                         title=fetched.title,
                     )
-                    # 편집자가 스트리머를 말하지 않았으면 채널에서 알아낸 이름으로 메모리를 잇는다.
-                    # ponytail: 채널 이름이 바뀌면 새 메모리가 생긴다. 필요해지면 채널 id로 잇는다.
+                    # streamer는 보여 주는 이름이다. 메모리는 플랫폼과 채널 id로 잇는다(_memory_dir).
                     now["streamer"] = (
                         now.get("streamer") or fetched.streamer or fetched.channel_name
                     )
@@ -1868,7 +1884,7 @@ class Runtime:
         folder = self.workspace.source_dir(job_id)
         source = self.read_source(job_id)
         if not (
-            source.streamer
+            MemoryPlace.STREAMER in self._places(job_id)
             and self._clip_source(source)
             and not (folder / CLIPS_FILE).exists()
             and not self.read_memory_index(job_id, MemoryPlace.STREAMER)
@@ -1880,7 +1896,7 @@ class Runtime:
         return fetch
 
     def _hints(self, source_id: str) -> list[str]:
-        """힌트를 껐거나 스트리머가 없는 원고면 비어 있다."""
+        """힌트를 껐거나 채널을 모르는 원고면 비어 있다."""
         if not self.hints or MemoryPlace.STREAMER not in self._places(source_id):
             return []
         return hint_words(self.read_memory_index(source_id, MemoryPlace.STREAMER))
