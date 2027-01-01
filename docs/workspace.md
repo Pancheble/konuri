@@ -21,7 +21,7 @@ runtime은 editor 컴퓨터에서 돌고 materials, candidate, memory, raw, filt
       measures.jsonl      runtime이 30초마다 잰 숫자, 한 줄에 하나(아래 "잰 숫자". `query` 도구가 있으면 `measures` 표로 올린다)
       summary/            summary tree 마디, 마디마다 <마디 id>.json
       captures/           화면 캡처 모음(<첫 줄>-<끝 줄>-<장수 상한>.png와 시각 .json)
-      clips.jsonl         지난 clip, 한 줄에 하나(제목, 만든 날, 길이, 그 구간의 chat. streamer memory가 비어 있을 때 받아 둔다. 이 source에서 나온 clip은 없다)
+      clips.jsonl         지난 clip, 한 줄에 하나(제목, 만든 날, 길이, 그 구간의 chat. 그 streamer의 지난 clip을 읽은 적이 없을 때 받아 둔다. 이 source에서 나온 clip은 없다)
       raw.json            raw: 찾은 것을 빠짐없이 닿게 하는 JSON 하나. 이 폴더의 다른 파일은 베끼지 않고 가리킨다(runtime이 write_raw로 통째로 다시 만든다. 모양은 docs/raw.md)
       filtered/           filter 결과, filter마다 <filter 이름>.json 하나(runtime이 run_filter로 raw와 함께 통째로 다시 만든다. 모양은 docs/filter.md)
       memory/             source memory, 문서마다 <이름>.md 하나
@@ -33,6 +33,7 @@ runtime은 editor 컴퓨터에서 돌고 materials, candidate, memory, raw, filt
   streamers/
     <플랫폼>-<채널 id>/   채널마다 폴더 하나(예: `chzzk-<채널 id>`)
       memory/             streamer memory, 문서마다 <이름>.md 하나
+      past_clips.json     이 streamer의 지난 clip을 읽은 기록(`source`, `read`)
       about.md            streamer를 소개하는 글(about). 처음 적을 때 생긴다
       about.md.history    about이 바뀐 기록
   editor/                 editor memory, 문서마다 <이름>.md 하나. streamer마다 두지 않고 작업 폴더에 하나다(ADR-0028)
@@ -67,6 +68,9 @@ runtime은 editor 컴퓨터에서 돌고 materials, candidate, memory, raw, filt
   - agent는 `mine`에 든 글을 빼거나 바꾸지 못하고 그 칸 뒤에 덧붙이기만 한다. 다시 읽은 뒤에도 같다. `mine`이 있는 문서는 지우지 못한다. 합치거나 올리면 `mine`도 따라간다.
   - 마지막 줄이 editor가 지운 것이면 agent는 그 이름을 다시 쓰지 못한다. editor가 다시 적거나 되돌리면 풀린다.
   - 파일을 직접 고치거나 지운 것은 runtime이 다음에 그 문서를 읽거나 쓸 때 마지막 `text`와 견주어 알아보고 editor가 한 것으로 적는다. 기록이 없던 때의 문서는 `.seen`과 견준다. 고쳐져 있으면 어디를 고쳤는지 알 수 없어서 모두 editor의 글로 본다.
+- 지난 clip은 streamer마다 한 번 읽는다(ADR-0028). memory에 문서가 있는지는 보지 않는다. `past_clips.json`의 `source`는 clip을 맡은 source id이고(받지 못했거나 clip이 없으면 null) `read`는 끝까지 넘겨 읽었는지다.
+  - `read`이고 그 source의 piece를 읽기 시작했거나 그 source에서 적은 streamer memory가 있으면 다음 source에서는 받지도 읽지도 않는다. 그 전에 멈췄으면 이어서 찾을 때나 다음 source를 찾을 때 읽는다.
+  - 이 파일이 없던 때에 찾은 streamer도 다음에 찾을 때 한 번 읽는다. streamer memory의 자리가 바뀌어 빈 memory로 시작하기 때문이다.
 - about은 memory 문서가 아니다. 머리와 정해 둔 칸이 없고, 목차와 raw와 MCP 도구에 나오지 않는다.
 - candidate 파일은 머리(`---` 사이)에 `name`, `lines`(transcript 줄 범위, 예: `12~15`)가 있고, 있으면 `title`(제목 한 줄. 다 찾은 뒤에 `title_candidates`로 붙이고 candidate를 고쳐 써도 남는다. 칸이 없는 옛 candidate도 읽힌다), `group`(비슷한 candidate끼리 묶은 이름 한 줄. 다 찾은 뒤에 `group_candidates`로 붙이고 고쳐 써도 남는다), `unsure`(넣을지 망설였으면 `망설임`. 이 줄이 없는 candidate가 highlight다. 처음 쓸 때 정해지고 고쳐 써도 남는다. 다 찾은 뒤 `sift_candidates`가 다시 정하고, editor가 넣어 달라고 하면 `accept_candidates`로 지운다. editor가 줄을 지워도 된다), `sifted`(방송 전체에 놓고 걸렀거나 editor가 받아들였으면 `정함`. 거르기가 다시 돌리지 않는다), `quote`(인용), `people`(나오는 사람: memory `person` 문서 이름, 쉼표로 가른다. 짐작이라 모르면 비운다. 칸이 없는 옛 candidate도 읽힌다. `merge_memory`로 문서를 합치면 이 이름도 바뀐다), `used`(editor의 판정: `씀`이나 `뺌`)가 있다. 전에(`CONTRACT_VERSION` 8까지) 찾은 candidate에는 `tags`, `scores`, `no_match`, `rank`가 남아 있을 수 있다. runtime은 이것을 읽지 않고, 파일을 고쳐 쓸 때 그 줄을 그대로 옮겨 적는다(ADR-0025). `time`과 `link`는 runtime이 줄 범위에서 채워 보여 주려고 적을 뿐 읽지 않는다. 본문은 candidate 템플릿의 칸(`## 칸 이름`)을 다 채운다. memory처럼 템플릿 파일에서 칸을 읽어 검사하고, 옆의 `.seen`으로 editor가 고친 파일을 덮어쓰지 않는다. 나눠 읽을 때 `reader`를 준 agent의 읽은 표시는 `.seen.<reader>`로 따로 두어서, 다른 agent가 쓰거나 고친 candidate를 읽지 않고 덮지 못한다(ADR-0015). `.seen-runtime`은 그런 candidate의 칸이나 링크를 runtime이 고쳤을 때의 표시이고, `.seen-edited`는 editor가 직접 고친 것을 agent가 다시 읽었다는 표시다. 어느 표시와도 맞지 않거나 `.seen-edited`가 있으면 editor가 고친 것으로 보고 거르기가 바꾸지 않는다. candidate 이름에는 `.md.seen`을 넣지 않는다(읽은 표시 파일과 이름이 겹친다). candidate 폴더에서 이름에 `.md.seen`이 든 파일은 읽은 표시로 보고 candidate 목록에 넣지 않는다. 이름이 같은 candidate가 이미 있는데 줄 범위가 겹치지 않으면 다른 scene으로 보고 쓰지 않는다(여러 agent가 다른 scene에 같은 이름을 붙였을 때 앞 candidate를 잃지 않도록). 머리를 읽을 수 없게 된 candidate 파일은 건너뛰고, 어느 파일인지를 진행 상황(`read_progress`)과 raw의 `broken`에 알려 준다.
 - number(ADR-0026)는 runtime이 붙이고 파일에 적는다. MCP 도구가 주고받는 것에는 나오지 않는다.
