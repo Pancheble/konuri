@@ -339,7 +339,7 @@
   .mgo > span:first-of-type { flex: 1; min-width: 0; }
   .mgo b { display: block; font-weight: 500; }
   .mgo small { display: block; font-size: 12px; }
-  #setup .md { padding: 0; }
+  :is(#setup, #pop) .md { padding: 0; }
   .mm { border-radius: 8px; text-align: left; text-decoration: underline dotted var(--dim); text-underline-offset: 4px; }
   .mm:hover { background: var(--hover); }
   #setup .num { color: var(--blue); font-variant-numeric: tabular-nums; text-decoration: none; white-space: nowrap; }
@@ -349,6 +349,15 @@
   .wiki .md { font-size: 16px; line-height: 1.6; }
   .wiki h3 { margin: 24px 0 4px; font-size: 16px; font-weight: 600; }
   .wiki .mfoot { margin-top: 8px; }
+  #pop { position: fixed; inset: auto; width: min(360px, calc(100vw - 16px)); margin: 0; padding: 0 16px; border: 0; border-radius: 12px; background: #fff; color: var(--ink); box-shadow: 0 0 0 1px rgba(0, 0, 0, .07), 0 12px 32px rgba(0, 0, 0, .12); overflow: auto; word-break: keep-all; overflow-wrap: anywhere; }
+  #pop > header { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0; border: 0; background: #fff; }
+  #pop > header b { flex: 0 1 auto; font-weight: 600; } #pop > header small { flex: 1; color: var(--dim); font-size: 12px; }
+  #pop .where { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 16px; color: var(--dim); font-size: 12px; }
+  #pop .where button { padding: 2px 8px; border-radius: 8px; }
+  #pop .where button[aria-pressed="true"] { background: var(--line); color: var(--ink); }
+  #pop .dim { color: var(--dim); }
+  #pop .num { color: var(--blue); font-variant-numeric: tabular-nums; text-decoration: none; white-space: nowrap; }
+  #pop > .mfoot, #pop > .acts { position: sticky; bottom: 0; margin: 0; padding: 8px 0 12px; background: #fff; }
   .wiki .field { min-height: 240px; max-height: 60vh; padding: 16px; font-size: 16px; line-height: 1.6; field-sizing: content; }
   .plus { margin-top: 8px; padding-left: 12px; border-left: 2px solid var(--line); }
   .plus small { color: var(--dim); font-size: 12px; }
@@ -602,6 +611,7 @@
   <div id="msgs"><div id="said"></div><div id="running" role="status" hidden><span>답하는 중…</span><button class="ad" id="stopchat">멈추기</button></div><div id="chatneed"></div><p class="bad" id="chatbad" role="alert" hidden></p></div>
   <div id="askbox"><textarea id="ask" rows="2" placeholder="말로 물어보고 걸러요. #2.3은 candidate" aria-label="채팅에 할 말"></textarea><div><button class="ad" id="model"></button><button id="send" aria-label="보내기" title="보내기"></button></div></div>
 </div>
+<div id="pop" popover="manual" role="dialog" aria-label="memory" tabindex="-1"></div>
 <div class="mn" id="numbers" popover role="listbox" aria-label="number 고르기"></div>
 <div role="status"><div id="toast" hidden></div></div>
 <div class="sr" role="status" id="told"></div>
@@ -1445,6 +1455,7 @@ const store = (key, value) => { try { return value === undefined ? localStorage.
 function writeUrl(push) {
   const hash = setAt !== null ? setup.hashOf(setAt) : doc ? paper.hashOf(doc.page) : src?.number != null ? `#${src.number}${src.one != null ? `.${src.one}` : ""}` : "";
   if (hash && setAt === null) store(LAST, hash);
+  if (location.hash !== hash) setup.shut();
   if (location.hash !== hash) history[push ? "pushState" : "replaceState"](null, "", hash || location.pathname + location.search);
 }
 
@@ -1503,11 +1514,12 @@ function paintOne() {
   const box = (head, ...kids) => el("section", {}, el("h2", {}, head), ...kids);
   $("info").replaceChildren(
     ...(c.group ? [box("group", c.group + " ", el("small", {}, `${same}개`))] : []),
-    ...(c.people.length ? [box("나오는 사람", c.people.join(", "))] : []),
+    ...(c.people.length ? [box("나오는 사람", ...named(c.people))] : []),
     ...(next.length ? [box("이어지는 candidate", ...next.map(ref))] : []));
-  $("strip").replaceChildren(...[c.group, c.people.join(", ")].filter(Boolean).map((t) => el("span", {}, t)),
+  $("strip").replaceChildren(...(c.group ? [el("span", {}, c.group)] : []), ...(c.people.length ? [el("span", {}, ...named(c.people))] : []),
     ...(next.length ? [el("span", {}, "이어지는", ...next.map(ref))] : []));
   oneLog.paint(src.log, { sid: src.id, on: c.name, used: c.used });
+  setup.cards(src.id);
   const text = kidOf(c.number).raw;
   if (text === drawnOne) return;
   const was = drawnOne && JSON.parse(drawnOne).name === c.name ? [...$("parts").querySelectorAll("details")].map((d) => d.open) : null;
@@ -1525,7 +1537,7 @@ function paintOne() {
   $("span").textContent = c.start != null ? `${clock(c.start)} ~ ${clock(c.end)}` : "";
 
   const parts = Object.entries(c.sections).filter(([k, v]) => v && k !== "앞뒤")  // 앞뒤는 옆의 "이어지는 candidate"와 JSON에 있다
-    .map(([k, v]) => el("div", { className: "part" }, el("h2", {}, k), el("p", {}, v)));
+    .map(([k, v]) => el("div", { className: "part" }, el("h2", {}, k), el("p", {}, ...setup.linked(v))));
   const fold = (label, box, open) => el("details", { open }, el("summary", {}, label), box);
   const said = el("div"), more = [];
   if (c.transcript.length) {
@@ -1539,8 +1551,10 @@ function paintOne() {
   const indent = text.slice(text.lastIndexOf("\n") + 1).length - 1;  // 파일의 글자 그대로, 들여쓰기만 당긴다
   more.push(fold("JSON", el("pre", {}, text.replace(new RegExp(`\n {${indent}}`, "g"), "\n")), was?.at(-1) ?? false));
   $("parts").replaceChildren(...parts, ...more);
+  setup.cards(src.id, true);
 }
 
+const named = (people) => people.flatMap((p, i) => [...(i ? [", "] : []), setup.person(p)]);
 const stateMenu = menuOn($("state"), (menu) => menu.append(...[[null, "open"], [true, "used"], [false, "dropped"]].map(([used, name]) => {
   const on = openOne()?.used === used;
   return el("button", { className: "mi", role: "menuitemradio", "aria-checked": on, onclick: () => { menu.hidePopover(); if (!on) setUsed(used); } }, el("span", {}, dot(used), name), icon("tick"));
@@ -1741,6 +1755,7 @@ $("talk").append(sourceLog.root);
 
 // 주소의 #2.3, #2/1:12:05(시각), #/이름(page)으로 바로 열고, 뒤로 가기가 된다
 function route(push = false) {
+  setup.shut();
   const set = setup.at(location.hash);
   if (set !== null) return setup.open(set, push);
   const page = paper.at(location.hash);
@@ -2189,7 +2204,9 @@ const setup = (() => {
   const box = $("setup").firstElementChild, KINDS = ["person", "term", "criteria", "thread"], HEADS = { name: "이름", description: "한 줄 설명", "": "첫머리" };
   const open = new Set(), forms = new Map();  // 펴 둔 것과 고치는 중인 것. 열쇠는 "자리/파일 이름"이고 소개하는 글이면 이름이 비었다
   let got = null, text = "", bad = "", turn = 0, query = "", goneOpen = false, naming = false;
-  const idOf = (stem) => `${setAt}/${stem}`, labelOf = (k) => HEADS[k] ?? k.slice(3);
+  let pop = null, cards = null, cardsFor = "";  // 작은 창(#235)과 그 source의 자리들. 창이 떠 있으면 got은 창이 보는 자리다
+  const at = () => pop ? pop.key : setAt;
+  const idOf = (stem) => `${at()}/${stem}`, labelOf = (k) => HEADS[k] ?? k.slice(3);
   const jo = (w, a, b) => w + (/[가-힣]$/.test(w) && (w.charCodeAt(w.length - 1) - 44032) % 28 ? a : b);
   const title = () => !setAt ? "설정" : setAt === "editor" ? "editor memory" : got?.name ?? "설정";
   const hashOf = (key) => "#settings" + (key && "/" + encodeURIComponent(key));
@@ -2201,26 +2218,27 @@ const setup = (() => {
   // 읽고 시킨다
 
   async function load() {
-    const key = setAt, mine = ++turn;
+    const key = at(), mine = ++turn;
     try {
       const [next] = await Promise.all([key ? get("/api/memory", { key }) : get("/api/memories"), loadMarks()]);
-      if (mine === turn && key === setAt) take(next);
-    } catch (e) { if (mine === turn && key === setAt) { bad = e.message; paint(); } }
+      if (mine === turn && key === at()) take(next);
+    } catch (e) { if (mine === turn && key === at()) { bad = e.message; paint(); } }
   }
   function take(next) {
     turn++;
     if (next === text && !bad) return;
     [text, got, bad] = [next, JSON.parse(next), ""];
+    if (pop) { const i = cards.findIndex((p) => p.key === pop.key); cards[i] = { ...got, key: pop.key }; decorate(); }
     paint();
   }
   // 시키고 바뀐 자리를 받는다. 그사이 바뀌어서 못 했으면 지금 글을 다시 읽어 보여 준다
-  async function ask(path, body, key = setAt) {
+  async function ask(path, body, key = at()) {
     try {
       const next = await post(path, { ...body, key });
-      if (key === setAt) take(next);
+      if (key === at()) take(next);
       return JSON.parse(next);
     } catch (e) {
-      if (e.code === "memory_changed" && key === setAt) await load();
+      if (e.code === "memory_changed" && key === at()) await load();
       throw e;
     }
   }
@@ -2228,11 +2246,13 @@ const setup = (() => {
   async function undo(stem, change, key) {
     try {
       const now = stem ? await ask("/api/memory/undo", { stem, change }, key) : await ask("/api/about/undo", { change }, key);
-      if (stem && open.has(`${key}/${stem}`) && now.moved[stem]) { open.add(`${key}/${now.moved[stem]}`); if (key === setAt) paint(); }  // 이름을 되돌렸다
+      if (stem && open.has(`${key}/${stem}`) && now.moved[stem]) { open.add(`${key}/${now.moved[stem]}`); if (key === at()) paint(); }  // 이름을 되돌렸다
       toast("되돌렸어요");
+      if (!pop && setAt === null && cardsFor) cardsOf(cardsFor, true);
     } catch (e) { fail(e); }
   }
-  const undoable = (said, stem, change) => { const key = setAt; toast(said, "되돌리기", () => undo(stem, change, key)); };
+  const undoable = (said, stem, change, key = at()) => {  // 창이 닫혀도 자리를 잃지 않게 key를 받는다
+    toast(said, "되돌리기", () => undo(stem, change, key)); };
 
   // 글
 
@@ -2243,10 +2263,11 @@ const setup = (() => {
   };
   function word(name) {  // 설정 밖의 글이면 undefined. 없는 이름은 그냥 글자다
     if (!naming) return undefined;
-    const d = find(name);
-    return [d ? el("button", { className: "mm", title: d.description, onclick: () => goTo(d.stem) }, name) : name];
+    const here = find(name), other = !here && pop ? placesOf(name)[0] : undefined, d = here ?? (other && docIn(other, name));
+    return [d ? el("button", { className: "mm", title: d.description, onclick: () => { if (other) pop.key = other.key; goTo(d.stem); } }, name) : name];
   }
   function goTo(stem) {
+    if (pop) { got = cards.find((p) => p.key === pop.key); pop.stem = stem; paint(); return $("pop").focus(); }
     open.add(idOf(stem));
     query = "";
     paint();
@@ -2275,7 +2296,7 @@ const setup = (() => {
   const bodyOf = (parts) => Object.keys(parts).filter((k) => !k || k.startsWith("## "));
   function foot(d, stem, ...acts) {
     const me = Object.values(d.mine).some((x) => x.trim()), ai = bodyOf(d.parts).some((k) => d.parts[k].trim() && (!(k in d.mine) || added(d.parts[k], d.mine[k])));
-    const key = setAt;
+    const key = at();
     return el("div", { className: "mfoot" }, el("span", {}, `${me ? ai ? "나와 Claude가" : "내가" : "Claude가"} 적었어요 · ${day(d.at)}`,
       ...(d.undo ? [" · ", el("button", { className: "link", onclick: () => undo(stem, d.undo, key) }, "고친 것 되돌리기")] : [])), ...acts);
   }
@@ -2292,6 +2313,7 @@ const setup = (() => {
     forms.delete(idOf(f.stem));
     paint();
     $(`m:${f.stem}`)?.focus();
+    if (pop) $("pop").focus();
   }
   // 고치는 사이 바뀌었다. 내가 안 고친 칸은 지금 글을 따르고, 바뀐 칸을 모두 보여 준다
   function collide(f) {
@@ -2303,7 +2325,7 @@ const setup = (() => {
     f.doc = now;
   }
   async function save(f) {
-    const key = setAt, id = idOf(f.stem), { doc: d, vals } = f;
+    const key = at(), id = idOf(f.stem), { doc: d, vals } = f;
     if (!touched(f) && d.version) return stop(f);
     const now = (k) => vals[k] === d.parts[k] ? vals[k] : vals[k].trim(), line = (k) => now(k).replace(/\s*\n\s*/g, " ");
     Object.assign(f, { busy: true, bad: "" });
@@ -2314,16 +2336,16 @@ const setup = (() => {
       const next = await post(f.stem ? "/api/memory" : "/api/about", { ...body, key }), all = JSON.parse(next);
       forms.delete(id);
       if (f.stem) { open.delete(id); open.add(`${key}/${all.stem}`); }
-      if (key !== setAt) return;
+      if (key !== at()) return;
       take(next);
       paint();
-      undoable("고쳤어요", f.stem && all.stem, (f.stem ? all.docs.find((x) => x.stem === all.stem) : all.about).change);
+      undoable("고쳤어요", f.stem && all.stem, (f.stem ? all.docs.find((x) => x.stem === all.stem) : all.about).change, key);
       $(`m:${f.stem && all.stem}`)?.focus({ preventScroll: true });
     } catch (e) {
       f.busy = false;
       if (e.code !== "memory_changed") f.bad = e.message;
-      else if (key === setAt) { await load(); if (key === setAt && !bad) collide(f); }
-      if (key === setAt) paint();
+      else if (key === at()) { await load(); if (key === at() && !bad) collide(f); }
+      if (key === at()) paint();
     }
   }
   function form(f) {
@@ -2343,9 +2365,10 @@ const setup = (() => {
         el("button", { className: "big", disabled: f.busy, onclick: () => save(f) }, c ? "내 글로 저장" : "저장"))];
   }
   async function remove(d) {
+    const key = at();
     try {
-      const now = await ask("/api/memory/remove", { stem: d.stem, was: d.version });
-      undoable(`${jo(d.name, "을", "를")} 지웠어요`, d.stem, now.gone.find((g) => g.stem === d.stem)?.id);
+      const now = await ask("/api/memory/remove", { stem: d.stem, was: d.version }, key);
+      undoable(`${jo(d.name, "을", "를")} 지웠어요`, d.stem, now.gone.find((g) => g.stem === d.stem)?.id, key);
     } catch (e) { fail(e); }
   }
 
@@ -2357,11 +2380,12 @@ const setup = (() => {
     const made = el("div", { className: "mrow" + (on ? " open" : "") }, head);
     made.doc = d;
     if (f) made.append(el("div", { className: "mb" }, ...form(f)));
-    else if (on) made.append(el("div", { className: "mb" }, ...bodyOf(d.parts).map((k) => el("div", { className: "mf" }, ...(k ? [el("span", {}, labelOf(k))] : []), ...part(d.parts[k], d.mine[k]))),
-      ...(d.scenes.length ? [el("div", { className: "mf" }, el("span", {}, "나온 scene"), el("div", { className: "scs" }, ...d.scenes.slice(0, 8).map((s) => numbered(`#${s.source}.${s.number}`, s.used)), ...(d.scenes.length > 8 ? [el("span", { className: "dim" }, `외 ${d.scenes.length - 8}개`)] : [])))] : []),
-      foot(d, d.stem, el("button", { className: "ad", onclick: () => edit(d.stem, d) }, "고치기"), el("button", { className: "ad", onclick: () => remove(d) }, "지우기"))));
+    else if (on) made.append(el("div", { className: "mb" }, ...fields(d), foot(d, d.stem, ...tools(d))));
     return made;
   }
+  const fields = (d) => [...bodyOf(d.parts).map((k) => el("div", { className: "mf" }, ...(k ? [el("span", {}, labelOf(k))] : []), ...part(d.parts[k], d.mine[k]))),
+    ...(d.scenes.length ? [el("div", { className: "mf" }, el("span", {}, "나온 scene"), el("div", { className: "scs" }, ...d.scenes.slice(0, 8).map((s) => numbered(`#${s.source}.${s.number}`, s.used)), ...(d.scenes.length > 8 ? [el("span", { className: "dim" }, `외 ${d.scenes.length - 8}개`)] : [])))] : [])];
+  const tools = (d) => [el("button", { className: "ad", onclick: () => edit(d.stem, d) }, "고치기"), el("button", { className: "ad", onclick: () => remove(d) }, "지우기")];
   function wiki() {
     const f = forms.get(idOf("")), d = got.about, root = el("section", { className: "wiki", "aria-label": "소개하는 글" });
     if (f) root.append(...form(f));
@@ -2404,6 +2428,7 @@ const setup = (() => {
       ...(got.gone.length ? [gone] : [])];
   }
   function paint() {  // 통째로 다시 그리고, 치던 칸과 누르던 단추로 돌아온다
+    if (pop) return paintPop();
     const had = box.contains(document.activeElement) ? document.activeElement : null, { id, selectionStart: a, selectionEnd: b } = had ?? {}, top = $("setup").scrollTop;
     box.replaceChildren(...(bad ? [el("p", { className: "bad", role: "alert" }, bad)] : []), ...(got ? setAt ? spot() : first() : bad ? [] : [el("p", { className: "lead" }, "읽는 중…")]));
     if (got && setAt) sift();
@@ -2415,12 +2440,88 @@ const setup = (() => {
     now.focus({ preventScroll: true });
     if (typeof a === "number") now.setSelectionRange(a, b);
   }
+  // 작은 창: candidate의 글, 나오는 사람, 흐름의 source memory에서 이름을 누르면 뜬다(#235)
+
+  const docIn = (place, name) => { const was = got; got = place; try { return find(name); } finally { got = was; } };
+  const placesOf = (name) => (cards ?? []).filter((p) => docIn(p, name));
+  const label = (p) => p.key.startsWith("source:") || p.key === "editor" ? p.name : `${p.name} memory`;
+  const person = (name) => el("span", { "data-mm": name }, name);
+  const linked = (text) => text.split(/\[\[([^\[\]\n]+)\]\]/).map((t, i) => i % 2 ? person(t) : t);
+  function decorate() {  // memory에 있는 이름만 누를 수 있다
+    for (const e of document.querySelectorAll("[data-mm]")) {
+      const on = placesOf(e.dataset.mm).length > 0;
+      e.className = on ? "mm" : "";
+      for (const [k, v] of [["role", "button"], ["tabindex", "0"]]) on ? e.setAttribute(k, v) : e.removeAttribute(k);
+    }
+  }
+  async function cardsOf(sid, again = false) {
+    if (sid !== cardsFor) [cardsFor, cards, again] = [sid, null, true];
+    if (!again) return decorate();
+    try {
+      const next = JSON.parse(await get("/api/cards", { source: sid })).places;
+      if (sid !== cardsFor) return;
+      cards = next;
+      if (pop) { got = cards.find((p) => p.key === pop.key); paint(); }
+      decorate();
+    } catch (e) { fail(e); }
+  }
+  function card(anchor) {
+    const name = anchor.dataset.mm, places = placesOf(name), first = places.find((p) => p.key.startsWith(anchor.dataset.place ?? " ")) ?? places[0];
+    if (!first) return;
+    shut();
+    pop = { anchor, key: first.key, stem: docIn(first, name).stem };
+    [got, text, bad] = [first, "", ""];
+    $("pop").showPopover();
+    paint();
+    const r = anchor.getBoundingClientRect(), box = $("pop"), under = innerHeight - r.bottom - 14, over = r.top - 14;
+    const up = box.scrollHeight > under && over > under;
+    box.style.left = Math.max(8, Math.min(r.left, innerWidth - box.offsetWidth - 8)) + "px";
+    box.style.top = up ? "auto" : r.bottom + 6 + "px";
+    box.style.bottom = up ? innerHeight - r.top + 6 + "px" : "auto";
+    box.style.maxHeight = Math.min(480, up ? over : under) + "px";
+    box.focus();
+  }
+  function shut(back = false) {
+    if (!pop) return;
+    const { anchor } = pop;
+    pop = null;
+    got = null;
+    text = "";
+    $("pop").replaceChildren();
+    $("pop").hidePopover();
+    if (back && anchor.isConnected) anchor.focus();
+  }
+  function paintPop() {
+    const root = $("pop"), had = root.contains(document.activeElement) ? document.activeElement : null, { id, selectionStart: a, selectionEnd: b } = had ?? {};
+    got = cards.find((p) => p.key === pop.key);
+    const f = forms.get(idOf(pop.stem)), d = find(pop.stem) ?? (f && { ...f.doc, stem: pop.stem });  // 이름을 고쳤으면 따라간다
+    if (!d) return shut(true);  // 지웠다. 되돌리기는 알림에 있다
+    pop.stem = d.stem;
+    const key = pop.key;
+    const go = () => { shut(); show(key).then(() => goTo(d.stem)); };
+    root.replaceChildren(el("header", {}, el("b", { className: "cut" }, d.name), el("small", {}, d.kind), el("button", { className: "ic", "aria-label": "닫기", onclick: () => shut(true) }, icon("x"))),
+      placesOf(d.name).length > 1 ? el("div", { className: "where" }, ...placesOf(d.name).map((p) => el("button", { "aria-pressed": p.key === key, onclick: () => { Object.assign(pop, { key: p.key, stem: docIn(p, d.name).stem }); paint(); } }, label(p)))) : el("p", { className: "where" }, label(got)),
+      ...(f ? form(f) : [...fields(d), foot(d, d.stem, ...(key.startsWith("source:") ? [] : [el("button", { className: "ad", onclick: go }, "다 보기")]), ...tools(d))]));
+    const now = id && $(id);
+    if (!now) return;
+    now.focus({ preventScroll: true });
+    if (typeof a === "number") now.setSelectionRange(a, b);
+  }
+  addEventListener("click", (e) => { const name = e.target.closest("[data-mm][role]"); if (name) card(name); });
+  addEventListener("keydown", (e) => {
+    if (pop && e.key === "Escape" && !e.isComposing && !$("numbers").matches(":popover-open")) { e.preventDefault(); e.stopPropagation(); return shut(true); }
+    if ((e.key === "Enter" || e.key === " ") && e.target.matches("[data-mm][role]")) { e.preventDefault(); card(e.target); }
+  }, true);
+  // 밖을 누르면 닫는다. 고치는 중에는 안 닫는다
+  addEventListener("pointerdown", (e) => { if (pop && !forms.has(idOf(pop.stem)) && !e.target.closest("#pop, #toast, #numbers, [data-mm]")) shut(); }, true);
+
   async function show(key, push = true) {
     stopPlay();
     paper.close();
     if (narrow.matches && sideOpen()) side(false);
     if (chatting()) chat.toggle(false, false);
     $("panel").hidePopover();
+    shut();
     if (key !== setAt) { got = null; text = bad = query = ""; goneOpen = false; }
     setAt = key;
     writeUrl(push);
@@ -2431,11 +2532,13 @@ const setup = (() => {
   }
   $("toset").onclick = () => show("");
 
-  return { open: show, title, hashOf, word,
-    refresh() { if (setAt !== null) load(); },
+  return { open: show, title, hashOf, word, shut, linked, person, cards: cardsOf,
+    refresh() { if (setAt !== null) load(); else if (cardsFor) cardsOf(cardsFor, true); },
     unsaved: () => [...forms.values()].some(touched),
     place(on) {
       $("setup").hidden = $("setcrumb").hidden = !on;
+      if (on) cardsFor = "";  // 설정에서 고친 것이 보이게 다시 읽는다
+      else box.replaceChildren();  // 작은 창과 id가 겹치지 않게
       document.body.classList.toggle("setting", on);
       if (on) $("toset").setAttribute("aria-current", "true"); else $("toset").removeAttribute("aria-current");
     },
@@ -3319,7 +3422,8 @@ function paintFlow() {
   src.unfolded ??= new Set(list.slice(0, 1).map((n) => "/" + n.id));  // 맨 앞의 덩어리만 처음부터 펴져 있다
   box.replaceChildren(...(list.length ? flowRows(list, pick, src.unfolded) : [el("p", {}, "이 source에는 흐름이 없어요.")]),
     ...(list.length || kept.length ? [el("h2", {}, "source memory"), el("p", {}, kept.length ? "이 방송에서만 이어지는 것이에요." : "없어요"),
-      el("ul", {}, ...kept.map((d) => el("li", {}, el("b", {}, d.name), el("span", {}, d.description))))] : []));
+      el("ul", {}, ...kept.map((d) => el("li", {}, el("b", { "data-mm": d.name, "data-place": "source:" }, d.name), el("span", {}, d.description))))] : []));
+  setup.cards(src.id, true);
   paintHere();
 }
 function flowRows(list, pick, open, d = 0, path = "", until = Infinity) {
