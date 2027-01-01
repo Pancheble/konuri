@@ -1111,7 +1111,6 @@ function showNew(on) {  // source 넣는 화면과 보는 화면
   document.body.classList.toggle("adding", on);
   if (on) chat.toggle(false);
   $("new").hidden = !on;
-  $("view").hidden = on || !!doc;
   $("paper").hidden = $("pagecrumb").hidden = on || !doc;
   document.body.classList.toggle("paged", !on && !!doc);
   $("back").hidden = !on || !src && !doc;
@@ -1403,7 +1402,6 @@ function paintOne() {
     else $("view").querySelector("aside").prepend($("player"));
     document.body.classList.toggle("one", on);
     $("one").hidden = $("onecrumb").hidden = !on;
-    $("view").hidden = on || !$("new").hidden || !!doc;
     if (!on) {
       drawnOne = "";
       $("json").scrollTop = jsonTop;
@@ -1411,6 +1409,7 @@ function paintOne() {
       if (src && $("new").hidden) paintTitle();
     }
   }
+  $("view").hidden = on || !$("new").hidden || !!doc;  // 여기서만 정한다. candidate를 보는 동안 다시 그려도 숨은 채다
   if (!on) return;
   const title = c.title || c.name, number = `#${src.number}.${c.number}`;
   document.title = `${number} ${title} · konuri`;
