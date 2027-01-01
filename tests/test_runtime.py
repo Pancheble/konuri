@@ -143,6 +143,82 @@ def test_resumes_where_it_stopped(tmp_path: Path, sample: Path) -> None:
     assert engine.calls == 2
 
 
+def count_runs(rt: Runtime, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """작업이 실제로 돈 횟수를 적는다."""
+    runs: list[str] = []
+    steps = rt._steps  # pyright: ignore[reportPrivateUsage]
+    monkeypatch.setattr(rt, "_steps", lambda job_id: (runs.append(job_id), steps(job_id)))  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
+    return runs
+
+
+def join_jobs() -> None:
+    for thread in threading.enumerate():
+        if thread.name.startswith("job-") and thread.is_alive():
+            thread.join(10)
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_job_ending_right_after_the_read_is_not_run_again(
+    tmp_path: Path, sample: Path, monkeypatch: pytest.MonkeyPatch, fails: bool
+) -> None:
+    """상태를 읽고 스레드를 보기 전에 작업이 끝난 순간을 만든다(#261)."""
+    gate = threading.Event()
+    engine = FakeEngine(count=0 if fails else 5, gate=gate)
+    rt = runtime(tmp_path, engine)
+    if fails:
+        monkeypatch.setattr(rt, "_transcript", lambda _id: 1 / 0)  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
+    runs = count_runs(rt, monkeypatch)
+    sid = rt.add_source(str(sample)).id
+    read, asking = rt._read_job, threading.current_thread()  # pyright: ignore[reportPrivateUsage]
+
+    def read_then_end(job_id: str) -> Job | None:
+        job = read(job_id)
+        if threading.current_thread() is asking and not gate.is_set():
+            gate.set()
+            join_jobs()
+        return job
+
+    monkeypatch.setattr(rt, "_read_job", read_then_end)
+    assert rt.job_status(sid).state in (JobState.QUEUED, JobState.RUNNING)  # 끝나기 전에 읽은 것
+    join_jobs()
+    assert runs == [sid]
+    assert rt.job_status(sid).state is (JobState.FAILED if fails else JobState.DONE)
+
+
+def test_asking_together_runs_a_stopped_job_once(
+    tmp_path: Path, sample: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """끊긴 작업의 상태를 여럿이 같은 때에 물어도, 이어서 도는 것은 하나다."""
+    rt = runtime(tmp_path, FakeEngine())
+    sid = wait_done(rt, rt.add_source(str(sample)).id).id
+    join_jobs()
+    path = rt.workspace.source_dir(sid) / JOB_FILE
+    path.write_text(json.dumps({**json.loads(path.read_text()), "state": "running"}))
+    rt = runtime(tmp_path, FakeEngine())
+    runs = count_runs(rt, monkeypatch)
+    read, together = rt._read_job, threading.Barrier(6)  # pyright: ignore[reportPrivateUsage]
+
+    def read_together(job_id: str) -> Job | None:
+        job = read(job_id)
+        if threading.current_thread().name.startswith("asks"):
+            # 모두 "도는 중"을 읽은 뒤에, 하나가 먼저 돌려 끝낸 다음 나머지가 스레드를 본다
+            if together.wait(10):
+                while not runs:
+                    time.sleep(0.01)
+                join_jobs()
+        return job
+
+    monkeypatch.setattr(rt, "_read_job", read_together)
+    askers = [threading.Thread(target=rt.job_status, args=(sid,), name="asks") for _ in range(6)]
+    for t in askers:
+        t.start()
+    for t in askers:
+        t.join(10)
+    join_jobs()
+    assert runs == [sid]
+    assert rt.job_status(sid).state is JobState.DONE
+
+
 def test_unknown_source_and_job(tmp_path: Path) -> None:
     rt = runtime(tmp_path, FakeEngine())
     with pytest.raises(ValueError, match="다시보기 링크만"):
