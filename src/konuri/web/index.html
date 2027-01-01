@@ -362,28 +362,38 @@
   .mi small { color: var(--dim); font-size: 12px; }
   .mi > svg { opacity: 0; color: var(--blue); }
   .mi[aria-checked="true"] > svg { opacity: 1; }
-  .find { position: sticky; top: 0; z-index: 1; margin-bottom: 4px; }
-  #panel { padding: 0; width: min(880px, calc(100vw - 48px)); }
-  #panel:popover-open { display: flex; }
-  .fr { flex: 1; min-width: 0; min-height: 120px; padding: 12px; }
-  .fs { flex: none; width: 340px; padding: 16px; border-left: 1px solid var(--line); background: var(--side); }
-  .fs > div { margin-bottom: 8px; color: var(--dim); font-size: 12px; }
-  #sql { display: block; width: calc(100% + 16px); min-height: 96px; margin: 0 -8px; padding: 8px; border: 0; border-radius: 8px; background: none; color: inherit; font: 13px/1.5 var(--mono); letter-spacing: 0; resize: none; overflow: hidden; }
-  #sql:hover, #sql:focus { background: #fff; }
+  .find { position: sticky; top: -4px; z-index: 1; display: flex; align-items: center; gap: 8px; margin: -4px -4px 4px; padding: 4px 12px; border-bottom: 1px solid var(--line); background: #fff; color: var(--dim); }
+  .find input { flex: 1; min-width: 0; height: 32px; border: 0; background: none; outline: none; }
+  #panel { padding: 12px; width: min(600px, calc(100vw - 16px)); }
+  .fs, #code { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+  .fs > summary { display: inline-flex; align-items: center; gap: 4px; color: var(--dim); list-style: none; cursor: pointer; }
+  .fs > summary::-webkit-details-marker { display: none; }
+  .fs > summary > svg { transition: transform .15s; }
+  .fs[open] > summary > svg { transform: rotate(90deg); }
+  #sqlerror { margin: 8px 0 0; }
+  #sql { display: block; width: 100%; min-height: 96px; margin: 4px 0 0; padding: 8px; border: 0; border-radius: 8px; background: none; color: inherit; font: 13px/1.5 var(--mono); letter-spacing: 0; resize: none; overflow: hidden; }
+  #sql:hover, #sql:focus { background: var(--side); }
+  body:has(#panel:popover-open) iframe { pointer-events: none; }  /* 창 바깥을 누른 것이 재생기로 가지 않는다 */
   .rw { display: flex; align-items: center; gap: 8px; min-height: 40px; }
   .rw > span { flex: none; width: 72px; padding-left: 8px; color: var(--dim); }
   .rw > .ic { margin-left: auto; }
   .rw > .ad { color: var(--dim); }
   #askfilter { color: var(--blue); }
-  .group { margin-left: 16px; padding-left: 16px; border-left: 2px solid var(--strong); }
+  .rw.gr { align-items: flex-start; margin: 4px 0; }
+  .rw.gr > .cb { margin-top: 8px; }
+  .group { flex: 1; min-width: 0; padding: 4px 0 4px 12px; border-left: 2px solid var(--strong); background: var(--side); }
+  .rw > .wipe { margin-left: auto; }
   .cb { display: flex; align-items: center; gap: 4px; flex: none; width: 116px; height: 32px; padding: 0 8px; border: 1px solid var(--strong); border-radius: 8px; background: #fff; color: inherit; font: inherit; text-align: left; }
   .cb .cut { flex: 1; }
+  .cb .cut:has(+ .more) { flex: 0 1 auto; }
+  .cb .more { flex: none; }
+  .cb .more ~ svg { margin-left: auto; }
   .cb.join { width: 72px; }
   .cb.val { flex: 1; width: auto; min-width: 0; }
   .cb.none { color: var(--dim); }
   input.cb { cursor: text; }
   #order { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
-  #code { padding: 8px; color: var(--mid); }
+  #code { border: 0; padding: 0; color: var(--mid); }
   #code p { margin: 0 0 12px; }
 
   @media (max-width: 900px) {
@@ -422,9 +432,11 @@
     aside { order: -1; width: auto; padding: 12px 16px 4px; }
     #screen { aspect-ratio: auto; height: 150px; }
     #cues { flex: none; height: 96px; margin-top: 8px; padding-bottom: 0; }
-    #panel { flex-direction: column; }
-    .fs { width: auto; border-left: 0; border-top: 1px solid var(--line); }
     .rw { flex-wrap: wrap; }
+    .rw.gr { flex-direction: column; align-items: stretch; }
+    .rw.gr > .cb { margin: 0; }
+    .rw.gr > span { display: none; }
+    .fs > summary { min-height: 44px; }
     .cb.val { min-width: 140px; }
     #info { display: none; }
     #strip { display: flex; }
@@ -513,11 +525,10 @@
 </article></main>
 </div>
 <div class="mn" id="panel" popover role="dialog" aria-label="filter 조건">
-  <div class="fr">
-    <div id="code" hidden><p>이 SQL은 조건으로 나타낼 수 없어요. 옆에서 직접 고쳐 주세요.</p><button class="link" id="fresh">조건으로 새로 만들기</button></div>
-    <div id="rules"><div id="where"></div><div id="order"></div></div>
-  </div>
-  <div class="fs"><div>SQL</div><textarea id="sql" spellcheck="false" aria-label="SQL"></textarea><p class="bad" id="sqlerror" role="alert" hidden></p></div>
+  <div id="code" hidden><p>이 SQL은 조건으로 나타낼 수 없어요. 아래 SQL을 직접 고쳐 주세요.</p><button class="link" id="fresh">조건으로 새로 만들기</button></div>
+  <div id="rules"><div id="where"></div><div id="order"></div></div>
+  <details class="fs" id="fold"><summary class="ad">SQL</summary><textarea id="sql" spellcheck="false" aria-label="SQL"></textarea></details>
+  <p class="bad" id="sqlerror" role="alert" hidden></p>
 </div>
 <button id="fab" aria-label="채팅 열기" title="채팅" hidden></button>
 <div id="drawer" role="region" aria-label="채팅">
@@ -625,9 +636,16 @@ function choices(menu, items, { find = false, many = false } = {}) {
     };
     return b;
   }));
-  if (find) menu.append(el("input", { className: "in find", placeholder: "찾기", autofocus: true, "aria-label": "찾기", oninput: (e) => draw(e.target.value) }));
+  const seek = find && items.length > 8;
+  if (seek) menu.append(el("label", { className: "find" }, icon("search"), el("input", { placeholder: "찾기", autofocus: true, "aria-label": "찾기", oninput: (e) => draw(e.target.value) })));
+  menu.onkeydown = (e) => {  // 위아래 키로 고르고 Enter로 누른다. 찾기 칸에서 Enter를 치면 맨 위의 것이다
+    const all = [...box.querySelectorAll(".mi")], now = all.indexOf(document.activeElement), step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (step) { e.preventDefault(); all[now < 0 ? step > 0 ? 0 : all.length - 1 : (now + step + all.length) % all.length]?.focus(); }
+    else if (e.key === "Enter" && !e.isComposing && e.target.matches("input")) { e.preventDefault(); all[0]?.click(); }
+  };
   menu.append(box);
   draw();
+  if (!seek) (box.querySelector('[aria-checked="true"]') ?? box.firstChild)?.setAttribute("autofocus", "");
 }
 
 // JSON 읽기. JSON.parse는 5.0을 5로, 숫자처럼 생긴 key의 차례를 바꾸므로 파일의 글자를 그대로 들고 있는다.
@@ -2265,9 +2283,10 @@ function clean(node) {
   }
   if (LIVE.includes(node.op)) return { column: node.column, op: node.op };
   const v = node.value;
-  return v == null || v === "" || (Array.isArray(v) && !v.length) || (typeof v === "number" && !isFinite(v)) ? null : { ...node };
+  return !node.column || v == null || v === "" || (Array.isArray(v) && !v.length) || (typeof v === "number" && !isFinite(v)) ? null : { ...node };
 }
-const send = (tree) => ({ ...tree, where: clean(tree.where) ?? { op: "and", items: [] } });
+const sorts = (tree) => tree.order.filter((o) => o.column);
+const send = (tree) => ({ ...tree, where: clean(tree.where) ?? { op: "and", items: [] }, order: sorts(tree) });
 const size = (node) => node ? node.items ? node.items.reduce((n, x) => n + size(x), 0) : 1 : 0;
 
 function change(t, kind, wait = kind === "sql" ? 500 : 300) {
@@ -2484,9 +2503,6 @@ function addTab() {
   tabs.push(t);
   pick(t);
   change(t, "run", 0);
-  if (!src?.node) return;
-  $("panel").showPopover();
-  openCell("add", false);  // 목록은 + 조건을 눌러야 열린다
 }
 
 // 조건과 SQL
@@ -2497,8 +2513,14 @@ const OPS = {
   number: [["=", "="], ["!=", "≠"], [">", ">"], ["<", "<"], [">=", "≥"], ["<=", "≤"], ...LIKE_OPS],
   list: [["has", "포함"], ["not_has", "포함하지 않음"], ...LIKE_OPS],
   bool: [["=", "같음"], ["!=", "같지 않음"], ...LIKE_OPS],
+  state: [["=", "같음"], ["!=", "같지 않음"]],
 };
-const FIRST = { text: "contains", number: ">=", list: "has", bool: "=" };
+const ANY = ["in", "다음 중 하나"];  // 값이 정해진 항목(상태, group)에서 여럿을 한 줄로 고른다
+const FIRST = { text: "contains", number: ">=", list: "has", bool: "=", state: "=" };
+const opsOf = (cond) => {
+  const kind = kindOf(cond), ops = OPS[kind];
+  return kind === "state" ? [...ops, ANY] : kind === "text" && valuesOf(cond.column) ? ops.flatMap((o) => o[0] === "!=" ? [o, ANY] : [o]) : ops;
+};
 
 function kindOf(cond) {
   const c = cols.find((x) => x.name === cond.column);
@@ -2506,75 +2528,82 @@ function kindOf(cond) {
   if (/has$/.test(cond.op)) return "list";
   return typeof cond.value === "boolean" ? "bool" : typeof cond.value === "number" ? "number" : "text";
 }
-// "measures.chatters"는 "chatters"로 보인다. lines.first처럼 뒤만으로 알 수 없는 것은 그대로 둔다
-const short = (column) => column.startsWith("lines.") ? column : column.replace(/^[a-z]+\./, "");
+// used는 "상태"로, "measures.chatters"는 "chatters"로 보인다. lines.first처럼 뒤만으로 알 수 없는 것은 그대로 둔다
+const short = (column) => column === "used" ? "상태" : column.startsWith("lines.") ? column : column.replace(/^[a-z]+\./, "");
 
 function say(cond) {
-  const kind = kindOf(cond), v = Array.isArray(cond.value) ? cond.value.join(", ") : String(cond.value);
-  const word = OPS[kind].find(([o]) => o === cond.op)?.[1] ?? cond.op, name = short(cond.column);
+  const kind = kindOf(cond), v = Array.isArray(cond.value) ? cond.value.join(cond.op === "in" ? " 또는 " : ", ") : String(cond.value);
+  const word = opsOf(cond).find(([o]) => o === cond.op)?.[1] ?? cond.op, name = short(cond.column);
   if (LIVE.includes(cond.op)) return `${name}: ${word}`;
   if (kind === "number") return `${name} ${word} ${v}`;
-  return `${name}: ${v}${{ not_has: " 제외", not_contains: " 제외", "!=": " 아님", starts: "…" }[cond.op] ?? ""}`;
+  return `${kind === "state" ? "" : name + ": "}${v}${{ not_has: " 제외", not_contains: " 제외", "!=": " 아님", starts: "…" }[cond.op] ?? ""}`;
 }
 function label(tree) {
   const join = (g, root) => { const t = g.items.map((x) => x.items ? join(x) : say(x)).join(g.op === "or" ? " 또는 " : ", "); return root || g.items.length < 2 ? t : `(${t})`; };
   const where = clean(tree.where);
-  const text = where ? join(where, true) : tree.order.length ? "정렬: " + tree.order.map((o) => short(o.column)).join(", ") : "새 filter";
+  const text = where ? join(where, true) : sorts(tree).length ? "정렬: " + sorts(tree).map((o) => short(o.column)).join(", ") : "새 filter";
   return [...text].length > 30 ? [...text].slice(0, 29).join("") + "…" : text;
 }
 
-const edit = (f, focus, open) => { f(); paintRules(); if (focus) openCell(focus, open); change(at, "tree"); };
-function openCell(id, open = true) {
-  const b = $("panel").querySelector(`[data-id="${id}"]`);
-  b?.focus();
-  if (open) b?.popoverTargetElement?.showPopover();
-}
+// 빈 줄을 더하고 지운 것처럼 SQL이 그대로인 고침은 저장한 파일을 건드리지 않는다
+const edit = (f, focus) => {
+  const t = at, before = JSON.stringify(send(t.tree));
+  f();
+  paintRules();
+  if (focus) $("panel").querySelector(`[data-id="${focus}"]`)?.focus();
+  if (JSON.stringify(send(t.tree)) !== before) change(t, "tree");
+};
 
 function cell(id, text, cls, fill, width) {
   const b = el("button", { className: "cb " + cls, "data-id": id }, el("span", { className: "cut" }, text), icon("down"));
   return [b, menuOn(b, fill, width)];
 }
-const LEAD = ["name", "number", "title", "group", "people", "highlight", "start"];
+// 화면에서 고르는 것이 앞이고 파일을 가리키는 것이 뒤다. sections와 measures는 raw의 차례다
+const RANK = ["used", "number", "title", "group", "people", "highlight", "start", "end", "quote", "sections", "measures", "unknown", "candidate_links", "memory", "name", "link", "node", "file", "lines"];
 function columnItems(pickOne, now, sortable) {
-  const rank = (c) => { const i = LEAD.indexOf(c.name.split(".")[0]); return i < 0 ? LEAD.length : i; };
+  const rank = (c) => RANK.indexOf(c.name.split(".")[0]);
   return cols.filter((c) => !sortable || c.kind !== "list").toSorted((a, b) => rank(a) - rank(b))
-    .map((c) => ({ label: short(c.name), sub: c.name === short(c.name) ? "" : c.name.split(".")[0], on: c.name === now, pick: () => pickOne(c.name) }));
+    .map((c) => ({ label: short(c.name), sub: /^(lines\.|used$)/.test(c.name) || c.name === short(c.name) ? "" : c.name.split(".")[0], on: c.name === now, pick: () => pickOne(c.name) }));
 }
 const valuesOf = (column) => cols.find((c) => c.name === column)?.values;
 const blank = (column) => {
   const kind = kindOf({ column, op: "" });
-  return { column, op: kind === "text" && valuesOf(column)?.length ? "=" : FIRST[kind], value: kind === "list" ? [] : "" };
+  return { column, op: kind === "text" && valuesOf(column) ? "=" : FIRST[kind], value: kind === "list" ? [] : "" };
 };
+const EMPTY = () => ({ column: null, op: "=", value: "" });  // 항목을 아직 안 고른 줄
 const cross = (name, onclick) => el("button", { className: "ic", "aria-label": name, onclick }, icon("x"));
 
 function valueCell(cond, id) {
-  const kind = kindOf(cond);
+  const kind = kindOf(cond), known = valuesOf(cond.column);
   if (LIVE.includes(cond.op)) return [];
-  if (kind === "bool") {
-    return cell(id, cond.value === "" ? "값 고르기" : String(cond.value), "val" + (cond.value === "" ? " none" : ""), (m) =>
-      choices(m, [true, false].map((v) => ({ label: String(v), on: cond.value === v, pick: () => edit(() => cond.value = v, id, false) }))));
+  const one = (values) => cell(id, cond.value === "" ? "값 고르기" : String(cond.value), "val" + (cond.value === "" ? " none" : ""), (m) =>
+    choices(m, values.map((v) => ({ label: String(v), on: cond.value === v, pick: () => edit(() => cond.value = v, id) })), { find: true }));
+  if (kind === "bool") return one([true, false]);
+  if ((kind === "list" || cond.op === "in") && known) {
+    const more = el("span", { className: "more" });
+    const show = () => {  // 여럿이면 "첫 값 외 N". 좁으면 첫 값만 줄고 "외 N"은 남는다
+      const v = cond.value;
+      b.firstChild.textContent = v[0] ?? "값 고르기";
+      more.textContent = `외 ${v.length - 1}`;
+      more.hidden = v.length < 2;
+      b.classList.toggle("none", !v.length);
+    };
+    const [b, m] = cell(id, "", "val", (menu) => {
+      const all = [...new Set([...known, ...cond.value])];  // 이 source에 없는 값도 골라 둔 것이면 보인다
+      choices(menu, all.map((v) => ({ label: v, on: cond.value.includes(v), pick: (on) => {
+        cond.value = on ? [...cond.value, v] : cond.value.filter((x) => x !== v);
+        show();
+        change(at, "tree");
+      } })), { find: true, many: true });
+    });
+    b.firstChild.after(more);
+    show();
+    return [b, m];
   }
-  if (kind === "list") {
-    const text = () => cond.value.join(", ") || "값 고르기";
-    const known = valuesOf(cond.column);
-    if (known) {
-      const [b, m] = cell(id, text(), "val" + (cond.value.length ? "" : " none"), (menu) => {
-        const all = [...new Set([...known, ...cond.value])];  // 이 source에 없는 값도 골라 둔 것이면 보인다
-        choices(menu, all.map((v) => ({ label: v, on: cond.value.includes(v), pick: (on) => {
-          cond.value = on ? [...cond.value, v] : cond.value.filter((x) => x !== v);
-          b.firstChild.textContent = text();
-          b.classList.toggle("none", !cond.value.length);
-          change(at, "tree");
-        } })), { find: true, many: true });
-      });
-      return [b, m];
-    }
-  }
-  if (kind === "text" && /^!?=$/.test(cond.op) && valuesOf(cond.column)?.length) {  // group: 이 source에 있는 이름에서 고른다
-    return cell(id, cond.value || "값 고르기", "val" + (cond.value ? "" : " none"), (m) =>
-      choices(m, [...new Set([...valuesOf(cond.column), cond.value])].filter(Boolean).map((v) => ({ label: v, on: cond.value === v, pick: () => edit(() => cond.value = v, id, false) })), { find: true }));
-  }
-  const input = el("input", { className: "cb val", type: kind === "number" ? "number" : "text", step: "any", placeholder: "값", "aria-label": "값", "data-id": id,
+  if (kind === "state") return one(known ?? []);
+  if (kind === "text" && /^!?=$/.test(cond.op) && known?.length) return one([...new Set([...known, cond.value])].filter(Boolean));  // group: 이 source에 있는 이름에서 고른다
+  const range = kind === "number" && cols.find((c) => c.name === cond.column)?.range;
+  const input = el("input", { className: "cb val", type: kind === "number" ? "number" : "text", step: "any", placeholder: range ? range.join("~") : "값", "aria-label": "값", "data-id": id,
     value: Array.isArray(cond.value) ? cond.value[0] ?? "" : cond.value });
   input.oninput = () => {
     const v = input.value;
@@ -2584,31 +2613,42 @@ function valueCell(cond, id) {
   return [input];
 }
 
+// 첫 줄 말고는 어디서나 바꾼다. 한 블록은 그리고와 또는 가운데 하나만 써서 하나를 바꾸면 같은 블록이 다 바뀐다
 function joiner(group, i, id) {
-  if (i !== 1) return [el("span", {}, i ? group.op === "or" ? "또는" : "그리고" : "조건")];
+  if (!i) return [el("span", {}, "조건")];
   return cell(id, group.op === "or" ? "또는" : "그리고", "join", (m) =>
-    choices(m, [["and", "그리고"], ["or", "또는"]].map(([op, text]) => ({ label: text, on: group.op === op, pick: () => edit(() => group.op = op, id, false) }))), 120);
+    choices(m, [["and", "그리고"], ["or", "또는"]].map(([op, text]) => ({ label: text, on: group.op === op, pick: () => edit(() => group.op = op, id) }))), 120);
 }
 
-function groupRows(group, path) {
+function setOp(cond, op) {
+  cond.op = op;
+  if (LIVE.includes(op)) return;
+  const many = op === "in" || kindOf(cond) === "list", v = [cond.value ?? []].flat().filter((x) => x !== "");
+  cond.value = many ? v : v[0] ?? "";
+}
+
+function groupRows(group, path, wipe) {
   const out = group.items.flatMap((item, i) => {
-    const id = `${path}${i}`, drop = () => edit(() => group.items.splice(i, 1));
+    const id = `${path}${i}`, drop = () => edit(() => { group.items.splice(i, 1); if (!group.items.length) wipe?.(); });
     if (item.items) {
-      return [el("div", { className: "rw" }, ...joiner(group, i, id + "j"), el("span", {}, "논리"), cross("논리 지우기", drop)),
-        el("div", { className: "group" }, ...groupRows(item, id + "."))];
+      const remove = () => group.items.splice(group.items.indexOf(item), 1);
+      return [el("div", { className: "rw gr" }, ...joiner(group, i, id + "j"), el("div", { className: "group" }, ...groupRows(item, id + ".", remove)))];
     }
-    const kind = kindOf(item);
-    return [el("div", { className: "rw" }, ...joiner(group, i, id + "j"),
-      ...cell(id + "c", short(item.column), "", (m) => choices(m, columnItems((c) => edit(() => Object.assign(item, blank(c)), id + "v"), item.column), { find: true })),
-      ...cell(id + "o", OPS[kind].find(([o]) => o === item.op)?.[1] ?? item.op, "", (m) =>
-        choices(m, OPS[kind].map(([op, text]) => ({ label: text, on: op === item.op, pick: () => edit(() => { item.op = op; item.value ??= blank(item.column).value; }, id + "v", false) })))),
-      ...valueCell(item, id + "v"), cross("조건 지우기", drop))];
+    const column = cell(id + "c", item.column ? short(item.column) : "항목 고르기", item.column ? "" : "none", (m) =>
+      choices(m, columnItems((c) => edit(() => Object.assign(item, blank(c)), id + "v"), item.column), { find: true }));
+    const rest = item.column ? [
+      ...cell(id + "o", opsOf(item).find(([o]) => o === item.op)?.[1] ?? item.op, "", (m) =>
+        choices(m, opsOf(item).map(([op, text]) => ({ label: text, on: op === item.op, pick: () => edit(() => setOp(item, op), id + "v") })))),
+      ...valueCell(item, id + "v")]
+      : ["같음", "값 고르기"].map((text, k) => el("button", { className: "cb none" + (k ? " val" : ""), disabled: true }, el("span", { className: "cut" }, text), icon("down")));
+    return [el("div", { className: "rw" }, ...joiner(group, i, id + "j"), ...column, ...rest, cross("조건 지우기", drop))];
   });
-  const add = el("button", { className: "ad", "data-id": path + "add" }, "+ 조건");
-  const row = el("div", { className: "rw" }, add, menuOn(add, (m) =>
-    choices(m, columnItems((c) => edit(() => group.items.push(blank(c)), `${path}${group.items.length}v`)), { find: true })));
-  if (!path) {
-    row.append(el("button", { className: "ad", onclick: () => edit(() => group.items.push({ op: group.op === "or" ? "and" : "or", items: [] }), `${group.items.length}.add`) }, "+ 논리"),
+  const more = () => edit(() => group.items.push(EMPTY()), `${path}${group.items.length}c`);
+  const row = el("div", { className: "rw" }, el("button", { className: "ad", "data-id": path + "add", onclick: more }, "+ 조건"));
+  if (wipe) row.append(el("button", { className: "ad wipe", onclick: () => edit(wipe) }, "논리 지우기"));  // ×는 그 줄 하나만 지운다
+  if (!path) {  // 논리는 둘 이상을 묶는 괄호라 빈 줄 둘로 시작한다. 그래야 안쪽의 "또는"이 처음부터 보인다
+    const logic = () => edit(() => group.items.push({ op: group.op === "or" ? "and" : "or", items: [EMPTY(), EMPTY()] }), `${group.items.length}.0c`);
+    row.append(el("button", { className: "ad", "data-id": "logic", onclick: logic }, "+ 논리"),
       el("button", { className: "ic", id: "askfilter", "aria-label": "Claude에게 시키기", title: "Claude에게 시키기", onclick: chat.askFilter }, icon("sparkles")));
   }
   return [...out, row];
@@ -2616,25 +2656,25 @@ function groupRows(group, path) {
 
 function orderRows(order) {
   const rows = order.map((o, i) => el("div", { className: "rw" }, el("span", {}, i ? "그다음" : "정렬"),
-    ...cell(`s${i}c`, short(o.column), "", (m) => choices(m, columnItems((c) => edit(() => o.column = c, `s${i}c`, false), o.column, true), { find: true })),
+    ...cell(`s${i}c`, o.column ? short(o.column) : "항목 고르기", o.column ? "" : "none", (m) => choices(m, columnItems((c) => edit(() => o.column = c, `s${i}c`), o.column, true), { find: true })),
     ...cell(`s${i}d`, o.desc ? "내림차순" : "오름차순", "", (m) =>
-      choices(m, [[false, "오름차순"], [true, "내림차순"]].map(([d, text]) => ({ label: text, on: o.desc === d, pick: () => edit(() => o.desc = d, `s${i}d`, false) })))),
+      choices(m, [[false, "오름차순"], [true, "내림차순"]].map(([d, text]) => ({ label: text, on: o.desc === d, pick: () => edit(() => o.desc = d, `s${i}d`) })))),
     cross("정렬 지우기", () => edit(() => order.splice(i, 1)))));
-  const add = el("button", { className: "ad", "data-id": "sadd" }, "+ 정렬");
-  return [...rows, el("div", { className: "rw" }, add, menuOn(add, (m) =>
-    choices(m, columnItems((c) => edit(() => order.push({ column: c, desc: false }), `s${order.length}d`, false), null, true), { find: true })))];
+  const more = () => edit(() => order.push({ column: null, desc: false }), `s${order.length}c`);
+  return [...rows, el("div", { className: "rw" }, el("button", { className: "ad", "data-id": "sadd", onclick: more }, "+ 정렬"))];
 }
 
 function paintRules() {
   if (!at) return;
   $("code").hidden = !at.code;
   $("rules").hidden = at.code;
+  if (at.code) $("fold").open = true;  // 고칠 곳이 SQL뿐이다
   $("where").replaceChildren(...groupRows(at.tree.where, ""));
   $("order").replaceChildren(...orderRows(at.tree.order));
   paintPill();
 }
 function paintPill() {
-  const n = size(clean(at.tree.where)), text = at.code ? "SQL" : [n && `조건 ${n}개`, at.tree.order.length && "정렬"].filter(Boolean).join(", ");
+  const n = size(clean(at.tree.where)), text = at.code ? "SQL" : [n && `조건 ${n}개`, sorts(at.tree).length && "정렬"].filter(Boolean).join(", ");
   $("pill").firstChild.textContent = text || "조건 없음";
   $("pill").classList.toggle("on", !!text);
 }
@@ -2662,7 +2702,22 @@ $("panel").onbeforetoggle = (e) => { if (e.newState === "open") place($("panel")
 $("panel").ontoggle = (e) => { if (e.newState === "open" && at) paintSql(); };
 $("sql").oninput = () => { at.sql = $("sql").value; paintSql(); change(at, "sql"); };
 $("sql").onkeydown = (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); settle(at); } };
-$("fresh").onclick = () => { $("panel").hidePopover(); addTab(); };  // 저장해 둔 SQL을 덮지 않게 새 탭에서 시작한다
+$("fresh").onclick = () => { addTab(); $("fold").open = false; };  // 저장해 둔 SQL을 덮지 않게 새 탭에서 시작한다
+$("fold").ontoggle = () => {
+  if (!at || !$("fold").open) return;
+  paintSql();  // 접혀 있는 동안은 높이를 잴 수 없다
+  $("sql").scrollIntoView({ block: "nearest" });
+};
+$("fold").firstChild.append(icon("right"));
+// 창 바깥을 누르면 창만 닫힌다. 닫는 것은 popover가 하고, 그 밑의 것이 눌리지 않게 click을 삼킨다. 채팅만 예외다.
+let eaten = null;
+document.addEventListener("pointerdown", (e) => {
+  eaten = $("panel").matches(":popover-open") && !e.target.closest("#panel, #pill, #drawer, #fab") ? e.target : null;
+}, true);
+document.addEventListener("click", (e) => {
+  if (eaten?.contains(e.target)) { e.preventDefault(); e.stopPropagation(); }
+  eaten = null;
+}, true);
 
 // 채팅(docs/web-chat.md). 대화는 서버에 있고 화면은 물어보기만 한다. source마다 보던 대화와 적던 글을 기억한다
 

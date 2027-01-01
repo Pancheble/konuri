@@ -51,11 +51,17 @@ def tree(*items: dict[str, Any], op: str = "and") -> dict[str, Any]:
         (cond("start", "not_empty"), ["d 인사", "a 벌칙", "c 게임", "b 노래"]),
         # 참·거짓
         (cond("highlight", "=", True), ["a 벌칙", "c 게임", "b 노래"]),
-        (cond("used", "=", False), ["b 노래"]),
         (cond("unknown", "!=", False), ["d 인사"]),
-        (cond("used", "!=", False), ["d 인사", "a 벌칙", "c 게임"]),  # 판정 없는 것도 남는다
-        (cond("used", "empty"), ["d 인사", "c 게임"]),
-        (cond("used", "not_empty"), ["a 벌칙", "b 노래"]),
+        # 상태(used)
+        (cond("used", "=", "open"), ["d 인사", "c 게임"]),
+        (cond("used", "=", "used"), ["a 벌칙"]),
+        (cond("used", "=", "dropped"), ["b 노래"]),
+        (cond("used", "!=", "open"), ["a 벌칙", "b 노래"]),
+        (cond("used", "!=", "used"), ["d 인사", "c 게임", "b 노래"]),
+        (cond("used", "!=", "dropped"), ["d 인사", "a 벌칙", "c 게임"]),
+        (cond("used", "in", ["open", "dropped"]), ["d 인사", "c 게임", "b 노래"]),
+        # 다음 중 하나
+        (cond("group", "in", ["없는 묶음", "it's"]), []),
         # 여러 값
         (cond("people", "has", "가짜B"), ["b 노래"]),
         (cond("people", "not_has", "가짜B"), ["d 인사", "a 벌칙", "c 게임"]),
@@ -127,6 +133,46 @@ def test_sql_reads_well_and_keeps_groups() -> None:
         assert got is not None and len(got["where"]["items"][0]["items"]) == 2
 
 
+def test_state_and_one_of_read_well(tmp_path: Path, sample: Path) -> None:
+    rt, sid = make(tmp_path, sample)
+    rt.group_candidates(sid, {"노래 자랑": ["b 노래"], "벌칙 받기": ["a 벌칙", "c 게임"]})
+    t = tree(cond("used", "in", ["open", "used"]), cond("group", "in", ["벌칙 받기", "노래 자랑"]))
+    sql = to_sql(t)
+    assert (
+        "(used IS NULL OR used = TRUE)" in sql and "\"group\" IN ('벌칙 받기', '노래 자랑')" in sql
+    )
+    assert from_sql(sql) == t
+    got = rt.filter_candidates(sid, sql).candidates
+    assert [c["name"] for c in got] == ["a 벌칙", "c 게임"]
+    # 하나만 고른 상태는 "같음"과 같은 SQL이다
+    assert from_sql(to_sql(tree(cond("used", "in", ["used"])))) == tree(cond("used", "=", "used"))
+
+
+@pytest.mark.parametrize(
+    ("saved", "state"),
+    [
+        ("used = 1", ("=", "used")),
+        ("used = FALSE", ("=", "dropped")),
+        ("used IS NULL", ("=", "open")),
+        ("used IS NOT NULL", ("!=", "open")),
+        ("is_empty(used)", ("=", "open")),
+        ("NOT is_empty(used)", ("!=", "open")),
+        ("used IS NOT TRUE", ("!=", "used")),
+        ("used IS NOT 0", ("!=", "dropped")),
+    ],
+)
+def test_filters_saved_before_open_as_state(
+    tmp_path: Path, sample: Path, saved: str, state: tuple[str, str]
+) -> None:
+    rt, sid = make(tmp_path, sample)
+    sql = f"SELECT name FROM candidates WHERE {saved}"
+    t = from_sql(sql)
+    assert t is not None and t["where"]["items"] == [cond("used", *state)]
+    assert (
+        rt.filter_candidates(sid, to_sql(t)).candidates == rt.filter_candidates(sid, sql).candidates
+    )
+
+
 def test_values_stay_values(tmp_path: Path, sample: Path) -> None:
     rt, sid = make(tmp_path, sample)
     for value in ["a 벌칙' OR '1'='1", "'); DROP TABLE candidates; --", "%", "_", "\\", '"']:
@@ -176,7 +222,7 @@ def test_reads_is_and_bool_numbers(tmp_path: Path, sample: Path) -> None:
         "WHERE highlight = 1 AND used IS NOT 0 AND NOT is_empty(people)\nORDER BY start"
     )
     t = from_sql(sql)
-    assert t is not None and t["where"]["items"][1] == cond("used", "!=", False)
+    assert t is not None and t["where"]["items"][1] == cond("used", "!=", "dropped")
     assert (
         rt.filter_candidates(sid, to_sql(t)).candidates == rt.filter_candidates(sid, sql).candidates
     )
@@ -188,14 +234,14 @@ def test_reads_is_and_bool_numbers(tmp_path: Path, sample: Path) -> None:
             "items": [
                 cond("start", "empty"),
                 cond("highlight", "=", True),
-                cond("used", "=", True),
+                cond("used", "=", "used"),
             ],
         },
         "order": [],
         "columns": None,
     }
     assert from_sql("SELECT * FROM candidates WHERE used IS NULL")["where"]["items"] == [  # pyright: ignore[reportOptionalSubscript]
-        cond("used", "empty")
+        cond("used", "=", "open")
     ]
     # 글·여러 값 열의 IS NULL은 없는 값만 잡는다. 화면이 쓰는 is_empty와 뜻이 달라 화면이 읽지 않는다(코드로만)
     for sql in (
@@ -226,7 +272,7 @@ def test_hand_written_not_equal_on_bool_keeps_meaning(
     sql = f"SELECT name FROM candidates WHERE {hand}"
     t = from_sql(sql)
     assert t == {
-        "where": {"op": "and", "items": [cond("used", "=", value)]},
+        "where": {"op": "and", "items": [cond("used", "=", "used" if value else "dropped")]},
         "order": [],
         "columns": ["name"],
     }
@@ -257,6 +303,13 @@ def test_hand_written_not_equal_on_bool_keeps_meaning(
         "SELECT name FROM candidates WHERE name NOT LIKE 'a%'",
         "SELECT name FROM candidates WHERE NOT start > 1",
         "SELECT name FROM candidates ORDER BY start LIMIT 3",
+        # 상태와 "다음 중 하나"로 못 읽는 것
+        "SELECT name FROM candidates WHERE used = 2",
+        "SELECT name FROM candidates WHERE used > 0",
+        "SELECT name FROM candidates WHERE name IN ('x')",
+        "SELECT name FROM candidates WHERE \"group\" NOT IN ('x')",
+        'SELECT name FROM candidates WHERE "group" IN ()',
+        'SELECT name FROM candidates WHERE "group" IN (1)',
         # 틀린 SQL
         "SELEC name FROM candidates",
         "SELECT name FROM candidates WHERE (start > 1",
@@ -282,6 +335,11 @@ def test_bad_tree_is_refused() -> None:
         tree(cond("start", ">", None) | {"value": None}),
         tree({"op": "xor", "items": [cond("start", "empty")]}),
         tree({"op": "or", "items": []}),
+        tree(cond("used", "=", True)),
+        tree(cond("used", "in", [])),
+        tree(cond("group", "in", [])),
+        tree(cond("group", "in", [1])),
+        tree(cond("name", "in", ["a"])),
         tree() | {"columns": list[str]()},
     ]:
         with pytest.raises(ValueError):
@@ -297,7 +355,7 @@ def test_columns_from_raw(tmp_path: Path, sample: Path) -> None:
         "name": "text",
         "start": "number",
         "end": "number",
-        "used": "bool",
+        "used": "state",
         "people": "list",
         "lines.first": "number",
     }
@@ -307,6 +365,8 @@ def test_columns_from_raw(tmp_path: Path, sample: Path) -> None:
     assert got["people"]["values"] == ["가짜A", "가짜B"]  # 많은 순, 같으면 가나다순
     assert got["group"]["values"] == ["벌칙 받기", "노래 자랑"]  # 먼저 나온 순
     assert "values" not in got["name"]
+    assert got["used"]["values"] == ["open", "used", "dropped"]
+    assert got["start"]["range"] == [0, 10] and "range" not in got["name"]
     # 화면이 고를 수 있는 열은 runtime의 filter에도 있다
     sql = "SELECT " + ", ".join(f'"{n}"' for n in got) + " FROM candidates"
     assert len(rt.filter_candidates(sid, sql).candidates) == 4

@@ -152,6 +152,8 @@ class Page:
         self.send("Input.insertText", text=text)
 
     def type_sql(self, sql: str) -> None:
+        if not self.js("document.querySelector('#fold').open"):  # SQL은 접혀 있다
+            self.click("#fold > summary")
         self.type("#sql", sql)
 
     def text(self, selector: str) -> str:
@@ -221,6 +223,7 @@ def open_saved(page: Page, name: str) -> None:
 
 
 def write_result(page: Page) -> None:
+    page.js("document.querySelector('#panel').hidePopover()")  # 열려 있으면 바깥의 단추는 안 눌린다
     page.click("#write")
     page.wait("document.querySelector('#write').textContent === '저장했어요'")
 
@@ -230,18 +233,20 @@ def result(ws: tuple[Runtime, str], name: str) -> Any:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def used(value: bool) -> str:
-    cond = {"column": "used", "op": "=", "value": value}
+def used(state: str) -> str:
+    cond = {"column": "used", "op": "=", "value": state}
     return to_sql({"where": {"op": "and", "items": [cond]}, "order": [], "columns": None})
 
 
 def test_typed_sql_is_saved_as_typed(ws: tuple[Runtime, str], page: Page) -> None:
     rt, _ = ws
     typed = "select name,   quote from candidates where used = 1"
-    page.click("#plus")  # 저장해 둔 것이 없으니 바로 새 filter와 조건 칸이 뜬다
+    page.click("#plus")  # 저장해 둔 것이 없으니 바로 새 filter 탭이 생긴다
     wait_filter(page)
-    assert page.js("document.querySelector('#panel').matches(':popover-open')")
-    assert not page.js("!!document.querySelector('#panel .mn:popover-open')")  # 열 목록은 안 열린다
+    assert not page.js(
+        "document.querySelector('#panel').matches(':popover-open')"
+    )  # 창은 안 열린다
+    page.click("#pill")
     page.type_sql(typed)
     write_result(page)  # 반영을 기다리지 않고 바로 누른다
     [name] = rt.list_filters()
@@ -273,7 +278,7 @@ def test_opens_raw_with_titles(ws: tuple[Runtime, str], page: Page) -> None:
     page.has("#panel", "title")
     page.click('#panel [data-id="0c"]')
     names = "[...document.querySelectorAll('.mn:popover-open .mi span')].map((e) => e.textContent)"
-    assert page.wait(names)[:3] == ["name", "number", "title"]
+    assert page.wait(names)[:3] == ["상태", "number", "title"]
 
 
 def test_long_cue_wraps(page: Page) -> None:
@@ -363,17 +368,141 @@ def test_closed_candidate_is_one_line(ws: tuple[Runtime, str], page: Page) -> No
 
 def test_changed_condition_is_saved(ws: tuple[Runtime, str], page: Page) -> None:
     rt, _ = ws
-    rt.write_filter("씀", used(True))
+    rt.write_filter("씀", used("used"))
     open_saved(page, "씀")
     page.click("#pill")
     page.click('#panel [data-id="0v"]')
-    page.click(".mn:popover-open .mi", "false")
+    page.click(".mn:popover-open .mi", "dropped")
     write_result(page)  # 반영을 기다리지 않고 바로 누른다
-    assert rt.read_filter("씀") == used(False) + "\n"
+    assert rt.read_filter("씀") == used("dropped") + "\n"
     assert rt.list_filters() == ["씀"]
     got = result(ws, "씀")
-    assert got["filter"]["sql"] == used(False) + "\n"
+    assert got["filter"]["sql"] == used("dropped") + "\n"
     assert [c["name"] for c in got["candidates"]] == ["b 노래"]
+
+
+def test_condition_panel(ws: tuple[Runtime, str], page: Page) -> None:
+    rt, sid = ws
+    rt.group_candidates(sid, {"노래 자랑": ["b 노래"], "벌칙 받기": ["a 벌칙", "c 게임"]})
+    rt.write_raw(sid)
+    page.js("location.reload(); window.old = 1")
+    wait_raw(page)
+    sql = "document.querySelector('#sql').value"
+    opened_menu = "document.querySelector('#panel .mn:popover-open')"
+    rows = "document.querySelectorAll('#panel .rw .ic[aria-label=\"조건 지우기\"]').length"
+
+    def pick(cell: str, text: str) -> None:
+        page.click(f'#panel [data-id="{cell}"]')
+        page.click(".mn:popover-open .mi", text)
+
+    page.click("#plus")
+    wait_filter(page)
+    page.click("#pill")
+    assert not page.js("document.querySelector('#fold').open")  # SQL은 접혀 있다
+    page.click('#panel [data-id="add"]')
+    assert page.js(rows) == 1 and not page.js(f"!!{opened_menu}")  # 빈 줄만 는다
+    assert rt.list_filters() == []  # 거르지 않고 파일도 안 만든다
+
+    pick("0c", "상태")
+    pick("0o", "다음 중 하나")
+    page.click('#panel [data-id="0v"]')
+    page.click(".mn:popover-open .mi", "open")
+    page.click(".mn:popover-open .mi", "used")
+    page.wait(f"{sql}.includes('(used IS NULL OR used = TRUE)')")
+
+    page.click('#panel [data-id="logic"]')  # 빈 줄 둘이 든 들여쓴 블록
+    assert page.js("document.querySelectorAll('#panel .group .rw .ic').length") == 2
+    pick("1.0c", "group")
+    pick("1.0o", "다음 중 하나")
+    page.click('#panel [data-id="1.0v"]')
+    page.click(".mn:popover-open .mi", "벌칙 받기")
+    page.click(".mn:popover-open .mi", "노래 자랑")
+    pick("1.1c", "start")
+    pick("1.1j", "또는")  # 첫 줄 말고는 모두 드롭다운이 있다
+    page.type('#panel [data-id="1.1v"]', "9")
+    assert page.js("document.querySelector('#panel [data-id=\"1.1v\"]').placeholder") == "0~10"
+    page.wait(f"{sql}.includes(\"IN ('벌칙 받기', '노래 자랑') OR start >= 9\")")
+    page.wait(
+        "document.querySelector('.tab.on small').textContent === '2'"
+    )  # a, b(판정 뺌)는 빠진다
+
+    def press(key: str, code: int) -> None:
+        more = {"text": "\r"} if key == "Enter" else {}
+        page.send(
+            "Input.dispatchKeyEvent", type="keyDown", key=key, windowsVirtualKeyCode=code, **more
+        )
+        page.send("Input.dispatchKeyEvent", type="keyUp", key=key, windowsVirtualKeyCode=code)
+
+    # 항목이 많으면 찾기 칸에서 치고, 적으면 바로 목록에서 위아래 키와 Enter로 고른다
+    page.click('#panel [data-id="add"]')
+    page.click('#panel [data-id="2c"]')
+    page.wait(f"!!{opened_menu}?.querySelector('input:focus')")
+    press("ArrowDown", 40)
+    press("ArrowDown", 40)
+    press("Enter", 13)
+    page.has('#panel [data-id="2c"]', "number")
+    page.click('#panel [data-id="2o"]')
+    assert not page.js(f"!!{opened_menu}.querySelector('input')")
+    page.wait(f"{opened_menu}.contains(document.activeElement)")
+    press("ArrowDown", 40)
+    press("Enter", 13)
+    page.has('#panel [data-id="2o"]', "≤")  # 고른 것(≥)에서 시작한다
+
+    page.click("#fold > summary")  # 펴면 고칠 수 있다
+    page.type_sql("SELECT name FROM candidates WHERE length(name) > 1")
+    page.wait("!document.querySelector('#code').hidden")
+    page.type_sql("SELECT nope FROM candidates")
+    page.has("#sqlerror", "nope")
+
+    page.click(".tab button", "raw")  # 창 바깥: 창만 닫히고 밑의 것은 안 눌린다
+    page.wait("!document.querySelector('#panel').matches(':popover-open')")
+    assert page.js("at !== null")
+    page.click(".tab button", "raw")
+    page.wait("at === null")
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_count_of_picked_values_is_not_cut(ws: tuple[Runtime, str], page: Page, width: int) -> None:
+    rt, sid = ws
+    one = "아주아주 길게 지어낸 첫 번째 묶음의 이름이라 칸에 다 안 들어감"
+    two = "이것도 아주 길게 지어낸 두 번째 묶음의 이름"
+    rt.group_candidates(sid, {one: ["b 노래"], two: ["a 벌칙", "c 게임"]})
+    rt.write_raw(sid)
+    rt.write_filter("둘", f"SELECT * FROM candidates WHERE \"group\" IN ('{one}', '{two}')")
+    page.send(
+        "Emulation.setDeviceMetricsOverride",
+        width=width,
+        height=844,
+        deviceScaleFactor=1,
+        mobile=False,
+    )
+    page.js("location.reload(); window.old = 1")
+    wait_raw(page)
+
+    def shows_count() -> None:
+        # "외 1"은 제 글이 다 보이고 화살표 앞, 칸 안에 있다. 줄어드는 것은 첫 이름이다
+        page.wait("""(() => {
+            const b = document.querySelector('#panel [data-id="0v"]');
+            const [name, more, arrow] = b?.children ?? [];
+            if (!more || more.hidden || more.textContent !== "외 1") return false;
+            const box = b.getBoundingClientRect(), m = more.getBoundingClientRect();
+            return m.width > 0 && more.scrollWidth <= more.clientWidth && m.left >= box.left
+                && m.right <= arrow.getBoundingClientRect().left
+                && arrow.getBoundingClientRect().right <= box.right
+                && name.scrollWidth > name.clientWidth;
+        })()""")
+
+    open_saved(page, "둘")
+    page.click("#pill")
+    shows_count()  # 저장해 둔 것을 열었을 때
+    page.click('#panel [data-id="0v"]')
+    page.click(".mn:popover-open .mi", two)  # 끄면 "외 N"이 없다
+    page.wait("document.querySelector('#panel [data-id=\\\"0v\\\"] .more').hidden")
+    page.click(".mn:popover-open .mi", two)  # 목록에서 켠 채로
+    shows_count()
+    page.js("document.querySelector('#panel').hidePopover()")
+    page.click("#pill")  # 창을 다시 열었을 때
+    shows_count()
 
 
 @pytest.mark.parametrize(
@@ -398,19 +527,19 @@ def test_opening_does_not_touch_the_file(ws: tuple[Runtime, str], page: Page, sq
 
 def test_wrong_sql_does_not_replace_the_file(ws: tuple[Runtime, str], page: Page) -> None:
     rt, sid = ws
-    rt.write_filter("씀", used(True))
+    rt.write_filter("씀", used("used"))
     open_saved(page, "씀")
     page.click("#pill")
     page.type_sql("SELECT nope FROM candidates")
     page.wait("!document.querySelector('#error').hidden")
     assert page.js("document.querySelector('#write').disabled")
-    assert rt.read_filter("씀") == used(True) + "\n"
+    assert rt.read_filter("씀") == used("used") + "\n"
     assert not rt.workspace.filtered_path(sid, "씀").exists()
 
 
 def test_does_not_overwrite_a_change_made_elsewhere(ws: tuple[Runtime, str], page: Page) -> None:
     rt, sid = ws
-    rt.write_filter("씀", used(True))
+    rt.write_filter("씀", used("used"))
     open_saved(page, "씀")
     rt.write_filter("씀", "SELECT quote FROM candidates")  # agent가 고쳤다
     page.click("#pill")
@@ -681,7 +810,7 @@ def test_filters_while_it_grows(empty: Page, fake: Fake, tmp_path: Path) -> None
     grows()
     page.has("#name", "가짜 제목")
 
-    rt.write_filter("씀", used(True))
+    rt.write_filter("씀", used("used"))
     open_saved(page, "씀")
     page.click("#pill")
     wrong = "SELECT nope FROM candidates"
@@ -690,7 +819,7 @@ def test_filters_while_it_grows(empty: Page, fake: Fake, tmp_path: Path) -> None
     grows()
     assert page.js("document.querySelector('#sql').value") == wrong
     assert page.js("document.querySelector('#write').disabled")
-    assert rt.read_filter("씀") == used(True) + "\n"
+    assert rt.read_filter("씀") == used("used") + "\n"
 
     typed = "select name,   quote from candidates"
     page.type_sql(typed)
@@ -997,6 +1126,7 @@ def test_chat_stops_and_says_why(ws: tuple[Runtime, str], fake: Fake, page: Page
 
 def test_chat_fills_the_open_filter(ws: tuple[Runtime, str], fake: Fake, page: Page) -> None:
     page.click("#plus")
+    page.click("#pill")
     page.click("#askfilter")
     page.wait("document.body.classList.contains('chatting')")
     assert page.js("$('ask').value") == "이런 것만 보여 주는 filter: "

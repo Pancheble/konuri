@@ -15,9 +15,18 @@
 |---|---|
 | 글 | "=", "!=", "contains", "not_contains", "starts", "ends" |
 | 숫자 | "=", "!=", ">", "<", ">=", "<=" |
-| 참·거짓 | "=", "!=" (값이 true나 false. "!="는 `IS NOT`이라 판정 없는 것(NULL)도 남긴다) |
+| 참·거짓 | "=", "!=" (값이 true나 false. "!="는 `IS NOT`이라 값이 없는 것(NULL)도 남긴다) |
+| 상태(used) | "=", "!=", "in" (값이 "open", "used", "dropped") |
+| group | 글의 조건과 "in" |
 | 여러 값 | "has", "not_has" |
 | 모두 | "empty", "not_empty" |
+
+상태는 raw와 SQL의 `used`다. open은 `used IS NULL`, used는 `used = TRUE`, dropped는 `used = FALSE`로 적고 다시 읽을 때
+상태로 보인다. "!="는 `IS NOT`이라 "dropped가 아닌 것"에 open이 든다. `is_empty(used)`, `used IS NOT 0`처럼 전에 적은 모양도
+상태로 읽는다.
+
+"in"("다음 중 하나")의 값은 글의 목록이다. group은 `"group" IN ('a', 'b')`, 상태는 `(used IS NULL OR used = TRUE)`로 적고
+괄호로 묶인 이 모양을 다시 "in"으로 읽는다.
 
 숫자·참·거짓 열의 `IS NULL`, `IS NOT NULL`은 "empty", "not_empty"로 읽는다. 글·여러 값 열의 `IS NULL`은 없는 값만
 잡고, 화면이 쓰는 `is_empty`는 빈 글과 빈 목록도 잡는다. 그래서 `IS NULL`을 `is_empty`로 바꿔 적으면 뜻이 달라지니
@@ -36,14 +45,15 @@ import re
 from collections import Counter
 from typing import Any, cast
 
-TEXT, NUMBER, BOOL, LIST = "text", "number", "bool", "list"
+TEXT, NUMBER, BOOL, LIST, STATE = "text", "number", "bool", "list", "state"
+_STATES = ("open", "used", "dropped")
 
 _COMPARE = ("=", "!=", ">", "<", ">=", "<=")
 _LIKE = {"contains": "%{}%", "not_contains": "%{}%", "starts": "{}%", "ends": "%{}"}
 _FUNCS = ("has", "not_has", "empty", "not_empty")
 _KEYWORDS = {
     "SELECT", "FROM", "WHERE", "AND", "OR", "NOT", "LIKE", "ESCAPE",
-    "ORDER", "BY", "ASC", "DESC", "TRUE", "FALSE", "IS", "NULL",
+    "ORDER", "BY", "ASC", "DESC", "TRUE", "FALSE", "IS", "NULL", "IN",
 }  # fmt: skip
 _TOKEN = re.compile(
     r"""\s*(?:
@@ -60,17 +70,18 @@ _TOKEN = re.compile(
 _KINDS = {
     **dict.fromkeys(("name", "title", "group", "link", "quote", "node", "file", "sections"), TEXT),
     **dict.fromkeys(("number", "start", "end", "lines", "measures"), NUMBER),
-    **dict.fromkeys(("used", "highlight", "unknown"), BOOL),
+    **dict.fromkeys(("highlight", "unknown"), BOOL),
+    "used": STATE,
     **dict.fromkeys(("people", "memory", "candidate_links"), LIST),
 }
 _NESTED = ("lines", "measures", "sections")
 
 
 def columns(raw: dict[str, Any]) -> list[dict[str, Any]]:
-    """source의 raw(raw.json의 내용)에서 filter에 쓸 열과 그 종류(text, number, bool, list)를 알아낸다.
+    """source의 raw(raw.json의 내용)에서 filter에 쓸 열과 그 종류(text, number, bool, list, state)를 알아낸다.
 
-    값이 정해진 열(group, people)은 그 source에 있는 값의 목록("values")도 준다.
-    group은 먼저 나온 순, people은 많은 순(같으면 가나다순)이다.
+    값이 정해진 열(used, group, people)은 고를 값의 목록("values")도 준다. group은 먼저 나온 순, people은 많은 순(같으면
+    가나다순)이다. 숫자 열은 그 source의 가장 작은 값과 큰 값("range")을 준다.
     """
     found: list[dict[str, Any]] = raw.get("candidates", [])
     inner: dict[str, list[str]] = {
@@ -85,6 +96,7 @@ def columns(raw: dict[str, Any]) -> list[dict[str, Any]]:
 
     people = Counter(p for c in found for p in c.get("people", []))
     values = {
+        "used": list(_STATES),
         "group": list(dict.fromkeys(g for c in found if (g := c.get("group")))),
         "people": sorted(people, key=lambda p: (-people[p], p)),
     }
@@ -96,6 +108,12 @@ def columns(raw: dict[str, Any]) -> list[dict[str, Any]]:
     for key in _NESTED:
         for name in inner[key]:
             out.append({"name": f"{key}.{name}", "kind": _KINDS[key]})
+    for column in out:
+        if column["kind"] == NUMBER:
+            key, _, name = column["name"].partition(".")
+            got = [_inner(c, key).get(name) if name else c.get(key) for c in found]
+            if nums := [n for n in got if isinstance(n, int | float)]:
+                column["range"] = [min(nums), max(nums)]
     return out
 
 
@@ -141,6 +159,15 @@ def _group(group: dict[str, Any], root: bool = False) -> str:
 
 def _condition(cond: dict[str, Any]) -> str:
     column, op = _ident(cond["column"]), cond.get("op")
+    if column == "used":
+        return _state_sql(op, cond.get("value"))
+    if op == "in":
+        values = cond.get("value")
+        if cond["column"] != "group" or not isinstance(values, list) or not values:
+            raise ValueError(f"in은 group에 고른 값의 목록이에요: {values!r}")
+        if not all(isinstance(v, str) for v in cast(list[Any], values)):
+            raise ValueError(f"in의 값은 글이에요: {values!r}")
+        return f"{column} IN ({', '.join(_literal(v) for v in cast(list[Any], values))})"
     if op in _FUNCS:
         no = "NOT " if op.startswith("not_") else ""
         if op.endswith("empty"):
@@ -165,6 +192,19 @@ def _condition(cond: dict[str, Any]) -> str:
             return f"{column} IS NOT {_literal(value)}"
         return f"{column} {op} {_literal(value)}"
     raise ValueError(f"모르는 조건이에요: {op}")
+
+
+def _state_sql(op: Any, value: Any) -> str:
+    if op == "in" and isinstance(value, list) and value:
+        parts = [_state_sql("=", v) for v in cast(list[Any], value)]
+        return f"({' OR '.join(parts)})" if len(parts) > 1 else parts[0]
+    if op not in ("=", "!=") or value not in _STATES:
+        raise ValueError(f"상태는 open, used, dropped예요: {op} {value!r}")
+    no = "NOT " if op == "!=" else ""
+    if value == "open":
+        return f"used IS {no}NULL"
+    literal = _literal(value == "used")
+    return f"used IS NOT {literal}" if no else f"used = {literal}"
 
 
 def _ident(name: Any) -> str:
@@ -290,6 +330,10 @@ class _Parser:
         return {"op": (op or "AND").lower(), "items": items}
 
     def term(self) -> dict[str, Any]:
+        got = self.one()
+        return _state(got) if got.get("column") == "used" else got
+
+    def one(self) -> dict[str, Any]:
         if self.peek() == ("op", "("):
             self.at += 1
             group = self.expr()
@@ -315,6 +359,8 @@ class _Parser:
             ):  # 참·거짓 밖의 IS는 !=와 뜻이 달라 화면이 쓰지 않는다
                 raise _CodeOnly
             return got
+        if self.word("IN"):
+            return self.among(column)
         not_like = self.word("NOT") is not None
         if self.word("LIKE"):
             return self.like(column, not_like)
@@ -326,7 +372,7 @@ class _Parser:
         got = _compare(column, "!=" if op == "<>" else op, self.literal())
         if (
             got["op"] == "!="
-            and _KINDS.get(column.split(".")[0]) == BOOL
+            and _KINDS.get(column.split(".")[0]) in (BOOL, STATE)
             and isinstance(got["value"], bool)
         ):
             # 참·거짓 열의 값은 1, 0, NULL뿐이라 "!= 0"은 "이다 참"이다(판정 없는 것을 뺀다, docs/filter.md)
@@ -349,6 +395,22 @@ class _Parser:
             self.expect("op", ")")
             return {"column": column, "op": prefix + "empty"}
         raise _CodeOnly
+
+    def among(self, column: str) -> dict[str, Any]:
+        if column != "group":  # 화면의 "다음 중 하나"는 group과 상태뿐이다
+            raise _CodeOnly
+        self.expect("op", "(")
+        values: list[str] = []
+        while True:
+            kind, text = self.take()
+            if kind != "string":
+                raise _CodeOnly
+            values.append(_unquote(text))
+            if self.peek() != ("op", ","):
+                break
+            self.at += 1
+        self.expect("op", ")")
+        return {"column": column, "op": "in", "value": values}
 
     def literal(self) -> Any:
         kind, text = self.take()
@@ -401,8 +463,11 @@ class _Parser:
 
 
 def _several(group: dict[str, Any]) -> dict[str, Any]:
-    """같은 열의 has를 OR로(NOT has를 AND로) 묶은 것은 값이 여럿인 조건 하나다."""
+    """같은 열의 has를 OR로(NOT has를 AND로), 상태의 "="를 OR로 묶은 것은 값이 여럿인 조건 하나다."""
     items: list[dict[str, Any]] = group["items"]
+    states = all(i.get("column") == "used" and i.get("op") == "=" for i in items)
+    if len(items) > 1 and group["op"] == "or" and states:
+        return {"column": "used", "op": "in", "value": [i["value"] for i in items]}
     op = "has" if group["op"] == "or" else "not_has"
     same = all(
         i.get("op") == op and i.get("column") == items[0]["column"] and isinstance(i["value"], str)
@@ -413,9 +478,21 @@ def _several(group: dict[str, Any]) -> dict[str, Any]:
     return {"column": items[0]["column"], "op": op, "value": [i["value"] for i in items]}
 
 
+def _state(cond: dict[str, Any]) -> dict[str, Any]:
+    """used의 조건을 상태의 조건으로. "in"은 이미 상태다."""
+    op, value = cond["op"], cond.get("value")
+    if op == "in":
+        return cond
+    if op in ("empty", "not_empty"):
+        return {"column": "used", "op": "=" if op == "empty" else "!=", "value": "open"}
+    if op in ("=", "!=") and isinstance(value, bool):
+        return {"column": "used", "op": op, "value": "used" if value else "dropped"}
+    raise _CodeOnly
+
+
 def _compare(column: str, op: str, value: Any) -> dict[str, Any]:
     if (
-        _KINDS.get(column.split(".")[0]) == BOOL
+        _KINDS.get(column.split(".")[0]) in (BOOL, STATE)
         and value in (0, 1)
         and not isinstance(value, float)
     ):

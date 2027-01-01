@@ -129,6 +129,7 @@ def test_demo_without_pyodide(url: str, tmp_path: Path) -> None:
         page.send("Network.enable")
         page.send("Network.setBlockedURLs", urls=["*://cdn.jsdelivr.net/*"])
         page.click("#plus")
+        page.click("#pill")
         page.has("#sqlerror", "filter를 준비하지 못했어요")
         page.js("document.querySelector('#panel').hidePopover()")
         page.has("#error", "인터넷 연결을 확인해 주세요")
