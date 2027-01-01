@@ -138,9 +138,11 @@ def before_move(rt: Runtime, sid: str) -> None:
 
 
 def memory_files(ws: Path) -> dict[str, str]:
-    """메모리와 후보 폴더의 파일. 읽은 표시는 있는지만 본다(끊긴 자리의 두 줄짜리 표시는 남아도 된다)."""
+    """메모리와 후보 폴더의 파일. 읽은 표시와 바뀐 기록은 있는지만 본다(끊긴 자리의 두 줄짜리 표시는 남아도 된다)."""
     return {
-        str(p.relative_to(ws)): "" if ".seen" in p.name else p.read_text(encoding="utf-8")
+        str(p.relative_to(ws)): ""
+        if ".seen" in p.name or p.suffix == ".history"
+        else p.read_text(encoding="utf-8")
         for p in ws.rglob("*")
         if p.parent.name in ("memory", "candidates") and p.name != ".lock" and p.suffix != ".part"
     }
@@ -157,7 +159,7 @@ def test_move_finishes_after_killed(
     move(clean, sid)
     done = memory_files(tmp_path / "clean" / "ws")
     nth = 0
-    for nth in range(1, 40):
+    for nth in range(1, 100):
         ws = tmp_path / str(nth)
         rt = runtime(ws, FakeEngine())
         source(rt, sample)
@@ -174,7 +176,7 @@ def test_move_keeps_edit_after_killed(
     tmp_path: Path, sample: Path, monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:
     move = MOVES[name]
-    for nth in range(1, 40):
+    for nth in range(1, 100):
         ws = tmp_path / str(nth)
         rt = runtime(ws, FakeEngine())
         sid = source(rt, sample)
