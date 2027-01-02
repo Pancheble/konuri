@@ -72,7 +72,7 @@ class Fake:
         (self.folder / "plan.json").write_text(json.dumps(plan))
 
     def answer(self, *chat: dict[str, Any], end: str = "done", slow: float = 0) -> None:
-        """채팅의 답. 차례대로 {"say": [글 조각]}, {"show": [source number, SQL]}."""
+        """채팅의 답. 차례대로 {"say": [글 조각]}, {"show": [source number, SQL]}, {"call": [도구, 인자]}."""
         (self.folder / "seen.json").unlink(missing_ok=True)
         plan = {"end": end, "login": True, "chat": chat, "slow": slow}
         (self.folder / "plan.json").write_text(json.dumps(plan))

@@ -73,10 +73,15 @@ def make_server(runtime: Runtime, port: int = PORT) -> Server:
         ("POST", "/api/find/resume"): lambda q: finder.resume(q["source"]),
         ("POST", "/api/find/stop"): lambda q: finder.stop(q["source"]),
         ("POST", "/api/number"): lambda q: finder.number(q["source"]),
-        ("GET", "/api/chats"): lambda q: chats.listing(q["source"]),
+        ("GET", "/api/chats"): lambda q: chats.listing(),
         ("GET", "/api/chat"): lambda q: chats.read(q["id"], q.get("v", "")),
         ("POST", "/api/chat/send"): lambda q: chats.send(q),
         ("POST", "/api/chat/stop"): lambda q: chats.stop(q["id"]),
+        ("POST", "/api/chat/undo"): lambda q: chats.undo(q["id"], q["change"]),
+        ("POST", "/api/chat/edit"): lambda q: chats.edit(q),
+        ("POST", "/api/chat/delete"): lambda q: chats.delete(q["id"]),
+        ("POST", "/api/chat/restore"): lambda q: chats.restore(q["id"]),
+        ("POST", "/api/chat/folders"): lambda q: chats.save_folders(q),
     }
     lock = threading.Lock()  # ponytail: 요청 하나씩 runtime을 부른다. 혼자 쓰는 화면이라 충분하다.
 
@@ -94,6 +99,8 @@ def make_server(runtime: Runtime, port: int = PORT) -> Server:
             if not self._local():
                 return self._send(403, {"error": "이 컴퓨터의 화면에서 온 요청만 받아요"})
             url = urlsplit(self.path)
+            body: Any
+            got: Any
             try:
                 if method == "GET" and url.path == "/":
                     page = files("konuri.web").joinpath("index.html").read_bytes()
@@ -116,6 +123,8 @@ def make_server(runtime: Runtime, port: int = PORT) -> Server:
                 else:
                     with lock:
                         got = route(runtime, body)
+                if route is _rename_page:
+                    chats.moved(body["page"], got["page"])
                 self._send(200, got)
             except Conflict as e:
                 self._send(409, {"error": str(e), "sql": e.sql})
