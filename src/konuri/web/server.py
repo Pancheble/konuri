@@ -371,7 +371,20 @@ def _add_page(rt: Runtime, q: dict[str, Any]) -> dict[str, Any]:
 
 
 def _rename_page(rt: Runtime, q: dict[str, Any]) -> dict[str, Any]:
-    return {"page": rt.rename_page(q["page"], q["name"])}
+    """이름 바꾸기와 옮기기. under는 그 아래에 둘 page이고, 빈 글이면 맨 위다."""
+    return {"page": rt.rename_page(q["page"], q.get("name"), q.get("under"))}
+
+
+def _side(rt: Runtime, _: dict[str, Any]) -> dict[str, Any]:
+    return rt.read_side()
+
+
+def _side_folders(rt: Runtime, q: dict[str, Any]) -> dict[str, Any]:
+    return rt.save_side_folders(q["kind"], q["folders"])
+
+
+def _side_put(rt: Runtime, q: dict[str, Any]) -> dict[str, Any]:
+    return rt.arrange_side(q["kind"], q["id"], q["folder"], q["order"])
 
 
 def _delete_page(rt: Runtime, q: dict[str, Any]) -> dict[str, Any]:
@@ -755,6 +768,9 @@ ROUTES = {
     ("POST", "/api/page/delete"): _delete_page,
     ("POST", "/api/page/restore"): _restore_page,
     ("GET", "/api/templates"): _templates,
+    ("GET", "/api/side"): _side,
+    ("POST", "/api/side/folders"): _side_folders,
+    ("POST", "/api/side/put"): _side_put,
     ("POST", "/api/page/copy"): _copy_page,
     ("GET", "/api/mentions"): _mentions,
     ("GET", "/api/memories"): _memories,

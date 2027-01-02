@@ -56,6 +56,7 @@ runtime은 editor 컴퓨터에서 돌고 materials, candidate, memory, raw, filt
     <대화 id>.changes.jsonl  그 대화에서 agent가 바꾼 것, 한 줄에 하나(아래 "chats/"). 바꾼 것이 있을 때만 생긴다
     <대화 id>.lock        답이 나오는 동안과 되돌리는 동안 잡는 잠금
   notices.json            웹에서 알림을 어디까지 봤는지(`seen`, `closed`). 지워도 알림이 다시 뜰 뿐이다
+  side_folders.json       웹 사이드바에서 source와 page를 넣는 폴더와 순서(아래). 받는 쪽과의 약속이 아니다
   pages/                  editor가 웹에서 쓰는 page. 받는 쪽과의 약속이 아니다
     <이름>.md             page 하나. 마크다운이고 number(`#2`, `#2.3`, `#2 1:12:05`)만 적는다. title과 상태는 넣지 않는다
     <이름>/<아래 이름>.md  그 아래에 둔 page. 위 page와 이름이 같은 폴더에 있고, 몇 겹이든 된다
@@ -98,6 +99,7 @@ runtime은 editor 컴퓨터에서 돌고 materials, candidate, memory, raw, filt
 - `chats/`는 웹에서 채팅을 했을 때만 생긴다. 답이 나오는 중이 아니면 지워도 되고, 그 대화와 되돌릴 것만 잃는다. `<대화 id>.changes.jsonl`의 한 줄은 바꾼 것 하나이고 `id`, `turn`(대화의 몇 번째 말이 바꿨나, 0부터), `text`(무엇을 바꿨는지 한 줄), 되돌렸으면 `undone`이 있다. candidate면 `source`, `was`와 `to`(candidate 이름마다 바꾼 칸의 전과 뒤), `comments`(같이 남긴 comment의 id), page면 `page`, `was`(새로 만든 page면 없다), `to`(글 전체)가 더 있다.
 - `pages/`는 웹에서 page를 만들었을 때 생긴다. 파일을 직접 고치거나 넣어도 웹에 보인다. 웹은 마지막으로 본 글과 파일이 다르면 덮어쓰지 않고 알린다. 지운 page는 `.trash/`로 옮겨지고 저절로 비우지 않는다. 되살리려면 `page.md`를 `pages/`로 옮기고, 다 필요 없으면 `.trash/`를 지워도 된다. MCP 도구에는 page가 나오지 않는다.
 - page 이름의 `/`와 `\`는 `∕`(U+2215)와 `＼`(U+FF3C)로 바꿔 파일 이름에 쓴다. 점으로 시작하는 이름과 `pages/` 밖을 가리키는 심볼릭 링크는 받지 않는다.
+- `side_folders.json`은 `{source, page}`이고 저마다 `{folders, folder, order}`다. `folders`는 폴더의 `{id, name}` 목록이고 적힌 차례가 보이는 차례다. `folder`는 source id나 page의 자리마다 들어 있는 폴더의 id이고(맨 위 page만), `order`는 순서다. 폴더를 만들거나 순서를 바꿨을 때만 생긴다. number, raw, source와 page의 파일에는 폴더와 순서를 적지 않는다. 적힌 source나 page가 없어졌으면 건너뛰고, 이 파일이 깨졌으면 폴더 없이 보이며 덮어쓰지 않는다. 지우면 폴더와 순서만 없어진다. 접은 것은 브라우저에 둔다.
 - source id와 summary tree 마디 id는 파일 이름이 되므로 `/`, `\`, `..`를 받지 않는다. filter 이름도 그렇다. 채널 id로 만든 폴더 이름과 memory 문서 이름은 `/`를 `∕`(U+2215)로, `\`를 `＼`(U+FF3C)로 바꿔 파일 이름에 쓴다(`..`와 빈 이름은 받지 않는다).
 
 ## chat의 열

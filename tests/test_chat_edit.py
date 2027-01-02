@@ -337,8 +337,39 @@ def test_chat_on_a_page(port: int, fake: Fake, ws: tuple[Runtime, str]) -> None:
     post(port, "/api/page/rename", page="영상 @하나", name="둘")  # 대화가 page를 따라간다
     _, listed = call(port, "GET", "/api/chats")
     assert [(c["id"], c["page"]) for c in listed["chats"]] == [(got["id"], "둘")]
+    rt.add_page(None, "위")  # 다른 page 아래로 옮겨도 따라가고, 그 위의 page를 옮겨도 그렇다
+    assert post(port, "/api/page/rename", page="둘", under="위")[1]["page"] == "위/둘"
+    rt.add_page(None, "맨 위")
+    post(port, "/api/page/rename", page="위", under="맨 위")
+    _, listed = call(port, "GET", "/api/chats")
+    assert [(c["id"], c["page"]) for c in listed["chats"]] == [(got["id"], "맨 위/위/둘")]
     assert post(port, "/api/chat/undo", id=got["id"], change=change["id"])[0] == 200
-    assert rt.read_page("둘")[0] == ""
+    assert rt.read_page("맨 위/위/둘")[0] == ""
+
+
+def test_moving_the_page_while_the_answer_runs(
+    port: int, fake: Fake, ws: tuple[Runtime, str]
+) -> None:
+    rt, _ = ws
+    rt.add_page(None, "하나", "editor의 글")
+    rt.add_page(None, "위")
+    fake.answer(
+        {"call": ["add_to_page", {"page": "하나", "md": "- #1.3"}]}, {"say": ["됐어요"]}, end="hang"
+    )
+    chat = post(port, "/api/chat/send", page="하나", text="넣어 줘", **SONNET)[1]["id"]
+
+    def now() -> dict[str, Any]:
+        return call(port, "GET", f"/api/chat?id={chat}")[1]
+
+    while not now()["messages"][-1]["text"]:
+        threading.Event().wait(0.05)
+    post(port, "/api/page/rename", page="하나", under="위")
+    post(port, "/api/chat/stop", id=chat)
+    got = now()  # 답이 끝나며 적는 것이 옮긴 자리를 옛것으로 되돌리지 않는다
+    assert got["page"] == "위/하나" and "editor의 글" in rt.read_page("위/하나")[0]
+    change = got["messages"][-1]["changes"][0]["id"]
+    assert post(port, "/api/chat/undo", id=chat, change=change)[0] == 200
+    assert rt.read_page("위/하나")[0] == "editor의 글" and rt.list_pages() == ["위", "위/하나"]
 
 
 def test_broadcast_text_cannot_pose_as_the_editor(

@@ -312,6 +312,11 @@ def test_popup(ws: tuple[Runtime, str], page: Page) -> None:
     page.type('[id="f:콩:## 누구인가"]', "새 손님")
     page.js("document.body.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true}))")
     page.wait("!!document.querySelector('#pop:popover-open')")  # 고치는 중에는 안 닫힌다
+    page.click("#add")
+    page.wait("!!document.querySelector('.mn:popover-open')")
+    press(page, "Escape")  # 위에 뜬 왼쪽 목록의 메뉴가 먼저 닫힌다
+    page.wait("!document.querySelector('.mn:popover-open')")
+    assert page.js("!!document.querySelector('#pop:popover-open')")
     page.click("#pop .big", "저장")
     page.has("#toast", "고쳤어요")
     assert "새 손님" in rt.see_memory(SOURCE, sid, "콩")["body"]
@@ -476,6 +481,7 @@ def test_settings_is_the_only_screen_and_has_no_chat(
     page.js("location.hash = '#1.1'; route()")
     there_and_back("one")
     page.click("#addpage")
+    page.click(".mn:popover-open .mi", "새 page")
     page.has("#start", "시작하기")
     there_and_back("paper")  # 템플릿을 고르는 화면도 page 안에 있다
     page.has("#start", "시작하기")

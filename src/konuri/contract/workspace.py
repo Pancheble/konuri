@@ -124,6 +124,10 @@ class Workspace:
     def candidate_template_path(self) -> Path:
         return self.root / "templates" / "candidate.md"
 
+    def side_folders_path(self) -> Path:
+        """사이드바의 source와 page를 넣는 폴더와 순서. 받는 쪽과의 약속이 아니다."""
+        return self.root / "side_folders.json"
+
     def filter_path(self, name: str) -> Path:
         return self.root / FILTERS_DIR / f"{_filter_name(name)}.sql"
 
