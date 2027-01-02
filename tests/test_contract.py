@@ -53,8 +53,9 @@ def test_workspace_layout(tmp_path: Path) -> None:
 def test_unbuilt_actions_say_not_yet(tmp_path: Path) -> None:
     runtime = Runtime(tmp_path)
     actions = [m for n, m in inspect.getmembers(runtime, inspect.ismethod) if not n.startswith("_")]
-    assert len(actions) == 74
+    assert len(actions) == 75
     built = {
+        "swap_candidates",
         "accepts",
         "look",
         "see_memory",

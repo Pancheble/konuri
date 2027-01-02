@@ -8,7 +8,8 @@ import pytest
 from test_pages import put
 from test_web import call, web
 
-from konuri.runtime import Runtime
+from konuri.runtime import CandidateChanged, Runtime
+from konuri.runtime.changes import Changes
 
 __all__ = ["web"]
 
@@ -145,3 +146,36 @@ def test_only_its_own_file(web: tuple[Runtime, str, int]) -> None:
     for odd in odds:
         path.write_text(json.dumps(odd))
         assert rt.read_side()["page"] == empty
+
+
+def test_undo_the_chat_after_moving(rt: Runtime) -> None:
+    """채팅이 고친 page를 폴더에 넣고, 이름을 바꾸고, 다른 page 아래로 옮긴 뒤에 되돌려도 글을 잃지 않는다."""
+    log = Changes(rt, "a" * 32)
+    [f] = rt.save_side_folders("page", [{"name": "폴더"}])["page"]["folders"]
+
+    def last() -> str:
+        return log.listing()[-1]["id"]
+
+    log.write_page("라", *rt.read_page("라"), "채팅이 고친 글", "고쳤어요")
+    rt.arrange_side("page", "라", f["id"], ["라"])
+    assert rt.rename_page("라", "마") == "마" and rt.rename_page("마", under="가") == "가/마"
+    log.undo(last())
+    assert rt.read_page("가/마")[0] == "라의 글"
+
+    log.write_page("가/마", *rt.read_page("가/마"), "또 고친 글", "고쳤어요")
+    rt.rename_page("가/마", under="")
+    put(rt, rt.rename_page(rt.add_page("가"), "마"), "그 자리에 새로 쓴 글")
+    with pytest.raises(CandidateChanged):  # 옮긴 자리에 생긴 딴 page를 덮지 않는다
+        log.undo(last())
+    assert rt.read_page("가/마")[0] == "그 자리에 새로 쓴 글"
+    assert rt.read_page("마")[0] == "또 고친 글"
+
+    new = log.add_page(None, "채팅이 만든 것", "만든 글")
+    rt.rename_page("가/나/다", under=new)
+    with pytest.raises(CandidateChanged):  # 아래로 옮겨 넣은 page까지 지우지 않는다
+        log.undo(last())
+    assert rt.read_page(f"{new}/다")[0] == "다의 글"
+    rt.rename_page(f"{new}/다", under="")
+    assert rt.rename_page(new, under="가") == f"가/{new}"
+    log.undo(last())
+    assert f"가/{new}" not in rt.list_pages() and "다" in rt.list_pages()

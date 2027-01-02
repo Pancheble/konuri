@@ -394,3 +394,55 @@ def test_start_from_a_template_copy_and_find_it_from_the_candidate(
     page.has("#info", "적힌 page")
     page.click("#info a.ref", "영상 기획")
     page.has("#lines", "남은 일")
+
+
+SHOWN = "['view', 'one', 'paper', 'new'].filter((id) => !document.getElementById(id).hidden).join()"
+
+
+def test_number_links_show_one_screen(two: tuple[Runtime, str], page: Page) -> None:
+    rt, sid = two
+    name = next(c.name for c in rt.list_candidates(sid) if c.name.startswith("a "))
+    rt.add_comment(sid, name, "#1.3 이랑 #1 0:00:05 그리고 #2", by="editor")
+    reload(page)
+    wait_raw(page)
+    page.js("location.hash = '#1.2'; route()")
+    page.has("#onelog", "이랑")
+
+    def shows(screen: str, hash_: str) -> None:
+        page.wait(f"location.hash === {json.dumps(hash_)}")
+        page.wait(f"{SHOWN} === {json.dumps(screen)}")
+
+    shows("one", "#1.2")
+    page.click('#onelog a[href="#1.3"]')  # 같은 source의 다른 candidate
+    page.has("#doc h1", "#1.3")
+    shows("one", "#1.3")
+    page.js("history.back()")
+    page.has("#doc h1", "#1.2")
+    shows("one", "#1.2")
+
+    page.has("#onelog", "이랑")
+    page.click('#onelog a[href="#1/0:00:05"]')  # 같은 source의 시각
+    shows("view", "#1")
+    page.js("history.back()")
+    shows("one", "#1.2")
+
+    page.has("#onelog", "이랑")
+    page.click('#onelog a[href="#2"]')  # 다른 source
+    page.wait("src.number === 2")
+    shows("view", "#2")
+    page.js("history.back()")
+    shows("one", "#1.2")
+
+    page.click("#addpage")  # page에 다녀온다
+    page.click(".mn:popover-open .mi", "새 page")
+    page.wait(f"{SHOWN} === 'paper'")
+    page.js("history.back()")
+    shows("one", "#1.2")
+
+    page.click("#tosource")  # source의 흐름 탭에 다녀온다
+    shows("view", "#1")
+    page.click("#flowtab button")
+    page.js("history.back()")
+    shows("one", "#1.2")
+    page.js("history.forward()")
+    shows("view", "#1")

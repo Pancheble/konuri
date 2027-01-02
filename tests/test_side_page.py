@@ -8,11 +8,12 @@ import pytest
 from test_capture import RED, make_video
 from test_page_editor import press, put, reload, saved
 from test_pages import put as write
-from test_web_page import Page, hover, page, ws
+from test_web_chat import Fake
+from test_web_page import Page, fake, hover, narrow, page, ws
 
 from konuri.runtime import Runtime
 
-__all__ = ["page", "ws"]
+__all__ = ["fake", "page", "ws"]
 
 ALT = 1
 LINES = """[...document.querySelectorAll('%s .si, %s .none')].map((r) => r.matches('.none') ? '-' :
@@ -181,3 +182,90 @@ def test_list_shows_when_files_are_gone(full: tuple[Runtime, str, str], page: Pa
     reload(page)
     lines(page, "#sources", "폴더", "  산책")
     lines(page, "#pages", "폴더", "  라", "가", "  나")
+
+
+def test_past_chats_open_from_shut_folders(
+    full: tuple[Runtime, str, str],
+    fake: Fake,  # noqa: F811
+    page: Page,
+) -> None:
+    """지난 대화를 펴 둔 채 page를 옮겨도 따라가고, 접힌 폴더 안의 것도 눌러서 연다."""
+    rt, sid, _ = full
+
+    def say(text: str) -> None:
+        fake.answer({"say": ["답"]})
+        page.type("#ask", text)
+        page.click("#send")
+        page.has("#said .mine", text)
+        page.wait("!$('running').checkVisibility() && !!document.querySelector('#said .md')")
+
+    page.click("#sources .si", "양말")
+    page.click("#fab")
+    say("source에서 한 말")
+    page.click("#pages .nm", "라")
+    page.wait("doc?.page === '라'")
+    say("page에서 한 말")
+    page.click("#chatname")
+    page.has("#pastlist", "여기서 한 대화")
+    drag(page, "#pages", "라", "가", 0.5, "over")
+    lines(page, "#pages", "가", "  나", "  라", "다")
+    page.has("#pastlist", "여기서 한 대화")  # 보던 page의 대화인 채다
+    menu(page, "#pages", "가", "폴더로 옮기기", "새 폴더")
+    page.wait("document.activeElement.matches('#pages input')")
+    press(page, "Escape")  # 이름을 적다 그만둬도 채팅은 안 닫힌다
+    lines(page, "#pages", "새 폴더", "  가", "    나", "    라", "다")
+    assert page.js("document.body.classList.contains('chatting')")
+    [f] = rt.save_side_folders("source", [{"name": "방송"}])["source"]["folders"]
+    rt.arrange_side("source", sid, f["id"], [sid])
+    page.js("dispatchEvent(new Event('focus'))")
+    lines(page, "#sources", "방송", "  양말", "산책")
+    page.click("#sources .nm", "방송")
+    page.click("#pages .nm", "새 폴더")
+    lines(page, "#pages", "새 폴더", "다")
+    lines(page, "#sources", "방송", "산책")
+
+    page.click("#pastlist .pick", "source에서 한 말")
+    page.wait(f"doc === null && src.id === '{sid}' && !$('view').hidden && $('paper').hidden")
+    page.click("#chatname")
+    page.click("#pastlist .pick", "page에서 한 말")
+    page.wait("doc?.page === '가/라' && $('view').hidden && !$('paper').hidden")
+    page.has("#said .mine", "page에서 한 말")
+    page.has("#lines", "라의 글")
+
+    menu(page, "#sources", "산책")  # Esc는 위에 뜬 메뉴, 채팅의 차례로 닫는다
+    page.wait("!!document.querySelector('.mn:popover-open')")
+    press(page, "Escape")
+    page.wait("!document.querySelector('.mn:popover-open')")
+    assert page.js("document.body.classList.contains('chatting')")
+    press(page, "Escape")
+    page.wait("!document.body.classList.contains('chatting')")
+
+
+def test_settings_stay_below_a_long_list(full: tuple[Runtime, str, str], page: Page) -> None:
+    rt, *_ = full
+    rt.save_side_folders("source", [{"name": f"폴더 {i}"} for i in range(60)])
+    reload(page)
+    page.wait("document.querySelectorAll('#sources .si').length === 62")
+    for width in (1400, 390):
+        narrow(page, width)
+        page.wait("$('side').getAnimations().length === 0")
+        if width == 390:
+            page.click("#unfold")
+            page.wait("$('side').getAnimations().length === 0")
+        box = page.js(
+            "(() => { const a = $('toset').getBoundingClientRect(), b = $('list').getBoundingClientRect();"
+            " return [b.bottom <= a.top, a.bottom <= innerHeight, $('list').scrollHeight > $('list').clientHeight]; })()"
+        )
+        assert box == [True, True, True]
+    menu(page, "#sources", "폴더 0")
+    page.wait("!!document.querySelector('.mn:popover-open')")
+    press(page, "Escape")  # 좁은 창에서 메뉴만 닫히고 목록은 그대로다
+    page.wait("!document.querySelector('.mn:popover-open')")
+    assert page.js("sideOpen()")
+    press(page, "Escape")
+    page.wait("!sideOpen()")
+    page.click("#unfold")
+    page.click("#toset")
+    page.wait(
+        "!$('setup').hidden && !sideOpen() && !document.querySelector('#sources [aria-current]')"
+    )

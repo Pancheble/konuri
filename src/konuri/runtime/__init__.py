@@ -129,6 +129,10 @@ class PageChanged(ValueError):
         self.md, self.v = md, v
 
 
+class CandidateChanged(ValueError):
+    """후보의 칸이 마지막으로 본 것과 다르다. 아무것도 바꾸지 않았다."""
+
+
 class _ClipsFetch(threading.Thread):
     """지난 클립을 받는 스레드. 작업 상태는 쓰지 않고(받아쓰기 진행률을 덮지 않는다) 결과만 남긴다."""
 
@@ -603,18 +607,64 @@ class Runtime:
         }
         _check_by(by)
         with self._candidates_locked(source_id):
+            self._mark_used(source_id, marks, by)
+
+    def _mark_used(self, source_id: str, marks: dict[str, bool | None], by: str) -> None:
+        """mark_used의 안쪽. candidate 폴더의 잠금을 잡고 부른다."""
+        found = {c.name: c for c in self._candidates(source_id)}
+        missing = sorted(set(marks) - set(found))
+        if missing:
+            raise ValueError(f"없는 후보예요: {', '.join(missing)}. list_candidates로 이름을 봐요")
+        for name, mark in marks.items():
+            self._save_candidate(source_id, dataclasses.replace(found[name], used=mark), False)
+        changed = [(n, m) for n, m in marks.items() if found[n].used is not m]
+        if changed:
+            with self._comments_locked(source_id) as entries:
+                entries.extend(_entry(name, by, used=mark) for name, mark in changed)
+
+    def swap_candidates(
+        self,
+        source_id: str,
+        was: dict[str, dict[str, Any]],
+        to: dict[str, dict[str, Any]],
+        by: str = "agent",
+    ) -> None:
+        """후보의 칸이 was 그대로일 때만 to로 바꾼다. 채팅에서 고치기와 되돌리기가 쓴다.
+
+        둘 다 {후보 이름: {칸: 값}}이고, 칸은 title, used, unsure, sifted나 본문의 칸("## 왜 재미있나")이다.
+        이미 to인 칸은 그대로 둔다(바꾸다 꺼진 것을 마저 하거나 되돌릴 수 있다). 하나라도 was도 to도 아니면 아무것도
+        바꾸지 않고 CandidateChanged를 낸다. 적지 않은 칸은 보지도 바꾸지도 않는다.
+        """
+        _check_by(by)
+        with self._candidates_locked(source_id):
             found = {c.name: c for c in self._candidates(source_id)}
-            missing = sorted(set(marks) - set(found))
-            if missing:
-                raise ValueError(
-                    f"없는 후보예요: {', '.join(missing)}. list_candidates로 이름을 봐요"
-                )
-            for name, mark in marks.items():
-                self._save_candidate(source_id, dataclasses.replace(found[name], used=mark), False)
-            changed = [(n, m) for n, m in marks.items() if found[n].used is not m]
-            if changed:
-                with self._comments_locked(source_id) as entries:
-                    entries.extend(_entry(name, by, used=mark) for name, mark in changed)
+            new: list[Candidate] = []
+            for name, fields in to.items():
+                if name not in found:
+                    raise CandidateChanged(f"없는 후보예요: {name}")
+                c = found[name]
+                for key, value in fields.items():
+                    if (now := candidate_field(c, key)) == value:
+                        continue
+                    if now != was[name][key]:
+                        raise CandidateChanged(f"그사이 바뀌었어요: {name}의 {key}")
+                    if key.startswith("## "):
+                        c = dataclasses.replace(c, body=_with_section(c.body, key, value))
+                    elif key != "used":  # 판정은 기록과 함께 아래에서 바꾼다
+                        c = dataclasses.replace(c, **{key: value})
+                new.append(c)
+            for c in new:
+                old = found[c.name]
+                if c.body != old.body:
+                    # editor가 시켜서 고친 글이다. 읽은 표시를 고치지 않아, 직접 고친 글처럼 찾는 agent가 덮지 못한다
+                    path = self.workspace.candidate_path(source_id, c.name)
+                    text = _render_candidate(self._filled(source_id, c)[0], _kept_head(path))
+                    _write_text(path, text)
+                elif c != old:
+                    self._save_candidate(source_id, c, False)
+            marks = {name: fields["used"] for name, fields in to.items() if "used" in fields}
+            if marks:
+                self._mark_used(source_id, marks, by)
 
     def read_comments(self, source_id: str) -> list[dict[str, Any]]:
         """source와 그 candidate들의 comment와 바뀐 기록 전부, 시간 순.
@@ -1062,16 +1112,17 @@ class Runtime:
             _write_text(path, md)
         return _page_mark(md.encode())
 
-    def add_page(self, under: str | None = None) -> str:
-        """빈 page를 만든다. under를 주면 그 아래에 둔다. 이름은 "제목 없음"이고 있으면 뒤에 숫자가 붙는다."""
+    def add_page(self, under: str | None = None, name: str = "제목 없음", md: str = "") -> str:
+        """page를 만든다. under를 주면 그 아래에 둔다. 같은 이름이 있으면 뒤에 숫자가 붙는다."""
+        name = _page_title(name)
         with self._pages_locked():
             if under is not None:
                 self._check_page(under)
-            page = self._free_page(under, "제목 없음")
+            page = self._free_page(under, name)
             self._rekey_side(None, page)  # 지운 page가 있던 폴더에 들어가지 않는다
             path = self.workspace.page_path(page)
             path.parent.mkdir(parents=True, exist_ok=True)
-            _write_text(path, "")
+            _write_text(path, md)
         return page
 
     def rename_page(self, page: str, name: str | None = None, under: str | None = None) -> str:
@@ -1087,14 +1138,7 @@ class Runtime:
                     raise ValueError("page를 자기 아래로 옮길 수 없어요")
                 above = under
             if name is not None:
-                name = name.strip().removesuffix(
-                    ".md"
-                )  # "가.md"의 폴더와 "가"의 파일은 이름이 같아진다
-                if (
-                    len(name.encode()) > 200
-                ):  # 쓰는 동안 뒤에 붙는 글자(.part)까지 파일 이름에 들어가야 한다
-                    raise ValueError("page 이름이 너무 길어요")
-                last = file_name(name)
+                last = _page_title(name)
             new = f"{above}/{last}" if above else last
             if new == page:
                 return page
@@ -1123,10 +1167,19 @@ class Runtime:
             self._rekey_side(page, new)
         return new
 
-    def delete_page(self, page: str) -> str:
-        """page와 그 아래 page를 pages/.trash/로 옮긴다. 돌려주는 것을 restore_page에 주면 되돌린다."""
+    def delete_page(self, page: str, seen: str | None = None) -> str:
+        """page와 그 아래 page를 pages/.trash/로 옮긴다. 돌려주는 것을 restore_page에 주면 되돌린다.
+
+        seen을 주면 글이 그 표시 그대로이고 아래 page가 없을 때만 옮긴다. 아니면 PageChanged를 낸다.
+        """
         with self._pages_locked():
             path = self._check_page(page)
+            if seen is not None:
+                data = _bytes_or_none(path)
+                if _page_mark(data) != seen or any(
+                    p.startswith(f"{page}/") for p in self.list_pages()
+                ):
+                    raise PageChanged(None if data is None else data.decode(), _page_mark(data))
             gone = uuid.uuid4().hex
             folder = self.workspace.root / PAGES_DIR / TRASH_DIR / gone
             folder.mkdir(parents=True)
@@ -1707,8 +1760,8 @@ class Runtime:
     def see_memory(self, place: MemoryPlace, key: str, name: str) -> dict[str, Any]:
         """문서 하나를 화면에 보여 줄 것과 함께 읽는다. 에이전트가 읽은 것으로 치지 않는다.
 
-        version은 고칠 때 돌려줄 것이고, mine은 편집자의 글이다(`_parts`의 이름마다 하나. 칸의 글이 이것으로
-        시작하고, 그 뒤는 에이전트가 덧붙인 것이다). changes는 이 문서가 바뀐 기록이다(`memory_changes`).
+        version은 고칠 때 돌려줄 것이고, parts는 지키는 단위마다 지금의 글(`_parts`), mine은 그 가운데 편집자의
+        글이다(같은 이름으로 들어 있다. 칸의 글이 이것으로 시작하고, 그 뒤는 에이전트가 덧붙인 것이다). changes는 이 문서가 바뀐 기록이다(`memory_changes`).
         """
         path = self._spot(place, key) / f"{file_name(name)}.md"
         with _reading(path):
@@ -1792,12 +1845,16 @@ class Runtime:
         """편집자가 지운다. 에이전트는 이 이름을 다시 쓰지 못하고, 편집자가 다시 적거나 되돌리면 풀린다."""
         _remove(self._spot(place, key) / f"{file_name(name)}.md", was)
 
-    def undo_memory(self, place: MemoryPlace, key: str, name: str, change: str) -> None:
+    def undo_memory(
+        self, place: MemoryPlace, key: str, name: str, change: str, since: str | None = None
+    ) -> None:
         """바뀐 것 하나를 되돌린다(change는 기록의 id). 되돌린 것도 기록이라 다시 되돌릴 수 있다.
 
         그 뒤에 또 바뀌었으면 덮어쓰지 않고 MemoryChanged로 알린다. 이름을 고친 것이면 옛 이름으로 돌아간다.
+        since를 주면 그 기록부터 change까지를 한꺼번에 되돌린다(찾기 하나가 여러 번 고친 문서). 그 사이에
+        editor의 기록이 있으면 MemoryChanged로 알린다.
         """
-        _undo(self._spot(place, key) / f"{file_name(name)}.md", change)
+        _undo(self._spot(place, key) / f"{file_name(name)}.md", change, since)
 
     def see_about(self, streamer: str) -> dict[str, Any] | None:
         """streamer(스트리머 폴더의 이름)를 소개하는 글. text 말고는 `see_memory`와 같다. 글이 없으면 None."""
@@ -2911,6 +2968,38 @@ def _sections(text: str) -> dict[str, str]:
     return out
 
 
+def candidate_field(c: Candidate, key: str) -> Any:
+    """swap_candidates의 칸 하나의 값. 본문에 없는 칸이면 None."""
+    if not key.startswith("## "):
+        return getattr(c, key)
+    lines, at, end = _section_span(c.body, key)
+    return None if at is None else "\n".join(lines[at:end])
+
+
+def _section_span(body: str, head: str) -> tuple[list[str], int | None, int]:
+    """본문의 줄들과, head("## 칸 이름") 아래 글의 자리. 앞뒤의 빈 줄은 뺀다. 칸이 없으면 자리는 None이다."""
+    lines = body.split("\n")
+    at = next((i for i, x in enumerate(lines, 1) if x.strip() == head), None)
+    if at is None:
+        return lines, None, 0
+    end = next((i for i in range(at, len(lines)) if lines[i].startswith("## ")), len(lines))
+    while at < end and not lines[at].strip():
+        at += 1
+    while end > at and not lines[end - 1].strip():
+        end -= 1
+    return lines, at, end
+
+
+def _with_section(body: str, head: str, text: str) -> str:
+    """칸 하나의 글만 바꾼다. 다른 글은 한 글자도 바꾸지 않는다."""
+    lines, at, end = _section_span(body, head)
+    if at is None:
+        raise ValueError(f"없는 칸이에요: {head}")
+    if not text.strip() or any(x.startswith("## ") for x in text.split("\n")):
+        raise ValueError(f"'{head}' 칸은 비우지 말고 '## ' 줄 없이 써 주세요")
+    return "\n".join([*lines[:at], *text.split("\n"), *lines[end:]])
+
+
 def _with_doubt(body: str, why: str | None) -> str:
     """본문의 "망설인 까닭:" 줄을 지우고, why가 있으면 "왜 재미있나" 칸의 끝에 새로 적는다. 그 칸이 없으면 본문 끝에 적는다."""
     lines = re.sub(r"\s*망설인 까닭:[^\n]*", "", body).split("\n")
@@ -3126,7 +3215,13 @@ def _reading(path: Path) -> Generator[None]:
 
 
 def _shown(path: Path, log: list[dict[str, Any]]) -> dict[str, Any]:
-    return {"version": _sha(log[-1]["text"]), "mine": _mine(log), "changes": _changes(path, log)}
+    text = log[-1]["text"]
+    return {
+        "version": _sha(text),
+        "parts": _parts(path, text),
+        "mine": _mine(log),
+        "changes": _changes(path, log),
+    }
 
 
 def _changes(path: Path, log: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -3155,7 +3250,7 @@ def _remove(path: Path, was: str) -> None:
             path.unlink()
 
 
-def _undo(path: Path, change: str) -> None:
+def _undo(path: Path, change: str, since: str | None = None) -> None:
     if not path.parent.is_dir():
         raise ValueError(f"없는 문서예요: {path.stem}")
     with _locked(path.parent):
@@ -3184,8 +3279,16 @@ def _undo(path: Path, change: str) -> None:
             with _recorded(path, None, "editor", {}, undo=change, to=old.stem):
                 path.unlink()
             return
-        text: str | None = log[-2]["text"] if len(log) > 1 else None
-        with _recorded(path, text, "editor", _mine(log[:-1]), undo=change):
+        at = len(log) - 1
+        if since is not None:
+            at = next((i for i, e in enumerate(log) if e["id"] == since), -1)
+            if at < 0:
+                raise ValueError("없는 기록이에요")
+            # editor의 글을 넘어서는 한꺼번에 되돌리지 않는다
+            if any(e["by"] == "editor" for e in log[at:]):
+                raise MemoryChanged
+        text: str | None = log[at - 1]["text"] if at else None
+        with _recorded(path, text, "editor", _mine(log[:at]), undo=change):
             if text is None:
                 path.unlink()
             else:
@@ -3247,6 +3350,14 @@ _PAGE_NUMBER = re.compile(
 
 def _bytes_or_none(path: Path) -> bytes | None:
     return path.read_bytes() if path.is_file() else None
+
+
+def _page_title(name: str) -> str:
+    """사람이 지은 page 이름을 파일 이름으로."""
+    name = name.strip().removesuffix(".md")  # "가.md"의 폴더와 "가"의 파일은 이름이 같아진다
+    if len(name.encode()) > 200:  # 쓰는 동안 뒤에 붙는 글자(.part)까지 파일 이름에 들어가야 한다
+        raise ValueError("page 이름이 너무 길어요")
+    return file_name(name)
 
 
 def _page_mark(data: bytes | None) -> str:
