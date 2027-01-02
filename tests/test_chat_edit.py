@@ -321,7 +321,7 @@ def test_edit_and_undo_from_the_web(port: int, fake: Fake, ws: tuple[Runtime, st
 
 
 def test_chat_on_a_page(port: int, fake: Fake, ws: tuple[Runtime, str]) -> None:
-    rt, sid = ws
+    rt, _ = ws
     rt.add_page(None, "영상 @하나")
     fake.answer(
         {"call": ["add_to_page", {"page": "영상 @하나", "md": "- #1.3"}]}, {"say": ["됐어요"]}
@@ -332,11 +332,11 @@ def test_chat_on_a_page(port: int, fake: Fake, ws: tuple[Runtime, str]) -> None:
     change = ended(port, got["id"])["messages"][-1]["changes"][0]
     assert change["page"] == "영상 @하나" and rt.read_page("영상 @하나")[0] == "- #1.3"
     assert "<지금 보는 곳>\npage 영상 ＠하나\n" in fake.seen()["prompt"]
-    assert call(port, "GET", f"/api/chats?source={sid}")[1]["chats"] == []
+    assert [c["page"] for c in call(port, "GET", "/api/chats")[1]["chats"]] == ["영상 @하나"]
 
     post(port, "/api/page/rename", page="영상 @하나", name="둘")  # 대화가 page를 따라간다
-    _, listed = call(port, "GET", "/api/chats?page=%EB%91%98")
-    assert [c["id"] for c in listed["chats"]] == [got["id"]]
+    _, listed = call(port, "GET", "/api/chats")
+    assert [(c["id"], c["page"]) for c in listed["chats"]] == [(got["id"], "둘")]
     assert post(port, "/api/chat/undo", id=got["id"], change=change["id"])[0] == 200
     assert rt.read_page("둘")[0] == ""
 

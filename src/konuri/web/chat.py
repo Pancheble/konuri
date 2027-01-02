@@ -7,6 +7,7 @@ editor가 말을 보냈을 때만 띄운다. 방송의 글이 작업 폴더 밖�
 
 import contextlib
 import json
+import os
 import re
 import subprocess
 import tempfile
@@ -15,9 +16,10 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import IO, Any, cast
 
-from konuri.contract.workspace import CHATS_DIR
+from konuri.contract.workspace import CHATS_DIR, TRASH_DIR
 from konuri.mcp.chat import GUIDE
 from konuri.runtime import CandidateChanged, Runtime
 from konuri.runtime.changes import Changes
@@ -87,26 +89,111 @@ class Chats:
         self._version = self._start = time.time_ns() // 1_000_000
         self._versions: dict[str, int] = {}
 
-    def listing(self, q: dict[str, Any]) -> dict[str, Any]:
-        """이 source나 page에서 한 대화(최근 것부터)와 고를 수 있는 model, effort."""
-        kind, here = _place(q)
+    def listing(self) -> dict[str, Any]:
+        """모든 대화(최근 것부터)와 폴더, 고를 수 있는 model, effort. 어디서 한 것인지 가르고 찾는 것은 화면이 한다."""
         # ponytail: 부를 때마다 다 읽는다. 대화가 수천 개가 되면 목록을 따로 둔다.
         found: list[dict[str, Any]] = []
         for path in self.folder.glob("*.json"):
             with contextlib.suppress(ValueError, KeyError, OSError):  # 깨진 파일 하나가 막지 않게
                 chat = self._load(path.stem)
-                if chat.get(kind) == here:
-                    last = chat["messages"][-1]
-                    found.append(
-                        {
-                            "id": chat["id"],
-                            "name": chat["name"],
-                            "at": last["at"],
-                            "running": last.get("state") == "running",
-                        }
-                    )
+                last = chat["messages"][-1]
+                found.append(
+                    {
+                        **{k: chat[k] for k in ("id", "name", "source", "page") if k in chat},
+                        "at": last["at"],
+                        "running": last.get("state") == "running",
+                        "pinned": chat.get("pinned", False),
+                        "folder": chat.get("folder"),
+                    }
+                )
         found.sort(key=lambda c: c["at"], reverse=True)
-        return {"chats": found, "models": MODELS, "efforts": EFFORTS, "first": FIRST}
+        return {
+            "chats": found,
+            "folders": self._folders(),
+            "models": MODELS,
+            "efforts": EFFORTS,
+            "first": FIRST,
+        }
+
+    # 정리
+
+    def edit(self, q: dict[str, Any]) -> dict[str, Any]:
+        """대화 하나의 name, pinned, folder를 바꾼다. 보낸 것만 바뀐다."""
+        with self._changed:
+            chat = self._load(q["id"])  # 답이 나오는 중이면 그 답이 쥔 것이라 같이 저장된다
+            new: dict[str, Any] = {}
+            if "name" in q:
+                new["name"] = " ".join(_text(q["name"], "이름").split())[:40]
+            if "pinned" in q:
+                if not isinstance(q["pinned"], bool):
+                    raise ValueError("pinned는 참이나 거짓이에요")
+                new["pinned"] = q["pinned"]
+            if "folder" in q:
+                if q["folder"] is not None and q["folder"] not in [
+                    f["id"] for f in self._folders()
+                ]:
+                    raise ValueError("없는 폴더예요")
+                new["folder"] = q["folder"]
+            chat.update(new)
+            write_json(self._runtime.workspace.chat_path(chat["id"]), chat)
+            self._touch(chat["id"])
+            return {"id": chat["id"]}
+
+    def delete(self, chat_id: str) -> dict[str, Any]:
+        """대화와 바꾼 기록을 chats/.trash/로 옮긴다. restore로 되돌린다."""
+        with self._changed:
+            path = self._runtime.workspace.chat_path(chat_id)
+            self._load(chat_id)
+            lock = None if chat_id in self._runs else hold(path.with_suffix(".lock"))
+            if lock is None:
+                raise Refused("busy", "답이 다 나온 뒤에 지울 수 있어요")
+            with lock:
+                self._move(chat_id, self.folder, self.folder / TRASH_DIR)
+        return {"id": chat_id}
+
+    def restore(self, chat_id: str) -> dict[str, Any]:
+        with self._changed:
+            path = self._runtime.workspace.chat_path(chat_id)
+            if not (self.folder / TRASH_DIR / path.name).exists():
+                raise ValueError("되돌릴 대화가 없어요")
+            self._move(chat_id, self.folder / TRASH_DIR, self.folder)
+        return {"id": chat_id}
+
+    def _move(self, chat_id: str, was: Path, to: Path) -> None:
+        to.mkdir(parents=True, exist_ok=True)
+        workspace = self._runtime.workspace
+        # 대화 파일을 마지막에 옮긴다. 도중에 멈춰도 목록에 있는 대화의 바꾼 기록이 없어지지 않는다
+        for path in (workspace.changes_path(chat_id), workspace.chat_path(chat_id)):
+            if (was / path.name).exists():
+                os.replace(was / path.name, to / path.name)
+
+    def save_folders(self, q: dict[str, Any]) -> dict[str, Any]:
+        """폴더의 목록을 통째로 바꾼다(만들기, 이름, 차례, 지우기). id가 없는 것은 새 폴더다.
+
+        지운 폴더의 대화는 폴더 밖의 것으로 보인다.
+        """
+        # ponytail: 통째로 덮는다. 두 창에서 같이 고치면 나중 것이 남는다
+        given = cast(list[dict[str, Any]], q["folders"])
+        if type(given) is not list or len(given) > 100:
+            raise ValueError("폴더를 읽을 수 없어요")
+        with self._changed:
+            known = {f["id"] for f in self._folders()}
+            folders = [
+                {
+                    "id": f["id"] if f.get("id") in known else uuid.uuid4().hex,
+                    "name": " ".join(_text(f.get("name"), "폴더 이름").split())[:40],
+                }
+                for f in given
+            ]
+            write_json(self._runtime.workspace.chat_folders_path(), {"folders": folders})
+        return {"folders": folders}
+
+    def _folders(self) -> list[dict[str, str]]:
+        try:
+            text = self._runtime.workspace.chat_folders_path().read_text(encoding="utf-8")
+            return [{"id": f["id"], "name": f["name"]} for f in json.loads(text)["folders"]]
+        except (OSError, ValueError, KeyError, TypeError):
+            return []
 
     def read(self, chat_id: str, seen: str = "") -> dict[str, Any]:
         """대화 하나. 답이 나오는 중이고 seen이 지금 판이면 달라질 때까지(길어도 WAIT) 기다린다."""
