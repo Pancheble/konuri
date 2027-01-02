@@ -54,6 +54,7 @@ def saved(page: Page, rt: Runtime, name: str, md: str) -> None:
 
 def new(page: Page, name: str) -> None:
     page.click("#addpage")
+    page.click(".mn:popover-open .mi", "새 page")
     page.wait("document.activeElement.id === 'pagename'")
     put(page, name)
     press(page, "Enter")  # 이름을 적고 Enter를 누르면 글로 간다
@@ -296,6 +297,7 @@ def test_typing_before_the_page_is_read(two: tuple[Runtime, str], page: Page) ->
     rt, _ = two
     slow(page)
     page.click("#addpage")
+    page.click(".mn:popover-open .mi", "새 page")
     page.wait("document.activeElement.id === 'pagename'")
     put(page, "글")
     press(page, "Enter")
@@ -363,6 +365,7 @@ def test_start_from_a_template_copy_and_find_it_from_the_candidate(
 ) -> None:
     rt, sid = two
     page.click("#addpage")
+    page.click(".mn:popover-open .mi", "새 page")
     page.has("#start", "시작하기")
     page.click("#lines .bl")
     put(page, "그냥")  # 쓰기 시작하면 사라진다

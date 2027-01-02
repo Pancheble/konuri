@@ -118,6 +118,7 @@ def test_demo_views_and_sends_to_install(url: str, tmp_path: Path) -> None:
         page.has("#json", '"start"')
 
         page.click("#add")
+        page.click(".mn:popover-open .mi", "source 넣기")
         page.has("#demoask", "찾기는 내 컴퓨터에서 해요")
         page.click("#demoask a", "설치 방법")
         page.wait("location.pathname === '/konuri/' && location.hash === '#install'")

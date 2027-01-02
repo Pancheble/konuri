@@ -53,7 +53,7 @@
   #list h2 { display: flex; align-items: center; justify-content: space-between; height: 32px; margin: 12px 0 0; padding-left: 8px; color: var(--dim); font-size: 12px; font-weight: 600; }
   #list p { margin: 4px 8px; color: var(--dim); font-size: 12px; }
   #list h2 .ic, .pi .ic { opacity: 0; }
-  #side:hover h2 .ic, .pi:hover .ic, .pi .ic:has(+ :popover-open), #list .ic:focus-visible { opacity: 1; }
+  #side:hover h2 .ic, .pi:hover .ic, #list .ic:has(+ :popover-open), #list .ic:focus-visible { opacity: 1; }
   @media (hover: none) { #list .ic { opacity: 1; } }
   .si { display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 0 8px; border-radius: 8px; text-align: left; }
   .si:hover { background: var(--hover); }
@@ -63,14 +63,24 @@
   .si small { flex: none; color: var(--dim); font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; }
   .si[aria-current], .si:has([aria-current]) { background: var(--line); font-weight: 600; }
   .si[aria-current] svg, .si [aria-current] svg { color: var(--blue); }
-  /* page의 줄. 접는 화살표는 이름 바로 옆에 있다 */
-  .pi { gap: 4px; padding: 0 0 0 calc(8px + var(--d) * 24px); cursor: pointer; }
-  .pi .nm { flex: 0 1 auto; display: flex; align-items: center; gap: 8px; min-width: 0; align-self: stretch; }
+  /* source, page, 폴더의 줄. 접는 화살표는 이름 바로 옆에 있다 */
+  .pi { position: relative; gap: 4px; padding: 0 0 0 calc(8px + var(--d, 0) * 24px); cursor: pointer; }
+  .pi .nm { flex: 0 1 auto; display: flex; align-items: center; gap: 8px; min-width: 0; align-self: stretch; text-align: left; }
   .pi .ch { flex: none; display: flex; align-items: center; justify-content: center; width: 24px; align-self: stretch; }
   .pi .ch svg { transition: transform .15s; }
-  .pi .ch[aria-expanded="true"] svg { transform: rotate(90deg); }
+  .pi .ch[aria-expanded="true"] svg, .pi [aria-expanded="true"] > .ch svg { transform: rotate(90deg); }
+  .pi .nm > .ch { margin-left: -4px; }
   .pi .ic { margin-left: auto; }
-  .pi .mn { font-weight: 400; }
+  #list .mn { color: var(--ink); font-size: 14px; font-weight: 400; }
+  .so .nm { flex: 1; padding-right: 8px; }
+  .so .ic { position: absolute; right: 0; }
+  .so:hover small, .so:has(> .ic:focus-visible, > :popover-open) small { visibility: hidden; }
+  #list .none { margin: 0; padding: 4px 8px 8px 32px; border-radius: 8px; }
+  /* 끄는 줄과 놓일 자리: 줄 사이면 파란 선, 안이면 파란 테두리 */
+  .lift { opacity: .4; }
+  .over { background: var(--hover); box-shadow: inset 0 0 0 2px var(--blue); }
+  .bef::before, .aft::before { content: ""; position: absolute; left: calc(8px + var(--d, 0) * 24px); right: 8px; top: -1px; z-index: 1; height: 2px; border-radius: 1px; background: var(--blue); }
+  .aft::before { top: auto; bottom: -1px; }
   #unfold { width: 0; margin-right: -4px; opacity: 0; visibility: hidden; overflow: hidden; transition: width .2s ease, opacity .2s ease; }
   .noside #unfold { width: 32px; margin-right: 0; opacity: 1; visibility: visible; }
   #shade { display: none; position: absolute; inset: 0; z-index: 2; background: rgba(0, 0, 0, .25); transition: opacity .2s ease, visibility 0s; }
@@ -409,6 +419,10 @@
     .noside #shade { opacity: 0; visibility: hidden; transition-delay: 0s, .2s; }
     #list .ic { opacity: 1; }
     .pi .ch { width: 44px; }
+    .pi .nm > .ch { width: 24px; }
+    .so .ic { position: static; }
+    .so .nm { padding-right: 0; }
+    .so small { visibility: visible !important; }
     #toast { bottom: 84px; }
     #kids a, #toast .link, #start button { min-height: 44px; }
     #paper > article { padding: 8px 16px 100px; }
@@ -458,7 +472,7 @@
 <body>
 <nav id="side" aria-label="source와 page">
   <div class="hd"><label class="seek"><input id="seek" type="search" placeholder="검색" aria-label="source와 page 검색" autocomplete="off" spellcheck="false"></label><button class="ic" id="shut" aria-label="목록 접기" title="목록 접기 (⌘\)"></button></div>
-  <div id="list"><h2>source<button class="ic" id="add" aria-label="source 넣기" title="source 넣기"></button></h2><div id="sources"></div><h2>page<button class="ic" id="addpage" aria-label="page 만들기" title="page 만들기"></button></h2><div id="pages"></div></div>
+  <div id="list"><h2>source<button class="ic" id="add" aria-label="source 더하기" title="source 더하기"></button></h2><div id="sources"></div><h2>page<button class="ic" id="addpage" aria-label="page 더하기" title="page 더하기"></button></h2><div id="pages"></div></div>
 </nav>
 <div id="shade"></div>
 <div id="mid">
@@ -565,6 +579,7 @@ const ICONS = {
   down: '<path d="m6 9 6 6 6-6"/>',
   side: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/>',
   search: '<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>',
+  folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
   video: '<path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/>',
   plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
   x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
@@ -1071,20 +1086,34 @@ function stepOf(f) {  // 찾는 중이면 어디까지 갔는지
 function paintSide() {
   paper.paintList();
   const word = $("seek").value.trim().toLowerCase();
-  const list = sources.filter((s) => `#${s.number} ${titleOf(s)} ${s.streamer ?? ""}`.toLowerCase().includes(word)).map((s) => {
-    let b = rows.get(s.id);
-    if (!b) rows.set(s.id, b = el("button", { className: "si" }, icon("video"), el("span", { className: "cut" }), el("small")));
-    b.onclick = () => goSource(s);
+  if (shelf.busy()) return;
+  const row = (s, d) => {
+    let box = rows.get(s.id);
+    if (!box) {
+      const open = el("button", { className: "nm" }, icon("video"), el("span", { className: "cut" }), el("small"));
+      rows.set(s.id, box = shelf.row("source", s.id, open, (menu) => menu.append(...shelf.moves(menu, "source", s.id))));
+      box.classList.add("so");
+    }
+    const b = box.firstChild;
+    box.onclick = (e) => { if (e.target === box || b.contains(e.target)) goSource(s); };
+    box.style.setProperty("--d", d);
+    box.draggable = !word;
     const [, name, more] = b.children, title = titleOf(s), step = stepOf(s.find) || (s.number != null ? `#${s.number}` : "");
     if (name.textContent !== title) name.textContent = title;
     if (more.textContent !== step) more.textContent = step;
+    b.nextSibling.setAttribute("aria-label", `${title} 메뉴`);
     b.title = [title, s.streamer !== title && s.streamer, step].filter(Boolean).join(" · ");
     if (s.id === src?.id && $("new").hidden && !doc) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current");
-    return b;
-  });
-  const box = $("sources");
+    return [box];
+  };
+  const list = word ? sources.filter((s) => `#${s.number} ${titleOf(s)} ${s.streamer ?? ""}`.toLowerCase().includes(word)).flatMap((s) => row(s, 0))
+    : shelf.groups("source", sources, (s) => s.id, row);
+  const box = $("sources"), had = document.activeElement;
   if (!list.length) return box.replaceChildren(...(word ? [el("p", {}, "없어요")] : []));
-  if (list.length !== box.children.length || list.some((b, i) => b !== box.children[i])) box.replaceChildren(...list);
+  if (list.length !== box.children.length || list.some((b, i) => b !== box.children[i])) {
+    box.replaceChildren(...list);
+    if (box.contains(had)) had.focus({ preventScroll: true });
+  }
 }
 $("seek").oninput = paintSide;
 function goSource(s) {
@@ -1109,7 +1138,6 @@ const sideOpen = () => !document.body.classList.contains("noside");
 narrow.onchange = () => side(!narrow.matches, false);
 $("shut").onclick = $("shade").onclick = () => side(false);
 $("unfold").onclick = () => side(true);
-$("add").onclick = () => openNew();
 addEventListener("keydown", (e) => {
   if ((e.metaKey || e.ctrlKey) && (e.key === "\\" || e.code === "Backslash")) { e.preventDefault(); side(!sideOpen()); }
   else if (e.key === "Escape" && narrow.matches && sideOpen() && !$("seek").value) side(false);
@@ -1714,12 +1742,229 @@ function toast(text, label, act) {  // 아래에 잠깐 뜨는 글과 단추 하
   toast.timer = setTimeout(close, 10000);
 }
 
+// 사이드바의 폴더와 순서. source와 page가 같이 쓴다. 화면의 정리라 raw와 page 파일에 넣지 않는다(작업 폴더의 side_folders.json)
+
+const shelf = (() => {
+  const SHUT = "konuri.shut", shut = new Set(JSON.parse(store(SHUT) ?? "[]"));  // 접은 폴더
+  const none = { folders: [], folder: {}, order: [] }, rows = new Map();
+  let side = { source: none, page: none }, turn = 0, job = Promise.resolve();
+  let naming = null, box = null, drag = null, spot = null;
+  const upOf = (page) => page.slice(0, Math.max(0, page.lastIndexOf("/")));
+  const searching = () => !!$("seek").value.trim();
+  const queue = (work) => job = job.then(work).catch(paper.fail);  // 빠르게 눌러도 앞의 것이 끝난 순서에서 옮긴다
+  const item = (menu, text, act) => el("button", { className: "mi", onclick: () => { menu.hidePopover(); act(); } }, el("span", {}, text));
+
+  async function load() {
+    const mine = ++turn;
+    try { const got = JSON.parse(await get("/api/side")); if (mine === turn) side = got; } catch { return; }  // 못 읽으면 보던 것을 둔다
+    paintSide();
+  }
+  async function save(path, body) {
+    const got = JSON.parse(await post(path, body));
+    turn++;
+    side = got;
+    paintSide();
+  }
+  const folderOf = (kind, key) => { const f = side[kind].folder[key]; return side[kind].folders.some((x) => x.id === f) && !(kind === "page" && upOf(key)) ? f : null; };
+  function sort(kind, list, id = (x) => x) {  // 순서를 정한 적이 없는 것은 source면 위(막 넣은 것), page면 아래
+    const at = new Map(side[kind].order.map((k, i) => [k, i])), rest = kind === "source" ? -1 : 1e9;
+    return [...list].sort((a, b) => (at.get(id(a)) ?? rest) - (at.get(id(b)) ?? rest));
+  }
+  function near(kind, folder, up) {  // 같은 자리에 있는 것들
+    const all = sort(kind, kind === "source" ? sources.map((s) => s.id) : paper.all());
+    return all.filter((k) => folderOf(kind, k) === folder && (kind === "source" || upOf(k) === up));
+  }
+  function slip(list, key, ref, after) {  // key를 ref의 앞이나 뒤로. ref가 없으면 맨 끝
+    const rest = list.filter((k) => k !== key), i = rest.indexOf(ref);
+    rest.splice(i < 0 ? rest.length : i + (after ? 1 : 0), 0, key);
+    return rest;
+  }
+  const saveFolders = (kind, folders) => save("/api/side/folders", { kind, folders });
+  async function put(kind, key, { folder = null, up = "" }, ref, after) {
+    if (kind === "page" && upOf(key) !== up) key = await paper.move(key, up);
+    if (folder && shut.delete(folder)) store(SHUT, JSON.stringify([...shut]));
+    if (up) paper.fold(up, false);
+    await save("/api/side/put", { kind, id: key, folder, order: slip(near(kind, folder, up), key, ref, after) });
+    if (document.activeElement === document.body) [...$(kind + "s").children].find((r) => r.key === key)?.querySelector(".nm")?.focus({ preventScroll: true });
+  }
+  const putFolder = (kind, id, ref, after) => saveFolders(kind, slip(side[kind].folders.map((f) => f.id), id, ref, after).map((k) => side[kind].folders.find((f) => f.id === k)));
+  const place = (...at) => queue(() => put(...at));
+  const peers = (kind, key, folder) => folder ? side[kind].folders.map((f) => f.id) : near(kind, folderOf(kind, key), upOf(key));
+  const step = (kind, key, folder, d) => queue(async () => {
+    const list = peers(kind, key, folder), ref = list[list.indexOf(key) + d];
+    if (!ref) return;
+    await (folder ? putFolder(kind, key, ref, d > 0) : put(kind, key, { folder: folderOf(kind, key), up: upOf(key) }, ref, d > 0));
+    $("told").textContent = d > 0 ? "아래로 옮겼어요" : "위로 옮겼어요";
+  });
+
+  const create = (kind, then) => queue(async () => {
+    $("seek").value = "";
+    await saveFolders(kind, [...side[kind].folders, { name: "새 폴더" }]);
+    const { id } = side[kind].folders.at(-1);
+    if (then) await then(id);
+    if (sideOpen()) rename(kind, id);
+  });
+  function rename(kind, id) {  // 줄 자리에서 바로 적는다. Enter나 밖을 누르면 저장, Esc는 그만둔다
+    const was = side[kind].folders.find((f) => f.id === id).name;
+    const input = el("input", { className: "in", value: was, maxLength: 40, "aria-label": "폴더 이름" });
+    const done = (keep) => {
+      if (naming !== id) return;
+      naming = null;
+      input.onblur = null;
+      paintSide();
+      const name = input.value.trim();
+      if (keep && name && name !== was) queue(() => saveFolders(kind, side[kind].folders.map((f) => f.id === id ? { ...f, name } : f)));
+    };
+    input.onblur = () => done(true);
+    input.onkeydown = (e) => { if (e.isComposing) return; if (e.key === "Enter") done(true); if (e.key === "Escape") { e.stopPropagation(); done(false); } };
+    box = el("div", {}, input);
+    naming = id;
+    paintSide();
+    input.focus();
+    input.select();
+  }
+
+  // 줄 하나: 여는 단추, 더 있는 것(page의 화살표), ⋯. 오른쪽 클릭도 같은 메뉴를 연다
+  function row(kind, key, open, fill, ...more) {
+    const dots = el("button", { className: "ic" }, icon("more")), menu = menuOn(dots, fill, 176);
+    const r = el("div", { className: "si pi", kind, key }, open, ...more, dots, menu);
+    r.oncontextmenu = (e) => {
+      if (e.target.closest(".mn")) return;
+      e.preventDefault();
+      if (!menu.matches(":popover-open")) menu.showPopover();
+      // 맥에서는 단추를 누른 채로 여기 온다. 떼는 순간 바깥을 누른 것으로 보고 닫히므로 다시 연다
+      if (e.buttons & 2) addEventListener("pointerup", () => setTimeout(() => { if (!menu.matches(":popover-open")) menu.showPopover(); }), { once: true });
+    };
+    return r;
+  }
+  function folderRow(kind, f) {
+    let r = rows.get(f.id);
+    if (!r) {
+      const open = el("button", { className: "nm" }, icon("folder"), el("span", { className: "cut" }), el("span", { className: "ch" }, icon("right")));
+      rows.set(f.id, r = row(kind, f.id, open, (menu) => menu.append(item(menu, "이름 바꾸기", () => rename(kind, f.id)), ...steps(menu, kind, f.id, true),
+        el("hr"), item(menu, "지우기", () => queue(() => saveFolders(kind, side[kind].folders.filter((x) => x.id !== f.id)))))));
+      r.folder = r.draggable = true;
+      r.hint = el("p", { className: "none", key: f.id }, "비어 있어요. 끌어다 놓으면 들어가요");
+      r.onclick = (e) => {
+        if (e.target !== r && !open.contains(e.target)) return;
+        if (!shut.delete(f.id)) shut.add(f.id);
+        store(SHUT, JSON.stringify([...shut]));
+        paintSide();
+      };
+    }
+    const [open, dots] = r.children;
+    open.children[1].textContent = open.title = f.name;
+    open.setAttribute("aria-expanded", !shut.has(f.id));
+    dots.setAttribute("aria-label", `${f.name} 폴더 메뉴`);
+    return r;
+  }
+  function groups(kind, list, id, draw) {  // 폴더와 그 안의 것, 그다음 폴더 밖의 것. draw(것, 깊이)는 줄들
+    const all = sort(kind, list, id), into = (f) => all.filter((x) => folderOf(kind, id(x)) === f);
+    return [...side[kind].folders.flatMap((f) => {
+      const r = folderRow(kind, f), mine = into(f.id);
+      return [naming === f.id ? box : r, ...(shut.has(f.id) ? [] : mine.length ? mine.flatMap((x) => draw(x, 1)) : [r.hint])];
+    }), ...into(null).flatMap((x) => draw(x, 0))];
+  }
+
+  // 메뉴의 옮기기. 끌기로 하는 일을 다 할 수 있다
+
+  function beside(menu, text, fill) {  // 옆으로 열리는 메뉴
+    const wide = 240, button = el("button", { className: "mi" }, el("span", {}, text), el("span", { className: "now" }, icon("right"))), sub = menuOn(button, fill, wide);
+    const under = sub.onbeforetoggle;
+    sub.onbeforetoggle = (e) => {
+      under(e);
+      if (e.newState !== "open") return;
+      const at = menu.getBoundingClientRect(), r = button.getBoundingClientRect(), low = r.top > innerHeight / 2;
+      const left = at.right + wide + 12 <= innerWidth ? at.right + 4 : at.left - wide - 4 >= 8 ? at.left - wide - 4 : innerWidth - wide - 8;
+      Object.assign(sub.style, { left: left + "px", top: low ? "auto" : r.top - 4 + "px", bottom: low ? innerHeight - r.bottom - 4 + "px" : "auto", maxHeight: (low ? r.bottom : innerHeight - r.top) - 8 + "px" });
+    };
+    return [button, sub];
+  }
+  function steps(menu, kind, key, folder) {
+    const list = searching() ? [] : peers(kind, key, folder), i = list.indexOf(key);
+    return [...(i > 0 ? [item(menu, "위로", () => step(kind, key, folder, -1))] : []),
+      ...(i >= 0 && i < list.length - 1 ? [item(menu, "아래로", () => step(kind, key, folder, 1))] : [])];
+  }
+  function moves(menu, kind, key) {
+    const now = folderOf(kind, key), up = kind === "page" ? upOf(key) : "";
+    const tops = kind === "page" ? paper.all().filter((p) => p !== up && !`${p}/`.startsWith(key + "/")) : [];
+    return [...beside(menu, "폴더로 옮기기", (sub) => sub.append(
+      ...side[kind].folders.filter((f) => f.id !== now).map((f) => item(menu, f.name, () => place(kind, key, { folder: f.id }))),
+      ...(now ? [item(menu, "폴더 밖으로", () => place(kind, key, {}))] : []),
+      item(menu, "새 폴더", () => create(kind, (folder) => put(kind, key, { folder }))))),
+    ...(tops.length || up ? beside(menu, "page 아래로 옮기기", (sub) => {
+      if (up) sub.append(item(menu, "page 밖으로", () => place(kind, key, {})));
+      choices(sub, tops.map((p) => ({ label: paper.nameOf(p), sub: upOf(p).split("/").join(" / "), pick: () => { menu.hidePopover(); place(kind, key, { up: p }); } })), { find: true });
+    }) : []), ...steps(menu, kind, key, false)];
+  }
+
+  // 끌어서 옮기기. 브라우저의 것을 쓴다
+
+  const unmark = () => { for (const r of $("list").querySelectorAll(".bef, .aft, .over")) r.classList.remove("bef", "aft", "over"); };
+  function dropAt(e) {  // 놓일 자리: 줄의 앞(bef)이나 뒤(aft), 안(over)
+    const { kind, key, folder } = drag, on = e.target, part = on.closest("#sources, #pages") ?? on.closest("h2")?.nextElementSibling ?? $("pages");
+    if (part.id !== kind + "s") return null;
+    const hint = on.closest(".none"), r = on.closest(".si");
+    if (hint) return folder ? null : { el: hint, mark: "over", to: { folder: hint.key } };
+    if (!r) return folder ? null : { el: part.lastElementChild, mark: "aft", to: {} };
+    if (r === drag) return null;
+    const b = r.getBoundingClientRect(), y = (e.clientY - b.top) / b.height, half = y < .5 ? "bef" : "aft";
+    if (folder) return r.folder ? { el: r, mark: half, ref: r.key } : null;
+    if (r.folder) return { el: r, mark: "over", to: { folder: r.key } };
+    if (kind === "page" && `${r.key}/`.startsWith(key + "/")) return null;  // 자기 아래로는 못 넣는다
+    if (kind === "page" && y > .3 && (y < .7 || r.spread)) return { el: r, mark: "over", to: { up: r.key } };
+    return { el: r, mark: half, to: { folder: folderOf(kind, r.key), up: upOf(r.key) }, ref: r.key };
+  }
+  $("list").addEventListener("dragstart", (e) => {
+    if (!e.target.key) return;
+    if (e.target.querySelector(":popover-open")) return e.preventDefault();
+    drag = e.target;
+    e.dataTransfer.setData("application/x-konuri", "");  // 글 칸에 떨어뜨려도 아무것도 안 들어간다
+    e.dataTransfer.effectAllowed = "move";
+    setTimeout(() => drag?.classList.add("lift"));
+  });
+  for (const kind of ["dragenter", "dragover"]) $("list").addEventListener(kind, (e) => {
+    if (!drag) return;
+    unmark();
+    spot = e.target.closest ? dropAt(e) : null;
+    if (!spot) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    spot.el.classList.add(spot.mark);
+  });
+  $("list").addEventListener("dragleave", (e) => { if (drag && !$("list").contains(e.relatedTarget)) { unmark(); spot = null; } });
+  $("list").addEventListener("drop", (e) => {
+    if (!drag || !spot) return;
+    e.preventDefault();
+    const { kind, key, folder } = drag, { to, ref, mark } = spot;
+    if (folder) queue(() => putFolder(kind, key, ref, mark === "aft")); else place(kind, key, to, ref, mark === "aft");
+  });
+  $("list").addEventListener("dragend", () => {
+    drag?.classList.remove("lift");
+    drag = spot = null;
+    unmark();
+    paintSide();
+  });
+  $("list").addEventListener("keydown", (e) => {
+    const d = { ArrowUp: -1, ArrowDown: 1 }[e.key], r = e.target.closest(".si");
+    if (!d || !e.altKey || !r || searching() || e.target.closest("input, .mn")) return;
+    e.preventDefault();
+    step(r.kind, r.key, r.folder, d);
+  });
+  for (const [id, kind, text, act] of [["add", "source", "source 넣기", () => openNew()], ["addpage", "page", "새 page", () => paper.add()]])
+    $(id).after(menuOn($(id), (menu) => menu.append(item(menu, text, act), item(menu, "새 폴더", () => create(kind))), 176));
+
+  return { load, sort, groups, row, moves, item, upOf,
+    busy: () => !!drag || !!naming && box.isConnected,  // 끄는 중이거나 이름을 적는 중에는 줄을 바꾸지 않는다
+    sig: () => [side.page, [...shut], naming] };
+})();
+
 const paper = (() => {
   const UNNAMED = /^제목 없음( \d+)?$/, ITEM = /^(\s*)(?:([-*+])|(\d{1,9})([.)]))( \[[ xX]\])?\s+/;
   const nameOf = (page) => page.split("/").pop();
   const hashOf = (page) => "#/" + page.split("/").map(encodeURIComponent).join("/");
   const under = (page, top) => page === top || page.startsWith(top + "/");
-  const upOf = (page) => page.split("/").slice(0, -1).join("/");
+  const { upOf } = shelf;
 
   let pages = [];           // 자리 전부. 위 page 바로 뒤에 아래 page가 온다
   const docs = new Map();   // 열어 본 page: {page, text(지금 글. 아직 못 읽었으면 null), saved, v, clash, note, past, next}
@@ -2034,7 +2279,7 @@ const paper = (() => {
   $("pagename").onblur = () => { if (doc && $("pagename").value.trim()) rename(doc.page, $("pagename").value); else if (doc) paint(); };
 
   async function loadList() {
-    try { pages = JSON.parse(await get("/api/pages")); } catch { return; }  // 못 읽으면 보던 것을 둔다
+    try { [pages] = await Promise.all([get("/api/pages").then(JSON.parse), shelf.load()]); } catch { return; }  // 못 읽으면 보던 것을 둔다
     paintList();
     if (doc) paint();
   }
@@ -2060,16 +2305,19 @@ const paper = (() => {
   async function rename(page, typed) {
     const name = typed.trim();
     if (!name || name === nameOf(page)) return;
-    try {
-      await run(async () => {
-        const to = JSON.parse(await post("/api/page/rename", { page, name })).page, moved = (p) => to + p.slice(page.length);
-        for (const [p, d] of [...docs]) if (under(p, page)) { docs.delete(p); d.page = moved(p); docs.set(d.page, d); }
-        for (const p of [...folded]) if (under(p, page)) { folded.delete(p); folded.add(moved(p)); }
-        store(FOLDED, JSON.stringify([...folded]));
-        if (doc) { doc.note = doc.clash ? doc.note : ""; writeUrl(false); }
-      });
-      await loadList();
-    } catch (e) { fail(e); }
+    try { await move(page, { name }); } catch (e) { fail(e); }
+  }
+  async function move(page, where) {  // 이름({name})이나 위 page({under})를 바꾼다. 아래 page와 열어 둔 글이 따라간다
+    const now = await run(async () => {
+      const to = JSON.parse(await post("/api/page/rename", { page, ...where })).page, moved = (p) => to + p.slice(page.length);
+      for (const [p, d] of [...docs]) if (under(p, page)) { docs.delete(p); d.page = moved(p); docs.set(d.page, d); }
+      for (const p of [...folded]) if (under(p, page)) { folded.delete(p); folded.add(moved(p)); }
+      store(FOLDED, JSON.stringify([...folded]));
+      if (doc) { doc.note = doc.clash ? doc.note : ""; writeUrl(false); }
+      return to;
+    });
+    await loadList();
+    return now;
   }
   async function remove(page) {
     if (doc) leave();
@@ -2108,15 +2356,15 @@ const paper = (() => {
   let drawnList = "", naming = null;
   function fold(page, on) { folded[on ? "add" : "delete"](page); store(FOLDED, JSON.stringify([...folded])); paintList(); }
   function menuFor(menu, page) {
-    const item = (text, act) => el("button", { className: "mi", onclick: () => { menu.hidePopover(); act(); } }, el("span", {}, text));
+    const item = (text, act) => shelf.item(menu, text, act);
     menu.append(item("아래에 page 만들기", () => add(page)), item("이름 바꾸기", () => {
       if (sideOpen()) { naming = page; paintList(); const box = $("pages").querySelector("input"); if (box) { box.focus(); box.select(); return; } naming = null; }
       $("pagename").focus();
       $("pagename").select();
-    }), el("hr"), item("지우기", () => remove(page)));
+    }), ...shelf.moves(menu, "page", page), el("hr"), item("지우기", () => remove(page)));
   }
-  function row(page, flat) {
-    const name = nameOf(page), d = flat ? 0 : Math.min(page.split("/").length - 1, 4), at = doc?.page === page && $("new").hidden;
+  function row(page, d, kids) {  // 찾는 중이면 kids가 없다
+    const name = nameOf(page), at = doc?.page === page && $("new").hidden;
     if (page === naming) {
       const box = el("input", { className: "in", value: name, "aria-label": "page 이름" });
       const done = (keep) => { if (naming !== page) return; naming = null; box.onblur = null; paintList(); if (keep) rename(page, box.value); };
@@ -2125,35 +2373,35 @@ const paper = (() => {
       return el("div", { style: `padding-left: ${d * 24}px` }, box);
     }
     const open_ = el("button", { className: "nm", ...(at && { "aria-current": "true" }) }, icon("page"), el("span", { className: "cut" }, name));
-    const more = el("button", { className: "ic", "aria-label": `${name} 메뉴` }, icon("more")), menu = menuOn(more, (m) => menuFor(m, page), 176);
-    const kids = !flat && pages.some((p) => p.startsWith(page + "/"));
-    const box = el("div", { className: "si pi", title: page.split("/").join(" / "), style: `--d: ${d}` }, open_,
-      ...(kids ? [el("button", { className: "ch", "aria-expanded": !folded.has(page), "aria-label": `${name} 아래 page 접고 펴기`, onclick: () => fold(page, !folded.has(page)) }, icon("right"))] : []), more, menu);
+    const box = shelf.row("page", page, open_, (menu) => menuFor(menu, page),
+      ...(kids?.length ? [el("button", { className: "ch", "aria-expanded": !folded.has(page), "aria-label": `${name} 아래 page 접고 펴기`, onclick: () => fold(page, !folded.has(page)) }, icon("right"))] : []));
+    box.querySelector(".ic").setAttribute("aria-label", `${name} 메뉴`);
+    box.style.setProperty("--d", d);
+    box.title = page.split("/").join(" / ");
+    box.draggable = !!kids;
+    box.spread = kids?.length && !folded.has(page);
     box.onclick = (e) => { if (e.target === box || open_.contains(e.target)) open(page); };
-    box.oncontextmenu = (e) => {
-      e.preventDefault();
-      if (!menu.matches(":popover-open")) menu.showPopover();
-      // 맥에서는 단추를 누른 채로 여기 온다. 떼는 순간 바깥을 누른 것으로 보고 닫히므로 다시 연다
-      if (e.buttons & 2) addEventListener("pointerup", () => setTimeout(() => { if (!menu.matches(":popover-open")) menu.showPopover(); }), { once: true });
-    };
-    box.page = page;
     return box;
+  }
+  function tree(page, d) {  // ponytail: page마다 전부를 훑는다. 수천 개가 되면 위 page로 묶어 둔다
+    const kids = shelf.sort("page", pages.filter((p) => upOf(p) === page));
+    return [row(page, Math.min(d, 4), kids), ...(folded.has(page) ? [] : kids.flatMap((p) => tree(p, d + 1)))];
   }
   function paintList() {
     const word = $("seek").value.trim().toLowerCase();
-    const list = pages.filter((p) => word ? nameOf(p).toLowerCase().includes(word) : ![...folded].some((f) => p.startsWith(f + "/")));
-    const sig = JSON.stringify([list, word, naming, doc?.page, $("new").hidden, [...folded], pages.length]);
-    if (sig === drawnList || naming && $("pages").querySelector("input")) return;
+    const sig = JSON.stringify([pages, word, naming, doc?.page, $("new").hidden, [...folded], shelf.sig()]);
+    if (sig === drawnList || shelf.busy() || naming && $("pages").querySelector("input")) return;
     drawnList = sig;
     const had = document.activeElement?.closest("#pages .pi"), kind = document.activeElement?.className;
-    $("pages").replaceChildren(...list.map((p) => row(p, !!word)));
-    if (had) [...$("pages").children].find((r) => r.page === had.page)?.querySelector("." + kind)?.focus({ preventScroll: true });
+    $("pages").replaceChildren(...(word ? pages.filter((p) => nameOf(p).toLowerCase().includes(word)).map((p) => row(p, 0))
+      : shelf.groups("page", pages.filter((p) => !upOf(p)), (p) => p, tree)));
+    if (had) [...$("pages").children].find((r) => r.key === had.key)?.querySelector("." + kind)?.focus({ preventScroll: true });
   }
-  $("addpage").onclick = () => add();
   $("pagemore").after(menuOn($("pagemore"), (menu) => menuFor(menu, doc.page), 176));
   addEventListener("visibilitychange", () => { if (document.hidden && doc) save(doc); });
 
-  return { open, close, refresh, loadList, paintList, unsaved, nameOf, hashOf,
+  return { open, close, refresh, loadList, paintList, unsaved, nameOf, hashOf, add, fail, fold, all: () => pages,
+    move: (page, up) => move(page, { under: up }),
     at(hash) {  // 주소가 가리키는 page. 없는 것이면 null
       if (!hash.startsWith("#/")) return null;
       try { const page = decodeURIComponent(hash.slice(2)); return pages.includes(page) ? page : null; } catch { return null; }
@@ -3152,7 +3400,7 @@ $("play").append(icon("play", "solid"));
 side(!narrow.matches, false);
 addEventListener("focus", () => { loadSources().catch(() => {}); if (src) loadLog(src); paper.refresh(); });  // 그사이 Claude 앱에서 넣은 것이 보이게
 paintAll();
-Promise.all([loadSources(), paper.loadList()]).then(() => {
+paper.loadList().then(loadSources).then(() => {  // 폴더를 먼저 알아야 source의 줄이 한 번에 제자리에 선다
   const last = store(LAST);
   if (!location.hash && last) history.replaceState(null, "", last);
   route();

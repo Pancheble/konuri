@@ -53,7 +53,7 @@ def test_workspace_layout(tmp_path: Path) -> None:
 def test_unbuilt_actions_say_not_yet(tmp_path: Path) -> None:
     runtime = Runtime(tmp_path)
     actions = [m for n, m in inspect.getmembers(runtime, inspect.ismethod) if not n.startswith("_")]
-    assert len(actions) == 71
+    assert len(actions) == 74
     built = {
         "accepts",
         "look",
@@ -72,6 +72,9 @@ def test_unbuilt_actions_say_not_yet(tmp_path: Path) -> None:
         "export_page",
         "page_templates",
         "pages_with",
+        "read_side",
+        "save_side_folders",
+        "arrange_side",
         "add_source",
         "job_status",
         "read_piece",

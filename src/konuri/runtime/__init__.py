@@ -1068,28 +1068,59 @@ class Runtime:
             if under is not None:
                 self._check_page(under)
             page = self._free_page(under, "제목 없음")
+            self._rekey_side(None, page)  # 지운 page가 있던 폴더에 들어가지 않는다
             path = self.workspace.page_path(page)
             path.parent.mkdir(parents=True, exist_ok=True)
             _write_text(path, "")
         return page
 
-    def rename_page(self, page: str, name: str) -> str:
-        """page의 이름을 바꾼다. 아래 page도 따라간다. 같은 자리에 그 이름이 있으면 바꾸지 않는다."""
+    def rename_page(self, page: str, name: str | None = None, under: str | None = None) -> str:
+        """page의 이름을 바꾸거나 다른 page 아래로 옮긴다(under, 맨 위로 꺼내려면 빈 글). 아래 page도 따라간다.
+        그 자리에 같은 이름이 있으면 바꾸지 않는다."""
         with self._pages_locked():
             path = self._check_page(page)
-            name = name.strip().removesuffix(
-                ".md"
-            )  # "가.md"의 폴더와 "가"의 파일은 이름이 같아진다
-            if (
-                len(name.encode()) > 200
-            ):  # 쓰는 동안 뒤에 붙는 글자(.part)까지 파일 이름에 들어가야 한다
-                raise ValueError("page 이름이 너무 길어요")
-            new = "/".join([*page.split("/")[:-1], file_name(name)])
+            above, _, last = page.rpartition("/")
+            if under is not None:
+                if under:
+                    self._check_page(under)
+                if f"{under}/".startswith(f"{page}/"):
+                    raise ValueError("page를 자기 아래로 옮길 수 없어요")
+                above = under
+            if name is not None:
+                name = name.strip().removesuffix(
+                    ".md"
+                )  # "가.md"의 폴더와 "가"의 파일은 이름이 같아진다
+                if (
+                    len(name.encode()) > 200
+                ):  # 쓰는 동안 뒤에 붙는 글자(.part)까지 파일 이름에 들어가야 한다
+                    raise ValueError("page 이름이 너무 길어요")
+                last = file_name(name)
+            new = f"{above}/{last}" if above else last
+            if new == page:
+                return page
+            if under is not None:
+                # 겹겹이 옮기다 자리가 너무 길어지면 아래 page를 읽을 수 없게 된다(맥의 경로는 1024바이트까지다)
+                kids = (p for p in self.list_pages() if f"{p}/".startswith(f"{page}/"))
+                if any(
+                    len(os.fsencode(self.workspace.root / PAGES_DIR / f"{new}{p[len(page) :]}"))
+                    > 950
+                    for p in kids
+                ):
+                    raise ValueError("page가 너무 여러 겹이라 여기로 옮길 수 없어요")
             to = self.workspace.page_path(new)
+            # 옮기다 꺼져서 아래 page만 먼저 가 있으면(_move_page) 마저 옮긴다. 덮어쓰는 글은 없다
+            half = path.exists() and not path.with_suffix("").exists() and not to.exists()
             for a, b in ((path, to), (path.with_suffix(""), to.with_suffix(""))):
-                if b.exists() and not (a.exists() and b.samefile(a)):  # 대소문자만 바꾸는 것은 된다
-                    raise ValueError(f"이미 있는 page 이름이에요: {name}")
+                if (
+                    b.exists() and not half and not (a.exists() and b.samefile(a))
+                ):  # 대소문자만 바꾸는 것은 된다
+                    raise ValueError(f"이미 있는 page 이름이에요: {last}")
+            if under is not None:
+                to.parent.mkdir(exist_ok=True)
             _move_page(path, to)
+            with contextlib.suppress(OSError):  # 비었을 때만 지워진다
+                path.parent.rmdir()
+            self._rekey_side(page, new)
         return new
 
     def delete_page(self, page: str) -> str:
@@ -1198,6 +1229,98 @@ class Runtime:
             return f"[{re.sub(r'([\\\[\]])', r'\\\1', title)}]({link})"
 
         return _PAGE_NUMBER.sub(swap, md)
+
+    # 사이드바의 폴더와 순서(#221). 화면의 정리라 raw, source, page의 파일에는 넣지 않는다.
+
+    def read_side(self) -> dict[str, dict[str, Any]]:
+        """source와 page의 폴더와 순서: 저마다 folders({id, name}, 보이는 차례), folder(무엇이 어느 폴더에 있는지),
+        order(순서). 없어진 것이 적혀 있을 수 있다. 파일을 읽을 수 없으면 빈 것이다."""
+        try:
+            return self._side()
+        except ValueError:
+            return _side_of({})
+
+    def save_side_folders(self, kind: str, folders: list[dict[str, Any]]) -> dict[str, Any]:
+        """폴더의 목록을 통째로 바꾼다(만들기, 이름, 차례, 지우기). id가 없는 것은 새 폴더다.
+        지운 폴더에 있던 것은 폴더 밖으로 나온다."""
+        # ponytail: 통째로 덮는다. 두 창에서 같이 고치면 나중 것이 남는다
+        if type(folders) is not list or len(folders) > 100:
+            raise ValueError("폴더를 읽을 수 없어요")
+        with _locked(self.workspace.sources_dir()):
+            side = self._side()
+            mine = _side_kind(side, kind)
+            known = {f["id"] for f in mine["folders"]}
+            new: list[dict[str, str]] = []
+            for f in folders:
+                name = f.get("name")
+                if not isinstance(name, str) or not name.strip():
+                    raise ValueError("폴더 이름이 비어 있어요")
+                new.append(
+                    {
+                        "id": f["id"] if f.get("id") in known else uuid.uuid4().hex,
+                        "name": " ".join(name.split())[:40],
+                    }
+                )
+            ids = {f["id"] for f in new}
+            mine["folders"] = new
+            mine["folder"] = {k: f for k, f in mine["folder"].items() if f in ids}
+            _write_json(self.workspace.side_folders_path(), side)
+        return side
+
+    def arrange_side(
+        self, kind: str, key: str, folder: str | None, order: list[str]
+    ) -> dict[str, Any]:
+        """source(id)나 page(자리) 하나를 폴더에 넣거나 뺀다. order는 같은 자리에 있는 것 전부의 새 순서다."""
+        if type(order) is not list or not all(type(k) is str for k in [key, *order]):
+            raise ValueError("순서를 읽을 수 없어요")
+        with _locked(self.workspace.sources_dir()):
+            side = self._side()
+            mine = _side_kind(side, kind)
+            if folder is not None and folder not in {f["id"] for f in mine["folders"]}:
+                raise ValueError("없는 폴더예요")
+            mine["folder"].pop(key, None)
+            if folder is not None and not (kind == "page" and "/" in key):
+                mine["folder"][key] = folder
+            order = list(dict.fromkeys(order))
+            given = set(order)
+            # 자리가 다른 것끼리의 앞뒤는 뜻이 없어서, 받은 것을 뒤에 모아도 된다
+            mine["order"] = [k for k in mine["order"] if k not in given] + order
+            _write_json(self.workspace.side_folders_path(), side)
+        return side
+
+    def _side(self) -> dict[str, dict[str, Any]]:
+        path = self.workspace.side_folders_path()
+        if not path.exists():
+            return _side_of({})
+        try:
+            return _side_of(_read_json(path))
+        except (ValueError, KeyError, TypeError, AttributeError) as e:
+            raise ValueError(
+                f"폴더와 순서를 적은 파일을 읽을 수 없어요. 고치거나 지워 주세요: {path.name}"
+            ) from e
+
+    def _rekey_side(self, old: str | None, new: str) -> None:
+        """page의 자리가 바뀌면 폴더와 순서도 따라간다. new에 남아 있던 지난 page의 것은 버린다."""
+        if not self.workspace.side_folders_path().exists():
+            return
+
+        def moved(key: str) -> str | None:
+            if old is not None and f"{key}/".startswith(f"{old}/"):
+                return new + key[len(old) :]
+            return None if f"{key}/".startswith(f"{new}/") else key
+
+        # 정리가 안 따라가도 page는 옮겨졌다. 여기서 멈추면 화면이 안 옮겨진 줄 안다
+        with (
+            contextlib.suppress(ValueError, OSError),
+            _locked(self.workspace.sources_dir()),
+        ):
+            side = self._side()
+            mine = side["page"]
+            mine["folder"] = {
+                to: f for k, f in mine["folder"].items() if (to := moved(k)) and "/" not in to
+            }
+            mine["order"] = [to for k in mine["order"] if (to := moved(k))]
+            _write_json(self.workspace.side_folders_path(), side)
 
     def _check_page(self, page: str) -> Path:
         path = self.workspace.page_path(page)
@@ -3132,9 +3255,38 @@ def _page_mark(data: bytes | None) -> str:
 
 def _move_page(path: Path, to: Path) -> None:
     """page의 파일과 아래 page의 폴더를 함께 옮긴다. 사이에 꺼져도 둘 다 어딘가에 남는다."""
-    for a, b in ((path.with_suffix(""), to.with_suffix("")), (path, to)):
-        if a.exists():
-            a.rename(b)
+    folder, there = path.with_suffix(""), to.with_suffix("")
+    if had := folder.exists():
+        folder.rename(there)
+    try:
+        if path.exists():
+            path.rename(to)
+    except OSError:
+        if had:  # 글을 못 옮겼으면 아래 page도 제자리로
+            there.rename(folder)
+        raise
+
+
+def _side_of(data: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """side_folders.json의 모양으로. 다르면 KeyError나 TypeError."""
+    out: dict[str, dict[str, Any]] = {}
+    for kind in ("source", "page"):
+        mine: dict[str, Any] = data.get(kind, {})
+        folders: list[dict[str, Any]] = mine.get("folders", [])
+        folder: dict[str, Any] = mine.get("folder", {})
+        order: list[Any] = mine.get("order", [])
+        out[kind] = {
+            "folders": [{"id": str(f["id"]), "name": str(f["name"])} for f in folders],
+            "folder": {k: str(f) for k, f in folder.items()},
+            "order": [str(k) for k in order],
+        }
+    return out
+
+
+def _side_kind(side: dict[str, dict[str, Any]], kind: str) -> dict[str, Any]:
+    if kind not in ("source", "page"):
+        raise ValueError('kind는 "source"나 "page"예요')
+    return side[kind]
 
 
 def _now() -> str:
