@@ -1,4 +1,5 @@
 import asyncio
+import faulthandler
 import dataclasses
 import json
 import threading
@@ -49,7 +50,7 @@ class FakeEngine:
         if progress:
             progress(0.5)
         if self.gate:
-            self.gate.wait(5)
+            self.gate.wait(WAIT)
         # 엔진이 매긴 번호는 런타임이 다시 매긴다.
         return [TranscriptLine(99, i * 2.0, i * 2.0 + 1.5, f"말 {i}") for i in range(self.count)]
 
@@ -62,13 +63,24 @@ def runtime(
     )
 
 
-def wait_done(rt: Runtime, job_id: str) -> Job:
-    for _ in range(500):
+WAIT = 60.0
+"""뒤에서 도는 것을 기다리는 가장 긴 시간(초). 되면 바로 넘어가고, 느린 CI에서만 오래 기다린다(#273)."""
+
+
+def wait_for(rt: Runtime, job_id: str, ready: Callable[[Job], object]) -> Job:
+    end = time.monotonic() + WAIT
+    while True:
         job = rt.job_status(job_id)
-        if job.state not in (JobState.QUEUED, JobState.RUNNING):
+        if ready(job):
             return job
+        if time.monotonic() > end:
+            faulthandler.dump_traceback()  # 멈춘 것이면 어디서인지 남긴다
+            raise AssertionError(f"작업을 기다렸지만 안 됐어요: {job}")
         time.sleep(0.01)
-    raise AssertionError("작업이 끝나지 않았어요")
+
+
+def wait_done(rt: Runtime, job_id: str) -> Job:
+    return wait_for(rt, job_id, lambda j: j.state not in (JobState.QUEUED, JobState.RUNNING))
 
 
 def test_file_source_becomes_pieces(tmp_path: Path, sample: Path) -> None:
@@ -76,11 +88,7 @@ def test_file_source_becomes_pieces(tmp_path: Path, sample: Path) -> None:
     rt = runtime(tmp_path, FakeEngine(gate=gate))
     job = rt.add_source(str(sample), streamer="스트리머")
     assert job.state in (JobState.QUEUED, JobState.RUNNING)  # 바로 돌아온다
-    for _ in range(500):
-        if rt.job_status(job.id).step == "받아쓰기 50%":
-            break
-        time.sleep(0.01)
-    assert rt.job_status(job.id).step == "받아쓰기 50%"
+    wait_for(rt, job.id, lambda j: j.step == "받아쓰기 50%")
     # 줄을 굳는 대로 넘기지 않는 엔진(화자 분리)이면 끝날 때까지 읽을 조각이 없다.
     assert (rt.job_status(job.id).pieces_ready, rt.job_status(job.id).pieces) == (0, None)
     gate.set()
@@ -154,7 +162,7 @@ def count_runs(rt: Runtime, monkeypatch: pytest.MonkeyPatch) -> list[str]:
 def join_jobs() -> None:
     for thread in threading.enumerate():
         if thread.name.startswith("job-") and thread.is_alive():
-            thread.join(10)
+            thread.join(WAIT)
 
 
 @pytest.mark.parametrize("fails", [False, True])
@@ -202,7 +210,7 @@ def test_asking_together_runs_a_stopped_job_once(
         job = read(job_id)
         if threading.current_thread().name.startswith("asks"):
             # 모두 "도는 중"을 읽은 뒤에, 하나가 먼저 돌려 끝낸 다음 나머지가 스레드를 본다
-            if together.wait(10):
+            if together.wait(WAIT):
                 while not runs:
                     time.sleep(0.01)
                 join_jobs()
@@ -213,7 +221,7 @@ def test_asking_together_runs_a_stopped_job_once(
     for t in askers:
         t.start()
     for t in askers:
-        t.join(10)
+        t.join(WAIT)
     join_jobs()
     assert runs == [sid]
     assert rt.job_status(sid).state is JobState.DONE
@@ -243,7 +251,7 @@ def test_job_status_tool_waits_while_fetching(
 
     class Slow(LocalFetcher):
         def fetch(self, source: Source, folder: Path) -> Fetched:
-            fetching.wait(10)
+            fetching.wait(WAIT)
             return super().fetch(source, folder)
 
     rt = Runtime(tmp_path / "ws", fetchers=[Slow()], extractor=FakeEngine())
@@ -493,7 +501,7 @@ class StreamEngine:
     ) -> list[TranscriptLine]:
         out = [TranscriptLine(99, i * 60.0, i * 60.0 + 50, f"말 {i}") for i in range(self.count)]
         for at in range(0, self.count, 2):
-            assert self.steps.acquire(timeout=5)
+            assert self.steps.acquire(timeout=WAIT)
             if progress:
                 progress(at / self.count)
             if lines:
@@ -517,10 +525,7 @@ def test_reads_early_pieces_while_transcribing(
     assert "준비를 먼저" in str(told.value)  # 작은 파일이라도 소리 뽑기가 이 호출보다 길다
     for _ in range(8):  # 20줄 가운데 16줄(0~950초)을 받아썼다
         engine.steps.release()
-    for _ in range(500):
-        if rt.job_status(sid).pieces_ready == 3:
-            break
-        time.sleep(0.01)
+    wait_for(rt, sid, lambda j: j.pieces_ready == 3)
     # 조각 3(줄 5~6)은 350초에 끝나고 받아쓰기가 그 뒤로 10분 더 갔다. 조각 4는 아직이다.
     job = rt.job_status(sid)
     assert (job.state, job.pieces_ready, job.pieces) == (JobState.RUNNING, 3, None)
@@ -536,14 +541,14 @@ def test_reads_early_pieces_while_transcribing(
     monkeypatch.setattr(konuri.runtime, "PIECE_WAIT", 0.3)
     with pytest.raises(ValueError, match="3번까지 준비"):
         rt.read_piece(sid, 4)
-    monkeypatch.setattr(konuri.runtime, "PIECE_WAIT", 5.0)
+    monkeypatch.setattr(konuri.runtime, "PIECE_WAIT", WAIT)
     got: dict[str, Any] = {}
     reader = threading.Thread(target=lambda: got.update(piece=rt.read_piece(sid, 4)))
     reader.start()
     time.sleep(0.3)
     assert reader.is_alive()
     engine.steps.release()  # 18줄: 조각 4가 준비된다
-    reader.join(5)
+    reader.join(WAIT)
     assert got["piece"].number == 4 and not reader.is_alive()
 
     partial = (folder / TRANSCRIPT_PARTIAL).read_text(encoding="utf-8")
