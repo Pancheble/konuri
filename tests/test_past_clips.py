@@ -5,14 +5,13 @@
 
 import json
 import threading
-import time
 from pathlib import Path
 
 import pytest
 from local import LocalFetcher
 from test_memory import term
 from test_platforms_clips import API, CARD, CLIPS, REPLAY, rec
-from test_runtime import FakeEngine, wait_done
+from test_runtime import WAIT, FakeEngine, wait_done, wait_for
 
 from konuri.contract import (
     ChatMessage,
@@ -181,7 +180,7 @@ def test_killed_while_fetching_clips(tmp_path: Path, sample: Path) -> None:
 
     dead = runtime(tmp_path, Killed(sample))
     first = dead.add_source(f"{URL}1").id
-    dead._threads[first].join(10)  # pyright: ignore[reportPrivateUsage]
+    dead._threads[first].join(WAIT)  # pyright: ignore[reportPrivateUsage]
     assert not has_clips(dead, first)
     platform = Platform(sample)
     rt = runtime(tmp_path, platform)
@@ -281,10 +280,9 @@ def test_past_clips_arrive_while_transcribing(tmp_path: Path, sample: Path) -> N
     sid = rt.add_source(URL).id
     folder = tmp_path / "ws" / "sources" / sid
     try:
-        for _ in range(500):  # 받아쓰기는 열쇠를 기다리는 중이다
-            if (folder / CLIPS_FILE).exists():
-                break
-            time.sleep(0.01)
+        wait_for(
+            rt, sid, lambda _: (folder / CLIPS_FILE).exists()
+        )  # 받아쓰기는 열쇠를 기다리는 중이다
         assert (folder / CLIPS_FILE).exists()
         assert rt.job_status(sid).state is JobState.RUNNING
         assert not (folder / TRANSCRIPT_FILE).exists()
@@ -297,17 +295,14 @@ def test_past_clips_arrive_while_transcribing(tmp_path: Path, sample: Path) -> N
 def test_progress_survives_clips_fetch(tmp_path: Path, sample: Path) -> None:
     class Slow(Platform):
         def past_clips(self, source: Source, popular: int, recent: int) -> list[FetchedClip]:
-            release.wait(5)
+            release.wait(WAIT)
             return super().past_clips(source, popular, recent)
 
     release, gate = threading.Event(), threading.Event()
     rt = Runtime(tmp_path / "ws", [Slow(sample), LocalFetcher()], FakeEngine(gate=gate))
     sid = rt.add_source(URL).id
     try:
-        for _ in range(500):
-            if "받아쓰기 50%" in rt.job_status(sid).step:
-                break
-            time.sleep(0.01)
+        wait_for(rt, sid, lambda j: "받아쓰기 50%" in j.step)
         assert "받아쓰기 50%" in rt.job_status(sid).step  # 클립 받기가 진행률을 덮지 않는다
     finally:
         gate.set()
