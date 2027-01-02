@@ -17,6 +17,8 @@ from test_memory import EDITOR, SOURCE, STREAMER, person, term
 from test_raw import cand
 from test_web import call, set_source
 from test_page_editor import press
+from test_web_chat import Fake
+from test_web_chat import fake as fake  # fixture
 from test_web_page import Page, opened
 
 from konuri.contract import LineRange, MemoryDoc, MemoryKind, SummaryNode
@@ -330,3 +332,43 @@ def test_popup(ws: tuple[Runtime, str], page: Page) -> None:
 def test_cards_unknown_source(port: int) -> None:
     for key in ("source:nope", "source:../x"):
         assert call(port, "GET", f"/api/memory?key={key}")[0] == 400
+
+
+SHOWN = (
+    "['view', 'one', 'paper', 'new', 'setup']"
+    ".filter((id) => !document.getElementById(id).hidden).join()"
+)
+
+
+def test_settings_is_the_only_screen_and_has_no_chat(
+    fake: Fake,  # noqa: F811  # 채팅을 열 때 진짜 Claude Code를 부르지 않게
+    ws: tuple[Runtime, str],
+    page: Page,
+) -> None:
+    def shows(screen: str) -> None:
+        page.wait(f"{SHOWN} === '{screen}'")
+        page.wait(f"document.querySelector('#fab').hidden === {str(screen == 'setup').lower()}")
+
+    def there_and_back(screen: str) -> None:
+        shows(screen)
+        page.click("#toset")
+        shows("setup")
+        page.js("history.back()")
+        shows(screen)
+
+    shows("setup")
+    page.click("#sources .si")
+    there_and_back("view")
+    page.click("#tabs .tab button", "흐름")
+    there_and_back("view")
+    page.js("location.hash = '#1.1'; route()")
+    there_and_back("one")
+    page.click("#addpage")
+    there_and_back("paper")
+
+    page.click("#sources .si")
+    page.click("#fab")
+    page.wait("document.body.classList.contains('chatting')")
+    page.click("#toset")  # 설정을 열면 채팅이 닫힌다
+    shows("setup")
+    assert not page.js("document.body.classList.contains('chatting')")

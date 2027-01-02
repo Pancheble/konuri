@@ -14,7 +14,7 @@ import pytest
 from local import LocalFetcher
 from mcp.client import Client
 from test_materials_url import CHZZK, chzzk
-from test_runtime import FakeEngine, runtime, wait_done
+from test_runtime import WAIT, FakeEngine, runtime, wait_done
 
 from konuri.contract import JobState, Source, MemoryDoc, MemoryEntry, MemoryKind, MemoryPlace
 from konuri.contract.plugins import Fetched
@@ -111,7 +111,7 @@ class Channels:
 
     def fetch(self, source: Source, folder: Path) -> Fetched:
         if self.gate:
-            self.gate.wait(10)
+            self.gate.wait(WAIT)
         platform, channel, name = self.at[source.location]
         return Fetched(self.media, platform=platform, channel=channel, channel_name=name)
 
