@@ -1560,8 +1560,8 @@ class Runtime:
     def see_memory(self, place: MemoryPlace, key: str, name: str) -> dict[str, Any]:
         """문서 하나를 화면에 보여 줄 것과 함께 읽는다. 에이전트가 읽은 것으로 치지 않는다.
 
-        version은 고칠 때 돌려줄 것이고, mine은 편집자의 글이다(`_parts`의 이름마다 하나. 칸의 글이 이것으로
-        시작하고, 그 뒤는 에이전트가 덧붙인 것이다). changes는 이 문서가 바뀐 기록이다(`memory_changes`).
+        version은 고칠 때 돌려줄 것이고, parts는 지키는 단위마다 지금의 글(`_parts`), mine은 그 가운데 편집자의
+        글이다(같은 이름으로 들어 있다. 칸의 글이 이것으로 시작하고, 그 뒤는 에이전트가 덧붙인 것이다). changes는 이 문서가 바뀐 기록이다(`memory_changes`).
         """
         path = self._spot(place, key) / f"{file_name(name)}.md"
         with _reading(path):
@@ -3011,7 +3011,13 @@ def _reading(path: Path) -> Generator[None]:
 
 
 def _shown(path: Path, log: list[dict[str, Any]]) -> dict[str, Any]:
-    return {"version": _sha(log[-1]["text"]), "mine": _mine(log), "changes": _changes(path, log)}
+    text = log[-1]["text"]
+    return {
+        "version": _sha(text),
+        "parts": _parts(path, text),
+        "mine": _mine(log),
+        "changes": _changes(path, log),
+    }
 
 
 def _changes(path: Path, log: list[dict[str, Any]]) -> list[dict[str, Any]]:
