@@ -19,7 +19,7 @@ from test_web import call, set_source
 from test_page_editor import press
 from test_web_chat import Fake
 from test_web_chat import fake as fake  # fixture
-from test_web_page import Page, opened
+from test_web_page import Page, narrow, opened
 
 from konuri.contract import LineRange, MemoryDoc, MemoryKind, SummaryNode
 from konuri.runtime import Runtime
@@ -484,3 +484,21 @@ def test_settings_is_the_only_screen_and_has_no_chat(
     page.click("#toset")  # 설정을 열면 채팅이 닫힌다
     shows("setup")
     assert not page.js("document.body.classList.contains('chatting')")
+
+
+def test_notices_and_toast_keep_off_the_chat(
+    fake: Fake,  # noqa: F811
+    page: Page,
+) -> None:
+    def box(selector: str) -> Any:
+        return f"document.querySelector('{selector}').getBoundingClientRect()"
+
+    page.click("#sources .si")
+    page.click("#fab")
+    page.wait("!!document.querySelector('#notes .note')")
+    page.js("toast('대화를 지웠어요', '되돌리기', () => {})")
+    narrow(page, 1000)
+    for e in ("#notes", "#toast"):
+        page.wait(f"{box(e)}.right <= {box('#drawer')}.left")
+    narrow(page, 400)
+    page.wait(f"{box('#toast')}.bottom <= {box('#ask')}.top")

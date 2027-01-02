@@ -356,6 +356,9 @@
   .note button { min-height: 32px; padding: 0 8px; border-radius: 8px; color: inherit; font-weight: 600; }
   .note button:hover { background: rgba(255, 255, 255, .16); }
   .note .ic { color: inherit; }
+  @media (min-width: 901px) {  /* 채팅 판(440px)을 비켜 남은 자리의 가운데 */
+    .chatting :is(#notes, #toast) { left: calc(50% - 220px); max-width: calc(100vw - 472px); }
+  }
   body.noted :is(#doc > article, #setup > article, #paper > article, #flow, #json, #new) { padding-bottom: 136px; }
   #toset.news::after { content: ""; flex: none; width: 8px; height: 8px; border-radius: 999px; background: var(--blue); }
   .dot { display: inline-block; width: 8px; height: 8px; border-radius: 999px; background: var(--blue); }
@@ -508,6 +511,7 @@
     #toast { bottom: 84px; }
     #notes { bottom: 136px; }
     .chatting #notes { top: 56px; bottom: auto; }
+    .chatting #toast { bottom: 124px; }  /* 말 적는 칸 위 */
     .note button { min-height: 44px; }
     body.noted :is(#doc > article, #setup > article, #paper > article, #flow, #json, #new) { padding-bottom: 208px; }
     #kids a, #toast .link { min-height: 44px; }
