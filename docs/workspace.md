@@ -54,6 +54,7 @@ runtime은 editor 컴퓨터에서 돌고 materials, candidate, memory, raw, filt
     .trash/               지운 대화와 그 바꾼 기록. 화면의 되돌리기가 여기서 가져온다
     <대화 id>.changes.jsonl  그 대화에서 agent가 바꾼 것, 한 줄에 하나(아래 "chats/"). 바꾼 것이 있을 때만 생긴다
     <대화 id>.lock        답이 나오는 동안과 되돌리는 동안 잡는 잠금
+  notices.json            웹에서 알림을 어디까지 봤는지(`seen`, `closed`). 지워도 알림이 다시 뜰 뿐이다
   pages/                  editor가 웹에서 쓰는 page. 받는 쪽과의 약속이 아니다
     <이름>.md             page 하나. 마크다운이고 number(`#2`, `#2.3`, `#2 1:12:05`)만 적는다. title과 상태는 넣지 않는다
     <이름>/<아래 이름>.md  그 아래에 둔 page. 위 page와 이름이 같은 폴더에 있고, 몇 겹이든 된다

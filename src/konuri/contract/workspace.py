@@ -82,6 +82,10 @@ def source_id(location: str) -> str:
 class Workspace:
     root: Path
 
+    def notices_path(self) -> Path:
+        """웹에서 editor가 알림을 어디까지 봤는지(#237)."""
+        return self.root / "notices.json"
+
     def source_dir(self, source_id: str) -> Path:
         return self.sources_dir() / _safe_name(source_id)
 
