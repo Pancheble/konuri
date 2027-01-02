@@ -16,7 +16,7 @@ from mcp.client import Client
 from local import LocalFetcher
 from test_candidates import BODY, cand
 from test_memory import person, source
-from test_runtime import FakeEngine, StreamEngine, runtime, wait_done
+from test_runtime import WAIT, FakeEngine, StreamEngine, runtime, wait_done, wait_for
 
 import konuri.runtime
 from konuri.contract import LineRange, MemoryDoc, MemoryKind, MemoryPlace, Reading, SummaryNode
@@ -37,7 +37,7 @@ def together[T](jobs: list[Callable[[], T]]) -> list[T]:
     gate = threading.Barrier(len(jobs))
 
     def run(job: Callable[[], T]) -> T:
-        gate.wait(5)
+        gate.wait(WAIT)
         return job()
 
     with ThreadPoolExecutor(len(jobs)) as pool:
@@ -101,22 +101,19 @@ def test_claim_waits_for_the_next_piece_while_transcribing(
     sid = rt.add_source(str(sample)).id
     for _ in range(8):  # 조각 셋이 준비된다(test_reads_early_pieces_while_transcribing과 같다)
         engine.steps.release()
-    for _ in range(500):
-        if rt.job_status(sid).pieces_ready == 3:
-            break
-        time.sleep(0.01)
+    wait_for(rt, sid, lambda j: j.pieces_ready == 3)
     assert [rt.claim_piece(sid).piece.number for _ in range(3)] == [1, 2, 3]  # pyright: ignore[reportOptionalMemberAccess]
     monkeypatch.setattr(konuri.runtime, "PIECE_WAIT", 0.3)
     with pytest.raises(ValueError, match="다음 조각은 아직 받아쓰는 중"):
         rt.claim_piece(sid)
-    monkeypatch.setattr(konuri.runtime, "PIECE_WAIT", 5.0)
+    monkeypatch.setattr(konuri.runtime, "PIECE_WAIT", WAIT)
     got: dict[str, Any] = {}
     waiter = threading.Thread(target=lambda: got.update(claim=rt.claim_piece(sid, "기다린 쪽")))
     waiter.start()
     time.sleep(0.3)
     assert waiter.is_alive() and rt.read_progress(sid).unread == []
     engine.steps.release()  # 조각 4가 준비된다
-    waiter.join(5)
+    waiter.join(WAIT)
     assert got["claim"].piece.number == 4
     engine.steps.release()
     wait_done(rt, sid)
@@ -235,11 +232,8 @@ def test_waiting_call_does_not_block_other_agents(
     sid = rt.add_source(str(sample)).id
     for _ in range(8):
         engine.steps.release()
-    for _ in range(500):
-        if rt.job_status(sid).pieces_ready == 3:
-            break
-        time.sleep(0.01)
-    monkeypatch.setattr(konuri.runtime, "PIECE_WAIT", 5.0)
+    wait_for(rt, sid, lambda j: j.pieces_ready == 3)
+    monkeypatch.setattr(konuri.runtime, "PIECE_WAIT", WAIT)
 
     async def go() -> None:
         async with Client(build_server(rt)) as client:
@@ -261,7 +255,7 @@ def test_waiting_call_does_not_block_other_agents(
             ).is_error
             assert time.monotonic() - began < 2 and not waiting.done()
             engine.steps.release()  # 조각 4가 준비되면 기다리던 호출이 돌아온다
-            piece = await asyncio.wait_for(waiting, 5)
+            piece = await asyncio.wait_for(waiting, WAIT)
             assert piece.structured_content["number"] == 4
             engine.steps.release()
 

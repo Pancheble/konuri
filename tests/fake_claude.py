@@ -4,6 +4,7 @@
 하되 받아쓰기 엔진은 test_runtime의 것이다.
 """
 
+import asyncio
 import json
 import os
 import signal
@@ -29,7 +30,29 @@ def limit(status: str) -> None:
     say({"type": "rate_limit_event", "rate_limit_info": info})
 
 
-def talk(plan: dict[str, Any]) -> int:
+def use(config: list[str], name: str, args: dict[str, Any]) -> tuple[str, bool]:
+    """받은 설정대로 진짜 채팅 도구를 부른다. (글, 오류인가)"""
+    from mcp.client import Client
+
+    from konuri.mcp.chat import build_chat_server
+    from konuri.runtime import Runtime
+    from konuri.runtime.changes import Changes
+
+    def given(key: str) -> str:
+        return config[config.index(key) + 1]
+
+    rt = Runtime(Path(given("--workspace")))
+    server = build_chat_server(rt, Changes(rt, given("--chat"), int(given("--turn"))))
+
+    async def go() -> tuple[str, bool]:
+        async with Client(server) as client:
+            got: Any = await client.call_tool(name, args)
+            return got.content[0].text, bool(got.is_error)
+
+    return asyncio.run(go())
+
+
+def talk(plan: dict[str, Any], config: list[str]) -> int:
     """채팅의 답 하나. plan["chat"]의 차례대로 말하고 도구를 부른다."""
     for i, step in enumerate(plan["chat"]):
         if "say" in step:
@@ -56,6 +79,23 @@ def talk(plan: dict[str, Any]) -> int:
             }
             say({"type": "assistant", "message": {"model": "fake", "content": [block]}})
             back = {"type": "tool_result", "tool_use_id": f"t{i}", "is_error": "bad" in step}
+            say({"type": "user", "message": {"content": [back]}})
+        if "call" in step:
+            name, args = step["call"]
+            block = {
+                "type": "tool_use",
+                "id": f"t{i}",
+                "name": f"mcp__konuri__{name}",
+                "input": args,
+            }
+            say({"type": "assistant", "message": {"model": "fake", "content": [block]}})
+            text, failed = use(config, name, args)
+            back = {
+                "type": "tool_result",
+                "tool_use_id": f"t{i}",
+                "is_error": failed,
+                "content": text,
+            }
             say({"type": "user", "message": {"content": [back]}})
     if plan["end"] == "hang":
         time.sleep(600)
@@ -103,7 +143,7 @@ def main(here: Path) -> int:
     say({"type": "system", "subtype": "init"})
     limit("allowed")
     if "--system-prompt" in args:
-        return talk(plan)
+        return talk(plan, config)
     if plan["end"] == "early":
         say({"type": "result", "is_error": False, "result": "됐어요"})
         return 0

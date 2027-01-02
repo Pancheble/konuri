@@ -83,6 +83,10 @@ def source_id(location: str) -> str:
 class Workspace:
     root: Path
 
+    def notices_path(self) -> Path:
+        """웹에서 editor가 알림을 어디까지 봤는지(#237)."""
+        return self.root / "notices.json"
+
     def source_dir(self, source_id: str) -> Path:
         return self.sources_dir() / _safe_name(source_id)
 
@@ -130,6 +134,14 @@ class Workspace:
         if not re.fullmatch(r"[0-9a-f]{32}", chat_id):
             raise ValueError("없는 대화예요")
         return self.root / CHATS_DIR / f"{chat_id}.json"
+
+    def chat_folders_path(self) -> Path:
+        """대화를 넣는 폴더의 이름과 차례. 대화 파일들 밖에 둔다."""
+        return self.root / "chat_folders.json"
+
+    def changes_path(self, chat_id: str) -> Path:
+        """그 대화에서 agent가 바꾼 것과 바꾸기 전의 것. 되돌리려고 둔다."""
+        return self.chat_path(chat_id).with_suffix(".changes.jsonl")
 
     def page_path(self, page: str) -> Path:
         """page의 파일. page는 이름들을 위에서부터 /로 이은 자리다("영상 하나/자막")."""
