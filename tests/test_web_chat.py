@@ -25,6 +25,7 @@ from test_web_find import Fake, post, until
 from konuri.contract import LineRange, SummaryNode
 from konuri.mcp.chat import GUIDE, LONGEST, build_chat_server
 from konuri.runtime import Runtime
+from konuri.runtime.changes import Changes
 from konuri.web import chat as chat_module
 from konuri.web.server import Server, make_server
 
@@ -132,7 +133,7 @@ def test_answer_with_a_filter_and_command(
                 "command": sys.executable,
                 "args": [
                     *("-P", "-c", "from konuri.mcp.chat import main; main()"),
-                    *("--workspace", root),
+                    *("--workspace", root, "--chat", got["id"], "--turn", "1"),
                 ],
             }
         }
@@ -297,6 +298,7 @@ def test_not_ready_keeps_nothing(port: int, fake: Fake, ws: tuple[Runtime, str])
         *({"text": "\ud800"}, {"model": "opus"}, {"model": "--help"}, {"model": None}),
         *({"effort": "아주"}, {"effort": ["medium"]}, {"source": "없음"}, {"source": "../x"}),
         *({"id": "a" * 32}, {"id": "../../x"}, {"candidate": "3"}, {"filter": ["x"]}),
+        *({"page": "없음"}, {"page": "../x"}, {"page": ["x"]}),
     ],
 )
 def test_refuses_odd_values(
@@ -309,7 +311,7 @@ def test_refuses_odd_values(
 
 def test_only_this_page(port: int, fake: Fake, ws: tuple[Runtime, str]) -> None:
     body = {"id": "a" * 32, "source": ws[1], "text": "물음", **SONNET}
-    for name in ("chat/send", "chat/stop"):
+    for name in ("chat/send", "chat/stop", "chat/undo"):
         assert read(port, f"/api/{name}", body, {"Origin": "https://evil.example"})[0] == 403
         assert read(port, f"/api/{name}", body, {"Content-Type": "text/plain"})[0] == 415
         assert call(port, "GET", f"/api/{name}")[0] == 404
@@ -319,7 +321,7 @@ def test_only_this_page(port: int, fake: Fake, ws: tuple[Runtime, str]) -> None:
     assert not fake.started()
 
 
-def test_chat_tools_only_read(ws: tuple[Runtime, str]) -> None:
+def test_chat_tools_that_read_do_not_write(ws: tuple[Runtime, str]) -> None:
     rt, sid = ws
     rt.add_comment(sid, "a 벌칙", "가짜 comment", by="editor")
     folder = rt.workspace.root
@@ -330,7 +332,7 @@ def test_chat_tools_only_read(ws: tuple[Runtime, str]) -> None:
     before = files()
 
     async def go() -> None:
-        async with Client(build_chat_server(rt)) as client:
+        async with Client(build_chat_server(rt, Changes(rt, "a" * 32))) as client:
 
             async def use(name: str, **args: Any) -> str:
                 got: Any = await client.call_tool(name, args)
@@ -341,6 +343,9 @@ def test_chat_tools_only_read(ws: tuple[Runtime, str]) -> None:
             assert tools == {
                 *("list_sources", "list_candidates", "read_candidate"),
                 *("query", "read_flow", "show_filter"),
+                *("close_candidates", "raise_highlights", "edit_title", "edit_text"),
+                *("add_comment", "list_pages", "read_page", "add_page", "add_to_page"),
+                "edit_page",
             }
             assert json.loads(await use("list_sources"))["title"] == "가짜 방송"
             rows = [json.loads(r) for r in (await use("list_candidates", source=1)).split("\n")]
@@ -352,6 +357,7 @@ def test_chat_tools_only_read(ws: tuple[Runtime, str]) -> None:
             said = await use("show_filter", source=1, sql=SQL)
             assert "4개 가운데 1개" in said and f"#1.{rows[3]['number']}" in said
             assert "가짜 줄거리" in await use("read_flow", source=1)
+            assert await use("list_pages") == "page가 없어요"
             for name, args in (
                 ("list_candidates", {"source": 9}),
                 ("read_candidate", {"source": 1, "number": 99}),
