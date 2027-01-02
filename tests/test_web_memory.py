@@ -13,9 +13,10 @@ from typing import Any
 import pytest
 from test_filter import make
 from test_materials_url import replay
-from test_memory import EDITOR, STREAMER, person, term
+from test_memory import EDITOR, SOURCE, STREAMER, person, term
 from test_raw import cand
 from test_web import call, set_source
+from test_page_editor import press
 from test_web_chat import Fake
 from test_web_chat import fake as fake  # fixture
 from test_web_page import Page, opened
@@ -272,6 +273,65 @@ def test_settings_from_the_sidebar(ws: tuple[Runtime, str], page: Page) -> None:
     page.click("#sources .si")
     page.wait("document.querySelector('#setup').hidden && !document.querySelector('#view').hidden")
     assert page.js("location.hash") == "#1"
+
+
+def test_popup(ws: tuple[Runtime, str], page: Page) -> None:
+    rt, sid = ws
+    rt.write_memory(sid, SOURCE, person("콩", person("콩").body.replace("고정 시청자", "손님")))
+    rt.write_memory(sid, SOURCE, person("얼음"))
+    rt.write_candidate(
+        sid, replace(cand("빚 이야기", 9, 9, "[[떡볶이 빚]] [[없는 말]]"), people=["콩"])
+    )
+    rt.write_raw(sid)
+    number = next(c for c in json.loads(raw(rt, sid))["candidates"] if c["name"] == "빚 이야기")
+    page.js(f"location.hash = '#1.{number['number']}'")
+    page.has("#parts", "없는 말")
+    page.wait("!!document.querySelector('#parts .mm')")
+    assert page.js("document.querySelectorAll('#parts .mm').length") == 1  # 없는 이름은 글자다
+
+    page.click("#parts .mm", "떡볶이 빚")
+    page.has("#pop", "곰 memory")
+    page.has("#pop", "밥 먹으러 간다는 말")
+    press(page, "Escape")
+    page.wait("!document.querySelector('#pop:popover-open')")
+    assert page.js("document.activeElement.textContent") == "떡볶이 빚"  # 포커스가 돌아온다
+
+    press(page, "Enter")  # 키보드로 연다
+    page.wait("!!document.querySelector('#pop:popover-open')")
+    page.click("#pop [aria-label=닫기]")
+
+    page.click("#info .mm", "콩")
+    page.has("#pop .where", "source memory")
+    page.has("#pop", "고정 시청자")
+    page.click("#pop .where button", "source memory")
+    page.has("#pop", "손님")
+    assert page.js("!document.querySelector('#pop').textContent.includes('다 보기')")
+
+    page.click("#pop .mfoot .ad", "고치기")
+    page.type('[id="f:콩:## 누구인가"]', "새 손님")
+    page.js("document.body.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true}))")
+    page.wait("!!document.querySelector('#pop:popover-open')")  # 고치는 중에는 안 닫힌다
+    page.click("#pop .big", "저장")
+    page.has("#toast", "고쳤어요")
+    assert "새 손님" in rt.see_memory(SOURCE, sid, "콩")["body"]
+    page.has("#pop", "새 손님")
+
+    page.click("#pop .mfoot .ad", "지우기")
+    page.has("#toast", "지웠어요")
+    page.wait("!document.querySelector('#pop:popover-open')")
+    page.click("#toast .link", "되돌리기")
+    page.has("#toast", "되돌렸어요")
+    assert rt.see_memory(SOURCE, sid, "콩")
+
+    page.click("#info .mm", "콩")
+    page.click("#pop .mfoot .ad", "다 보기")
+    page.has("#setup .mrow.open", "고정 시청자")
+    assert page.js("!document.querySelector('#pop:popover-open')")
+
+
+def test_cards_unknown_source(port: int) -> None:
+    for key in ("source:nope", "source:../x"):
+        assert call(port, "GET", f"/api/memory?key={key}")[0] == 400
 
 
 SHOWN = (

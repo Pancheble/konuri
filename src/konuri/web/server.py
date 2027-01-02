@@ -383,6 +383,7 @@ def _restore_page(rt: Runtime, q: dict[str, Any]) -> dict[str, Any]:
 # 설정의 streamer memory와 editor memory(ADR-0028, #233). key는 streamer 폴더의 이름이고 editor memory면 "editor"다.
 
 EDITOR = "editor"
+SOURCE_KEY = "source:"  # 작은 창(#235)의 source memory
 
 
 def _streamers(rt: Runtime) -> dict[str, list[Source]]:
@@ -398,6 +399,9 @@ def _spot(rt: Runtime, key: str) -> tuple[MemoryPlace, str, Path]:
     """화면의 key가 가리키는 자리: runtime에 줄 place와 key, 문서가 있는 폴더."""
     if key == EDITOR:
         return MemoryPlace.EDITOR, "", rt.workspace.editor_memory_dir()
+    if key.startswith(SOURCE_KEY):
+        sid = rt.read_source(key.removeprefix(SOURCE_KEY)).id
+        return MemoryPlace.SOURCE, sid, rt.workspace.source_dir(sid) / MEMORY_DIR
     if key not in _streamers(rt):
         raise ValueError("없는 streamer예요")
     return MemoryPlace.STREAMER, key, rt.workspace.streamer_folder(key) / MEMORY_DIR
@@ -442,19 +446,35 @@ def _memory(rt: Runtime, q: dict[str, Any]) -> dict[str, Any]:
         for n, c in last.items()
         if c["after"] is None and c["by"] == "editor" and c["can_undo"]
     ]
-    streamers = _streamers(rt)
-    sources = streamers[key] if key else rt.list_sources()
+    streamer = place == MemoryPlace.STREAMER
+    if streamer:
+        sources = _streamers(rt)[key]
+    else:
+        sources = [rt.read_source(key)] if key else rt.list_sources()
     _add_scenes(rt, docs, moved, sources)
-    about = rt.see_about(key) if key else None
+    about = rt.see_about(key) if streamer else None
+    if streamer:
+        name = _name(sources)
+    else:
+        name = "source memory" if key else "editor memory"
     return {
-        "name": _name(sources) if key else "editor memory",
-        "platform": sources[-1].platform if key else None,
+        "name": name,
+        "platform": sources[-1].platform if streamer else None,
         "docs": docs,
         "broken": broken,
         "moved": moved,
         "gone": sorted(gone, key=lambda g: g["at"], reverse=True),
         "about": about and _shown(about, folder.parent / ABOUT_FILE),
     }
+
+
+def _cards(rt: Runtime, q: dict[str, Any]) -> dict[str, Any]:
+    """candidate와 흐름 화면의 작은 창: 이 source가 쓰는 자리마다의 문서. 앞 자리를 먼저 보인다."""
+    s = rt.read_source(q["source"])
+    keys = [SOURCE_KEY + s.id, EDITOR]
+    if s.platform and s.channel and rt.accepts(s.location):
+        keys.insert(0, rt.workspace.streamer_dir(s.platform, s.channel).name)
+    return {"places": [{"key": k, **_memory(rt, {"key": k})} for k in keys]}
 
 
 def _shown(seen: dict[str, Any], path: Path) -> dict[str, Any]:
@@ -578,6 +598,7 @@ ROUTES = {
     ("POST", "/api/page/restore"): _restore_page,
     ("GET", "/api/memories"): _memories,
     ("GET", "/api/memory"): _memory,
+    ("GET", "/api/cards"): _cards,
     ("POST", "/api/memory"): _edit_memory,
     ("POST", "/api/memory/remove"): _remove_memory,
     ("POST", "/api/memory/undo"): _undo_memory,
