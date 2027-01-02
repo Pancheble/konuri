@@ -1175,6 +1175,83 @@ class Runtime:
             folder.rmdir()
         return page
 
+    def page_templates(self) -> list[dict[str, str]]:
+        """빈 page에서 고르는 템플릿(작업 폴더 templates/page/<이름>.md). 폴더가 없을 때만 기본 셋을 넣어서,
+        editor가 고치거나 지운 것은 그대로다."""
+        folder = self.workspace.page_templates_dir()
+        if not folder.exists():
+            with self._pages_locked():
+                if not folder.exists():
+                    folder.mkdir(parents=True)
+                    for name, md in PAGE_TEMPLATES.items():
+                        _write_text(folder / f"{name}.md", md)
+        order = list(PAGE_TEMPLATES)
+        found = sorted(
+            (p for p in folder.glob("*.md") if not p.name.startswith(".")),
+            key=lambda p: (order.index(p.stem) if p.stem in order else len(order), p.stem),
+        )
+        return [
+            {"name": p.stem, "md": p.read_text(encoding="utf-8", errors="replace")} for p in found
+        ]
+
+    def pages_with(self, source_id: str, number: int) -> list[str]:
+        """candidate(`#<source number>.<number>`)를 적은 page. 코드 칸 안의 것은 세지 않는다."""
+        want = (self.label_source(source_id)[0], number)
+        found: list[str] = []
+        for page in self.list_pages():
+            md = self.read_page(page)[0]
+            if any(
+                m["cand"] and (int(m["source"]), int(m["cand"])) == want
+                for m in _PAGE_NUMBER.finditer(md)
+            ):
+                found.append(page)
+        return found
+
+    def export_page(self, md: str) -> str:
+        """밖으로 복사할 글: number를 title과 시각이 붙은 영상 링크로 바꾼다. 링크를 만들 수 없는 것,
+        없는 number, 코드 칸 안의 것은 그대로 둔다. page 파일은 건드리지 않는다."""
+        sources = {self.label_source(s.id)[0]: s for s in self.list_sources()}
+        raws: dict[str, dict[int, dict[str, Any]]] = {}
+
+        def candidates(source_id: str) -> dict[int, dict[str, Any]]:
+            if source_id not in raws:
+                path = self.workspace.source_dir(source_id) / RAW_FILE
+                found: list[dict[str, Any]] = (
+                    _read_json(path)["candidates"] if path.exists() else []
+                )
+                raws[source_id] = {c["number"]: c for c in found if c.get("number") is not None}
+            return raws[source_id]
+
+        def swap(m: re.Match[str]) -> str:
+            source = m["source"] and sources.get(int(m["source"]))
+            if not source:
+                return m[0]
+            start: float | None = None
+            if m["cand"]:
+                c = candidates(source.id).get(int(m["cand"]))
+                if c is None:
+                    return m[0]
+                title, start = c.get("title") or c["name"], c["start"]
+            else:
+                title = self.label_source(source.id)[1]
+                if not title:
+                    last = urlsplit(source.location).path.rstrip("/").split("/")[-1]
+                    title = f"{source.streamer} · {last}" if source.streamer else last
+                if m["time"]:
+                    start = 0
+                    for part in m["time"].split(":"):
+                        start = start * 60 + int(part)
+            link = _time_link(source, start or 0)
+            if link is None:
+                return m[0]
+            if start is None:
+                link = source.location
+            else:
+                title = f"{title} ({_clock(start)})"
+            return f"[{re.sub(r'([\\\[\]])', r'\\\1', title)}]({link})"
+
+        return _PAGE_NUMBER.sub(swap, md)
+
     def _check_page(self, page: str) -> Path:
         path = self.workspace.page_path(page)
         if page not in self.list_pages():
@@ -3110,6 +3187,42 @@ def _read_comments(path: Path) -> list[dict[str, Any]]:
     text = path.read_text(encoding="utf-8") if path.exists() else ""
     # 글 안의 U+2028에서 끊기지 않게 splitlines를 쓰지 않는다.
     return [json.loads(line) for line in text.split("\n") if line]
+
+
+PAGE_TEMPLATES = {
+    "영상 기획": """무슨 영상인지 한 줄로 적어요.
+
+## 넣을 scene
+
+- `#`을 치면 scene을 골라 넣을 수 있어요
+
+## 남은 일
+
+- [ ] 편집점 정하기
+""",
+    "진척도": """source의 number만 적으면 몇 개를 닫았는지 보여요. `#`을 쳐서 source를 골라 넣어요.
+
+- 
+""",
+    "source 하나 정리": """어떤 방송인지(`#`을 쳐서 source를 골라요):
+
+## 쓸 것
+
+- 
+
+## 안 쓸 것과 까닭
+
+- 
+""",
+}
+
+# page에 적은 number. 화면의 refs()와 같은 모양이고, 코드와 링크 안의 것은 건너뛴다(source 그룹이 빈 match).
+_PAGE_NUMBER = re.compile(
+    r"^[ \t]{0,3}```.*?(?:\n[ \t]{0,3}```|\Z)|`[^`\n]+`|\[[^\[\]\n]*\]\([^()\s]+\)|https?://[^\s<>()]+"
+    r"|(?<![\w&#/.])#(?P<source>\d+)"
+    r"(?:\.(?P<cand>\d+)| (?P<time>\d{1,3}:\d{2}(?::\d{2})?)(?![\d:]))?(?!\w)",
+    re.ASCII | re.MULTILINE | re.DOTALL,
+)
 
 
 def _bytes_or_none(path: Path) -> bytes | None:

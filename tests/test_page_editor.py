@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 from test_capture import RED, make_video
+from test_web import URL, set_source
 from test_web_page import HOSTILE, Page, hover, narrow, page, wait_raw, ws
 
 from konuri.contract import LineRange, SummaryNode
@@ -355,6 +356,41 @@ def test_flow_tab_and_page(two: tuple[Runtime, str], page: Page) -> None:
     page.wait(flowing)
     page.click("#tabs .tab button", "raw")
     page.wait("!!document.querySelector('#json').offsetParent")
+
+
+def test_start_from_a_template_copy_and_find_it_from_the_candidate(
+    two: tuple[Runtime, str], page: Page
+) -> None:
+    rt, sid = two
+    page.click("#addpage")
+    page.has("#start", "시작하기")
+    page.click("#lines .bl")
+    put(page, "그냥")  # 쓰기 시작하면 사라진다
+    page.wait("document.querySelector('#start').hidden")
+    press(page, "z", CMD)
+    page.has("#start", "source 하나 정리")
+
+    page.click("#start button", "영상 기획")
+    page.has("#pagecrumb", "영상 기획")
+    page.wait("document.querySelector('#start').hidden && !paper.unsaved()")
+    text = rt.read_page("영상 기획")[0]
+    assert text == rt.page_templates()[0]["md"].rstrip("\n")
+
+    page.click("#tail")
+    put(page, "#1.2")
+    saved(page, rt, "영상 기획", text + "\n#1.2")
+    set_source(rt, sid, location=URL)
+    page.js("navigator.clipboard.writeText = async (t) => { window.copied = t; }")
+    page.click("#pagecopy")
+    page.has("#pagecopy", "복사했어요")
+    assert f"]({URL}?currentTime=" in page.js("window.copied")
+    assert rt.read_page("영상 기획")[0] == text + "\n#1.2"
+
+    press(page, "Escape")
+    page.click('#lines a[href="#1.2"]')
+    page.has("#info", "적힌 page")
+    page.click("#info a.ref", "영상 기획")
+    page.has("#lines", "남은 일")
 
 
 SHOWN = "['view', 'one', 'paper', 'new'].filter((id) => !document.getElementById(id).hidden).join()"

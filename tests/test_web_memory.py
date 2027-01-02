@@ -476,7 +476,13 @@ def test_settings_is_the_only_screen_and_has_no_chat(
     page.js("location.hash = '#1.1'; route()")
     there_and_back("one")
     page.click("#addpage")
-    there_and_back("paper")
+    page.has("#start", "시작하기")
+    there_and_back("paper")  # 템플릿을 고르는 화면도 page 안에 있다
+    page.has("#start", "시작하기")
+    assert page.js("!!document.querySelector('#pagecopy').offsetParent")
+    page.click("#toset")
+    shows("setup")
+    assert not page.js("!!document.querySelector('#pagecopy').offsetParent")
 
     page.click("#sources .si")
     page.click("#fab")

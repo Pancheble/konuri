@@ -382,6 +382,18 @@ def _restore_page(rt: Runtime, q: dict[str, Any]) -> dict[str, Any]:
     return {"page": rt.restore_page(q["gone"])}
 
 
+def _templates(rt: Runtime, _: dict[str, Any]) -> list[dict[str, str]]:
+    return rt.page_templates()
+
+
+def _copy_page(rt: Runtime, q: dict[str, Any]) -> dict[str, Any]:
+    return {"text": rt.export_page(q["md"])}
+
+
+def _mentions(rt: Runtime, q: dict[str, Any]) -> list[str]:
+    return rt.pages_with(q["source"], int(q["number"]))
+
+
 # 설정의 streamer memory와 editor memory(ADR-0028, #233). key는 streamer 폴더의 이름이고 editor memory면 "editor"다.
 
 EDITOR = "editor"
@@ -742,6 +754,9 @@ ROUTES = {
     ("POST", "/api/page/rename"): _rename_page,
     ("POST", "/api/page/delete"): _delete_page,
     ("POST", "/api/page/restore"): _restore_page,
+    ("GET", "/api/templates"): _templates,
+    ("POST", "/api/page/copy"): _copy_page,
+    ("GET", "/api/mentions"): _mentions,
     ("GET", "/api/memories"): _memories,
     ("GET", "/api/memory"): _memory,
     ("GET", "/api/cards"): _cards,
